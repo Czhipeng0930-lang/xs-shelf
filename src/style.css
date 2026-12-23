@@ -1252,3 +1252,207 @@ ol {
   width: 100%;
   margin-top: 10px;
 }
+
+/* 五类货的小图标 */
+.goods {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  vertical-align: -5px;
+}
+.tasks em {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.aims .goods {
+  width: 17px;
+  height: 17px;
+  vertical-align: -4px;
+}
+
+/* 推车大客户的购物单 */
+.order {
+  position: absolute;
+  left: 10px;
+  top: calc(env(safe-area-inset-top) + 132px);
+  display: grid;
+  gap: 4px;
+  padding: 7px 10px 8px;
+  border-radius: 15px;
+  background: var(--cream);
+  border: 2px solid #ffc44d;
+  box-shadow: 0 4px 14px rgba(150, 90, 0, 0.32);
+  font-size: 13px;
+  pointer-events: none;
+  animation: slide 0.35s cubic-bezier(0.2, 1.4, 0.5, 1);
+}
+@keyframes slide {
+  from {
+    transform: translateX(-110%);
+  }
+}
+.order > div {
+  display: flex;
+  gap: 5px;
+}
+.order span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 11px;
+  background: #f4e9d0;
+  font-weight: 800;
+}
+.order .ok {
+  background: #d9f4e3;
+  color: #0f6a41;
+}
+.order .miss {
+  background: #ffe0d6;
+  color: #a83a12;
+}
+.order.done {
+  background: linear-gradient(100deg, #ffcf52, #fff0a8 48%, #ffc53a);
+}
+
+/* 手里这件货架头顶的说明牌 */
+.gain {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  padding: 4px 13px 5px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(80, 45, 10, 0.35);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.gain::after {
+  content: '';
+  position: absolute;
+  bottom: -8px;
+  border: 9px solid transparent;
+  border-top-color: #fff;
+  border-bottom: 0;
+}
+.gain b {
+  font-size: 22px;
+  line-height: 1.15;
+}
+.gain.good b {
+  color: #e4502f;
+}
+.gain.bad b {
+  color: #6b4a80;
+  font-size: 17px;
+}
+.gain.flat b {
+  font-size: 16px;
+}
+
+/* 首页底边、图鉴、照片 */
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.foot .text-btn {
+  color: var(--green-d);
+  font-weight: 800;
+}
+.foot .text-btn .ico {
+  width: 21px;
+  height: 21px;
+}
+.album .book {
+  display: grid;
+  gap: 8px;
+  max-height: 46vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  text-align: left;
+}
+.album .page > b {
+  font-size: 15px;
+}
+.album .ladder {
+  margin: 3px 0 0;
+}
+.rung.unseen .thumb img {
+  filter: grayscale(1) contrast(0.6);
+  opacity: 0.28;
+}
+.rung.unseen {
+  background: #f1ebdc;
+}
+.rung.unseen i {
+  color: #a19678;
+}
+.decor {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.decor span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 11px;
+  background: #f1ebdc;
+  color: var(--soft);
+  font-size: 13px;
+}
+.decor b {
+  flex: none;
+}
+.decor .on {
+  background: #ffe9b0;
+  color: #7a4700;
+}
+.won {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: grid;
+  width: max-content;
+  max-width: 88vw;
+  padding: 12px 26px 14px;
+  border-radius: 20px;
+  border: 3px solid #fff3c0;
+  background: linear-gradient(100deg, #ffb81f, #ffe98f 48%, #ffad12);
+  box-shadow: 0 0 34px rgba(255, 190, 30, 0.9);
+  color: #5e3200;
+  font-size: 21px;
+  font-weight: 900;
+}
+.won b {
+  font-size: 14px;
+}
+.shot {
+  align-items: center;
+  background: rgba(40, 25, 10, 0.62);
+  z-index: 35;
+}
+.shot .sheet {
+  max-width: 420px;
+  padding: 12px;
+}
+.shot img {
+  display: block;
+  width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+  -webkit-touch-callout: default;
+  -webkit-user-select: auto;
+  user-select: auto;
+}

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { GOODS_NAME } from '../game/events';
 import { RUSH, type Rush } from '../game/rush';
 import { useStore } from '../game/store';
+import { GoodsIcon } from './Goods';
 import { yuan } from './Hud';
 
 /** 营业中每 100 毫秒看一眼进度，足够跟手又不拖画面 */
@@ -16,6 +18,27 @@ export function useRushTick(r: Rush | null) {
 /** 屏幕四边的光，垫在按钮和面板下面 */
 export function EdgeGlow({ r }: { r: Rush }) {
   return <div className={`edge-glow ${r.goldLeft > 0 ? 'gold' : r.combo >= 5 ? 'fire' : r.inPeak ? 'peak' : ''}`} />;
+}
+
+/** 推车大客户的购物单：三样货，每样拿到几件 */
+export function OrderCard({ r }: { r: Rush }) {
+  const o = r.order;
+  if (!o || (o.result && r.t - o.result.at > 3)) return null;
+  const left = o.lines.reduce((n, l) => n + l.need - l.got, 0);
+  return (
+    <aside className={`order ${o.result ? (o.result.ok ? 'done' : 'fail') : ''}`} aria-live="polite">
+      <b>{o.result ? (o.result.ok ? `大单配齐，多赚 ${yuan(o.result.bonus)}` : '大单没配齐，下次货备足') : left > 0 ? '大客户购物单，别让这几架断货' : '配齐了，等他结账'}</b>
+      <div>
+        {o.lines.map((l) => (
+          <span key={l.shelf} className={l.got >= l.need ? 'ok' : l.miss > 0 ? 'miss' : ''}>
+            <GoodsIcon id={l.goods} />
+            {GOODS_NAME[l.goods]}
+            <i>{l.got >= l.need ? '✓' : `${l.got}/${l.need}`}</i>
+          </span>
+        ))}
+      </div>
+    </aside>
+  );
 }
 
 export function RushPanel({ r }: { r: Rush }) {
@@ -62,7 +85,10 @@ export function RushPanel({ r }: { r: Rush }) {
       <div className="tasks">
         {r.goals.map((g) => (
           <span key={g.label} className={g.done ? 'done' : g.kind === 'nolost' && r.lost > g.target ? 'fail' : ''}>
-            {g.label}
+            <em>
+              {g.goods && <GoodsIcon id={g.goods} />}
+              {g.label}
+            </em>
             <b>{g.done ? `完成 +${yuan(g.reward)}` : g.kind === 'nolost' ? `${r.lost}/${g.target}` : `${g.progress}/${g.target}`}</b>
           </span>
         ))}

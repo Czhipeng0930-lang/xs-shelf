@@ -75,6 +75,14 @@ class Sfx {
   star(i: number) {
     [659, 784, 1047].slice(0, i + 1).forEach((f, k) => this.tone(f, k * 0.09, 0.4, 'triangle', 0.45));
   }
+  /** 推车大客户进门 */
+  cart() {
+    [523, 659, 523, 784].forEach((f, i) => this.tone(f, i * 0.1, 0.16, 'triangle', 0.42));
+  }
+  shutter() {
+    this.tone(1800, 0, 0.03, 'square', 0.2);
+    this.tone(900, 0.07, 0.05, 'square', 0.2);
+  }
   bell() {
     this.tone(1175, 0, 0.5, 'sine', 0.4);
     this.tone(1568, 0.12, 0.7, 'sine', 0.35);

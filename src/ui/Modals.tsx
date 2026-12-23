@@ -8,7 +8,9 @@ import { PROMOS } from '../game/promo';
 import { nextTier } from '../game/progress';
 import { stageDef, STAGES } from '../game/stages';
 import { bestKey, useStore } from '../game/store';
+import { GoodsIcon } from './Goods';
 import { useRoll, yuan } from './Hud';
+import { snap } from './Photo';
 import { Icon, Star } from './icons';
 import { ShareButton } from './Share';
 import { whatsNew } from './news';
@@ -81,7 +83,10 @@ export function Report() {
         <div className="tasks">
           {r.goals.map((g) => (
             <span key={g.label} className={g.done ? 'done' : 'fail'}>
-              {g.label}
+              <em>
+                {g.goods && <GoodsIcon id={g.goods} />}
+                {g.label}
+              </em>
               <b>{g.done ? `+${yuan(g.reward)}` : '没完成'}</b>
             </span>
           ))}
@@ -97,7 +102,8 @@ export function Report() {
           ))}
           <span>{next ? `${game.finished ? '差' : '再赚'} ${yuan(next - game.totalRevenue)} ${game.finished ? '就有' : '得'}第 ${got + 1} 颗星` : '三颗星都拿到了'}</span>
         </div>}
-        {r.saves > 0 && <p className="news">救场 {r.saves} 次，顾客等到了货，多给了小费</p>}
+        {r.order && <p className="news">{r.order.ok ? `推车大客户的单子配齐了，多赚 ${yuan(r.order.bonus)}` : '推车大客户没买齐，备好货再等他来'}</p>}
+        {r.saves > 0 && !r.order && <p className="news">救场 {r.saves} 次，顾客等到了货，多给了小费</p>}
         {tomorrow && (
           <p className="today">
             <b>明天{tomorrow.name}</b>
@@ -168,6 +174,9 @@ export function Finish() {
           <button className="btn" onClick={toMenu}>
             回首页
           </button>
+          <button className="btn" onClick={snap}>
+            拍照
+          </button>
           <ShareButton game={game} />
           <button className={`btn wide ${more ? '' : 'go'}`} onClick={() => startGame(game.mode, game.stage)}>
             再来一局
@@ -199,6 +208,9 @@ export function Help() {
           </li>
           <li>
             <b>升级货架：</b>点店里的货架，花钱升级。每一级样子都不同，黄金货架会发光，还能放「金光大促」。
+          </li>
+          <li>
+            <b>推车大客户：</b>第 3 天起会来，照着单子买三样货。这几架别断货，配齐了整单多赚八成。
           </li>
           <li>
             <b>七天拿星：</b>累计赚得越多，星越多。拿到一颗就开下一关，每关都有新货架。

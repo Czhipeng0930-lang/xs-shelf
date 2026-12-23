@@ -41,6 +41,65 @@ function tree(g: Geo, x: number, z: number, s: number, tone = 0) {
   }, s);
 }
 
+/** 天黑后绕着树冠亮起来的小灯 */
+function fairy(l: Geo, x: number, z: number, s: number) {
+  l.at(x, 0, z, x * 7, () => {
+    for (let i = 0; i < 16; i++) {
+      const a = i * 0.98;
+      const h = i / 15;
+      const r = 0.42 + Math.sin(h * Math.PI) * 0.5;
+      l.ball(0.045, 0.045, 0.045, Math.sin(a) * r, 1.0 + h * 1.2, Math.cos(a) * r, '#ffffff', 5, 4);
+    }
+  }, s);
+}
+
+/** 图鉴奖励：气球、红毯和金栏杆，摆在门口两边 */
+function decorFront(g: Geo, m: Geo, cx: number, z: number, n: number) {
+  if (n >= 2) for (const s of [-1, 1]) {
+    const x = cx + s * 1.5;
+    g.lathe([[0.09, 0, '#ffba1c'], [0.07, 0.1, '#ffba1c'], [0, 0.12, '#ffba1c']], x, 0, z + 0.22, 8);
+    [['#ff5a4a', -0.17, 1.5, 0], ['#ffc62e', 0.17, 1.62, 0.02], ['#ff93ab', 0, 1.86, -0.03], ['#3cc9a0', -0.02, 1.36, 0.12]].forEach(([c, dx, y, dz]) => {
+      g.ball(0.17, 0.205, 0.17, x + (dx as number), y as number, z + 0.22 + (dz as number), c as string, 12, 9);
+      g.box(0.01, (y as number) - 0.28, 0.01, x + (dx as number) * 0.5, 0.1, z + 0.22 + (dz as number) * 0.5, '#fffaf0');
+    });
+  }
+  if (n >= 4) {
+    g.box(1.5, 0.018, 1.5, cx, -0.085, z + 0.72, '#ffba1c');
+    g.box(1.36, 0.022, 1.5, cx, -0.085, z + 0.72, '#b3202f');
+    for (const s of [-1, 1]) {
+      for (const dz of [0.35, 1.3]) {
+        m.lathe([[0.09, -0.08, '#ffba1c'], [0.03, -0.04, '#ffba1c'], [0.026, 0.46, '#ffba1c'], [0.05, 0.5, '#ffba1c'], [0, 0.55, '#ffe08a']], cx + s * 0.82, 0, z + dz, 10);
+      }
+      for (let i = 0; i < 6; i++) {
+        const u = (i + 0.5) / 6;
+        g.box(0.045, 0.045, 0.17, cx + s * 0.82, 0.4 - Math.sin(u * Math.PI) * 0.12, z + 0.35 + u * 0.95, '#c22338', 0.01);
+      }
+    }
+  }
+}
+
+/** 门口的招财猫：身子和会摆的那只手分开画 */
+function luckyCat(g: Geo) {
+  const gold = '#ffc233';
+  const deep = '#e08e0c';
+  g.box(0.5, 0.12, 0.42, 0, 0, 0, '#b3202f', 0.03);
+  g.box(0.54, 0.03, 0.46, 0, 0.12, 0, gold, 0.01);
+  g.ball(0.24, 0.27, 0.21, 0, 0.4, 0, gold, 14, 10);
+  g.ball(0.15, 0.19, 0.06, 0, 0.38, 0.17, '#fff3cf', 12, 8);
+  g.ball(0.23, 0.205, 0.2, 0, 0.78, 0.01, gold, 14, 10);
+  for (const s of [-1, 1]) {
+    g.at(s * 0.13, 0.93, 0, 0, () => g.lathe([[0.075, 0, gold], [0.01, 0.13, gold]], 0, 0, 0, 4));
+    g.ball(0.03, 0.012, 0.012, s * 0.085, 0.8, 0.2, '#3a2412', 6, 4);
+    g.ball(0.036, 0.022, 0.012, s * 0.135, 0.735, 0.178, '#ff9d8a', 6, 4);
+    g.ball(0.085, 0.06, 0.11, s * 0.13, 0.185, 0.14, deep, 8, 6);
+  }
+  g.ball(0.02, 0.014, 0.012, 0, 0.76, 0.21, '#c2452a', 6, 4);
+  g.box(0.32, 0.045, 0.3, 0, 0.6, 0.02, '#d3283a', 0.02);
+  g.ball(0.045, 0.045, 0.045, 0, 0.59, 0.19, '#fff0a8', 8, 6);
+  g.box(0.15, 0.2, 0.03, 0.1, 0.27, 0.22, '#fff3cf', 0.01);
+  g.box(0.06, 0.13, 0.034, 0.1, 0.305, 0.222, '#d3283a');
+}
+
 function pot(g: Geo, x: number, z: number) {
   g.at(x, 0, z, x, () => {
     g.lathe([[0.17, 0, '#d9703a'], [0.23, 0.28, '#d9703a'], [0.25, 0.28, '#e58449'], [0.25, 0.35, '#e58449'], [0, 0.34, '#5a3c22']], 0, 0, 0, 10);
@@ -119,6 +178,7 @@ export class Street {
   group = new THREE.Group();
   private sides: THREE.Group[] = [];
   private night: THREE.MeshBasicMaterial;
+  private pool: THREE.MeshBasicMaterial;
   constructor(m: Materials, make: MakeCanvas) {
     const paving = canvasTex(make, 512, 512, (c) => {
       c.fillStyle = '#b3afa4';
@@ -149,6 +209,8 @@ export class Street {
     });
     const signMat = new THREE.MeshStandardMaterial({ map: names, roughness: 0.7 });
     this.night = new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    // 路灯照在地上的一圈光
+    this.pool = new THREE.MeshBasicMaterial({ map: blobTexture(make), color: '#ffc46a', transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
     const side = (z: number, x: number, ry: number, paint: (g: Geo, l: Geo, sign: (x: number, y: number, z: number, w: number, i: number) => void) => void) => {
       const g = new Geo();
       const l = new Geo();
@@ -196,17 +258,24 @@ export class Street {
       [[-4.7, -1.5, 0.8], [1.8, -1.6, 0.85], [7.8, -1.5, 0.8], [-10.8, -1.3, 0.9]].forEach(([x, z, s], i) => {
         g.box(0.9, 0.06, 0.9, x, -0.08, z, '#8a5f3c', 0.02);
         tree(g, x, z, s, i);
+        fairy(l, x, z, s);
       });
     }));
     // 左右：草坪和树
-    this.sides.push(side(0, -1, 0, (g) => {
+    this.sides.push(side(0, -1, 0, (g, l) => {
       lawn(g, -2.5, 0.4, 2.9, 8.6);
-      [[-2.3, -3, 1], [-3, 0.6, 1.1], [-2.2, 3.6, 0.85]].forEach(([x, z, s], i) => tree(g, x, z, s, i));
+      [[-2.3, -3, 1], [-3, 0.6, 1.1], [-2.2, 3.6, 0.85]].forEach(([x, z, s], i) => {
+        tree(g, x, z, s, i);
+        fairy(l, x, z, s);
+      });
       bench(g, -0.72, 1.6, Math.PI / 2);
     }));
-    this.sides.push(side(0, 1, 0, (g) => {
+    this.sides.push(side(0, 1, 0, (g, l) => {
       lawn(g, 2.5, -0.6, 2.9, 8.2);
-      [[2.4, -3.6, 1.05], [3.1, -0.2, 0.95], [2.3, 2.6, 0.9]].forEach(([x, z, s], i) => tree(g, x, z, s, i + 1));
+      [[2.4, -3.6, 1.05], [3.1, -0.2, 0.95], [2.3, 2.6, 0.9]].forEach(([x, z, s], i) => {
+        tree(g, x, z, s, i + 1);
+        fairy(l, x, z, s);
+      });
       bench(g, 0.72, -1.4, -Math.PI / 2);
     }));
     this.sides.push(side(0, -1, 0, (g, l) => {
@@ -232,6 +301,13 @@ export class Street {
       // 停着的小货车：给店里送货的
       van(g, -4.6, 5, 0);
     }));
+    const pools = new Geo();
+    const uv = { u0: 0, v0: 0, u1: 1, v1: 1 };
+    for (const x of [-4.8, 5.2]) pools.quad([x - 2.2, -0.05, 4.4], [x + 2.2, -0.05, 4.4], [x + 2.2, -0.05, 0.6], [x - 2.2, -0.05, 0.6], '#ffffff', uv);
+    pools.quad([-3.4, -0.045, 3], [3.4, -0.045, 3], [3.4, -0.045, -0.9], [-3.4, -0.045, -0.9], '#ffffff', uv);
+    const glow = new THREE.Mesh(pools.build(), this.pool);
+    glow.renderOrder = 1;
+    this.sides[this.sides.length - 1].add(glow);
     this.place(7, 9);
   }
 
@@ -246,6 +322,8 @@ export class Street {
   /** 天黑以后橱窗和路灯亮起来 */
   setNight(k: number) {
     this.night.opacity = k * 0.85;
+    this.pool.opacity = k * 0.5;
+    this.pool.visible = k > 0.01;
   }
 }
 
@@ -271,6 +349,8 @@ const LOOKS: Record<Theme, Look> = {
   flagship: { name: '润达旗舰店', trim: '#5c1120', wains: '#8a2234', line: '#ffc233', wall: '#fdf0da', awning: '#a81f36', floor: '#ffeacb', sign: '#6d1526', gold: '#ffcf5a' },
 };
 
+type V = [number, number, number];
+
 interface WallSide {
   dir: Dir;
   high: THREE.Object3D;
@@ -284,10 +364,16 @@ export class Shop {
   walls: WallSide[] = [];
   private floorMat: THREE.MeshStandardMaterial;
   private signMat: THREE.MeshStandardMaterial;
+  private rimMat: THREE.MeshBasicMaterial;
   readonly cols: number;
   readonly rows: number;
+  private flags: THREE.Mesh[] = [];
+  private front: THREE.Group | null = null;
+  private paw: THREE.Mesh | null = null;
+  private decor = -1;
+  private doorAt: { x: number; z: number };
 
-  constructor(readonly board: Board, m: Materials, make: MakeCanvas, floorTex: THREE.Texture, theme: Theme) {
+  constructor(readonly board: Board, private m: Materials, make: MakeCanvas, floorTex: THREE.Texture, theme: Theme) {
     const look = LOOKS[theme];
     const { cols, rows } = board;
     this.cols = cols;
@@ -316,6 +402,20 @@ export class Shop {
     const bm = new THREE.Mesh(base.build(), m.body);
     bm.receiveShadow = true;
     this.group.add(bm);
+
+    // 墙根压一圈暗，地和墙才接得上
+    const ao = new Geo();
+    const rim = (a: V, b: V, c: V, d: V) => ao.quad(a, b, c, d, '#ffffff', { u0: 0, v0: 0, u1: 1, v1: 1 });
+    const R = 0.75;
+    const y0 = 0.004;
+    rim([-X, y0, -Z + R], [X, y0, -Z + R], [X, y0, -Z], [-X, y0, -Z]);
+    rim([X, y0, Z - R], [-X, y0, Z - R], [-X, y0, Z], [X, y0, Z]);
+    rim([-X + R, y0, Z], [-X + R, y0, -Z], [-X, y0, -Z], [-X, y0, Z]);
+    rim([X - R, y0, -Z], [X - R, y0, Z], [X, y0, Z], [X, y0, -Z]);
+    this.rimMat = new THREE.MeshBasicMaterial({ map: rimTexture(make), color: '#4a2c12', transparent: true, opacity: 0.42, depthWrite: false });
+    const rimMesh = new THREE.Mesh(ao.build(), this.rimMat);
+    rimMesh.renderOrder = 1;
+    this.group.add(rimMesh);
 
     // 每面墙先在“内侧朝 +z、中心在原点”的坐标里画，再转过去
     const raise = (dir: Dir) => {
@@ -367,6 +467,26 @@ export class Shop {
         }
         const mesh = new THREE.Mesh(g.build(), m.body);
         mesh.receiveShadow = true;
+        if (high) {
+          // 彩旗：图鉴第一档奖励，平时藏着
+          const f = new Geo();
+          const n = Math.round(len / 0.42);
+          const CS = ['#ff5a4a', '#ffc62e', '#2fb887', '#ff93ab', '#4a90e2'];
+          for (let i = 0; i < n; i++) {
+            const at = (k: number) => {
+              const u = k / n;
+              return [-len / 2 + 0.1 + u * (len - 0.2), WALL_H - 0.04 - Math.abs(Math.sin(u * Math.PI * Math.max(2, Math.round(len / 2.6)))) * 0.24] as const;
+            };
+            const [ax, ay] = at(i + 0.08);
+            const [bx, by] = at(i + 0.92);
+            const mid = (ax + bx) / 2;
+            f.quad([mid, (ay + by) / 2 - 0.3, 0.09], [bx, by, 0.09], [mid, (ay + by) / 2 + 0.01, 0.09], [ax, ay, 0.09], CS[i % 5]);
+          }
+          const flag = new THREE.Mesh(f.build(), m.body);
+          flag.visible = false;
+          this.flags.push(flag);
+          mesh.add(flag);
+        }
         const grp = new THREE.Group();
         grp.add(mesh);
         const at: Record<Dir, [number, number, number]> = { 0: [0, -Z, 0], 1: [X, 0, -Math.PI / 2], 2: [0, Z, Math.PI], 3: [-X, 0, Math.PI / 2] };
@@ -406,6 +526,48 @@ export class Shop {
     const front = new THREE.Mesh(g.build(), m.body);
     front.castShadow = true;
     this.group.add(front);
+    this.doorAt = { x: cx, z: zz };
+  }
+
+  /** 图鉴集得越多，店面越热闹：彩旗 → 气球 → 招财猫 → 红毯 */
+  setDecor(n: number) {
+    if (n === this.decor) return;
+    this.decor = n;
+    for (const f of this.flags) f.visible = n >= 1;
+    if (this.front) {
+      this.group.remove(this.front);
+      this.front.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    }
+    this.front = null;
+    this.paw = null;
+    if (n < 2) return;
+    const { x, z } = this.doorAt;
+    const g = new Geo();
+    const m = new Geo();
+    decorFront(g, m, x, z + 0.1, n);
+    this.front = new THREE.Group();
+    if (n >= 3) {
+      const cat = { x: x - 2.35, z: z + 0.62 };
+      m.at(cat.x, -0.08, cat.z, 0.18, () => luckyCat(m), 1.25);
+      const p = new Geo();
+      p.ball(0.07, 0.17, 0.075, 0, 0.13, 0, '#ffc233', 9, 7);
+      p.ball(0.082, 0.075, 0.085, 0, 0.3, 0.01, '#ffd766', 9, 7);
+      this.paw = new THREE.Mesh(p.build(), this.m.metal);
+      this.paw.position.set(cat.x - 0.27, 0.58, cat.z + 0.09);
+      this.paw.scale.setScalar(1.25);
+      this.front.add(this.paw);
+    }
+    for (const [geo, mat] of [[g, this.m.body], [m, this.m.metal]] as const) {
+      if (geo.tris === 0) continue;
+      const mesh = new THREE.Mesh(geo.build(), mat);
+      mesh.castShadow = true;
+      this.front.add(mesh);
+    }
+    this.group.add(this.front);
+  }
+
+  animate(t: number) {
+    if (this.paw) this.paw.rotation.x = -0.25 + Math.sin(t * 4) * 0.45;
   }
 
   /** 天黑后店里开灯，地面泛暖光 */
@@ -428,11 +590,22 @@ export class Shop {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
     });
-    for (const m of [this.signMat, this.floorMat]) {
+    for (const m of [this.signMat, this.floorMat, this.rimMat]) {
       m.map?.dispose();
       m.dispose();
     }
   }
+}
+
+function rimTexture(make: MakeCanvas) {
+  return canvasTex(make, 4, 64, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 64);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.4, 'rgba(255,255,255,.3)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 4, 64);
+  });
 }
 
 export function floorTexture(make: MakeCanvas) {

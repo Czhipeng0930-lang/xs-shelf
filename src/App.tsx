@@ -2,11 +2,13 @@ import { useMusic } from './audio/useMusic';
 import type { TrackId } from './audio/tracks';
 import { useStore } from './game/store';
 import { Stage } from './stage/Stage';
+import { Album, DecorNews } from './ui/Album';
 import { SideTools, TopBar } from './ui/Hud';
 import { Menu, Visit } from './ui/Menu';
 import { Finish, Help, PromoPick, Report } from './ui/Modals';
+import { Photo } from './ui/Photo';
 import { Prep } from './ui/Prep';
-import { EdgeGlow, RushPanel, useRushTick } from './ui/RushPanel';
+import { EdgeGlow, OrderCard, RushPanel, useRushTick } from './ui/RushPanel';
 
 const showFps = typeof location !== 'undefined' && location.hash === '#fps';
 
@@ -25,6 +27,7 @@ export default function App() {
       <Stage />
       {screen === 'rush' && rush && <EdgeGlow r={rush} />}
       {playing && <TopBar live={screen === 'rush' && rush ? Math.round(rush.earned) : 0} />}
+      {screen === 'rush' && rush && <OrderCard r={rush} />}
       {(screen === 'prep' || screen === 'rush' || screen === 'visit') && <SideTools />}
       {screen === 'visit' && <Visit />}
       {screen === 'prep' && <Prep />}
@@ -33,7 +36,10 @@ export default function App() {
       {screen === 'report' && <Report />}
       {screen === 'finish' && <Finish />}
       {screen === 'menu' && <Menu />}
+      <DecorNews />
+      <Album />
       <Help />
+      <Photo />
       {toast && <div className="toast">{toast}</div>}
       {showFps && <div id="fps" />}
     </div>

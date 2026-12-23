@@ -23,6 +23,8 @@ export interface Pose {
   hop: number;
   /** 抱着一箱货 */
   box?: boolean;
+  /** 推着购物车，装了几成 0~1 */
+  cart?: number;
 }
 
 const HIP = 0.25;
@@ -117,6 +119,43 @@ export class PeopleMesh {
         g.lathe([[0.042, 0.21, '#ffc62e'], [0.006, 0.32, '#fff0a8']], Math.sin(a) * 0.125, 0, Math.cos(a) * 0.125, 5);
       }
     });
+    add('tail', (g) => {
+      g.ball(0.05, 0.05, 0.04, 0, 0.06, -0.2, '#ff6a5c', 6, 5);
+      g.at(0, -0.03, -0.265, 0, () => g.ball(0.068, 0.15, 0.07, 0, 0, 0, '#ffffff', 8, 7), 1, 0.35);
+    });
+    add('glasses', (g) => {
+      for (const s of [-1, 1]) g.at(s * 0.077, -0.005, 0.194, 0, () => g.lathe([[0.052, -0.008, '#3a2a22'], [0.066, -0.008, '#3a2a22'], [0.066, 0.008, '#3a2a22'], [0.052, 0.008, '#3a2a22'], [0.052, -0.008, '#3a2a22']], 0, 0, 0, 12), 1, Math.PI / 2);
+      g.box(0.04, 0.012, 0.012, 0, -0.008, 0.196, '#3a2a22');
+    });
+    add('hat', (g) => {
+      g.lathe([[0.29, 0.07, '#ffffff'], [0.29, 0.09, '#ffffff'], [0.2, 0.1, '#ffffff'], [0.18, 0.2, '#ffffff'], [0, 0.24, '#ffffff']], 0, 0, -0.01, 14);
+      g.lathe([[0.206, 0.095, '#e8604c'], [0.2, 0.135, '#e8604c']], 0, 0, -0.01, 14);
+    });
+    add('skirt', (g) => g.lathe([[0.215, -0.09, '#ffffff'], [0.15, 0.06, '#ffffff'], [0.14, 0.1, '#ffffff']], 0, 0, 0, 12));
+    add('cart', (g) => {
+      // 超市推车：红框、银网、四个轮子，推在身前
+      const z = 0.56;
+      const bar = '#c9d2d6';
+      for (const s of [-1, 1]) {
+        g.box(0.022, 0.24, 0.6, s * 0.225, 0.3, z, '#dfe6e8');
+        g.box(0.034, 0.034, 0.66, s * 0.225, 0.53, z, '#ee3f35');
+        g.box(0.026, 0.34, 0.03, s * 0.2, 0.04, z - 0.24, bar);
+        g.box(0.026, 0.34, 0.03, s * 0.2, 0.04, z + 0.2, bar);
+        for (const w of [-0.24, 0.2]) g.ball(0.022, 0.05, 0.05, s * 0.2, 0.05, z + w, '#2b2f33', 6, 6);
+        g.box(0.024, 0.1, 0.1, s * 0.2, 0.54, z - 0.34, bar);
+      }
+      g.box(0.45, 0.24, 0.022, 0, 0.3, z + 0.3, '#dfe6e8');
+      g.box(0.45, 0.2, 0.022, 0, 0.3, z - 0.3, '#cfd8db');
+      g.box(0.45, 0.02, 0.6, 0, 0.29, z, '#aeb9bd');
+      g.box(0.48, 0.034, 0.034, 0, 0.53, z + 0.32, '#ee3f35');
+      g.box(0.46, 0.045, 0.045, 0, 0.62, z - 0.38, '#ee3f35', 0.01);
+    });
+    add('load', (g) => {
+      const z = 0.56;
+      [['#ffb52e', -0.12, -0.17, 0.24], ['#2f9e5b', 0.04, -0.19, 0.3], ['#ff93ab', 0.14, -0.02, 0.22], ['#4a90e2', -0.1, 0.03, 0.32], ['#f4f1e6', 0.05, 0.14, 0.26], ['#e4402f', -0.13, 0.2, 0.2]].forEach(([c, x, dz, h]) =>
+        g.box(0.13, h as number, 0.14, x as number, 0, z + (dz as number), c as string, 0.015),
+      );
+    });
     const blob = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(0.62, 0.52).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, color: '#5a3c1e', opacity: 0.42 }),
@@ -140,12 +179,20 @@ export class PeopleMesh {
     this.m.premultiply(this.root);
   }
 
+  /** 每人的小打扮由长相算出来，同一位顾客始终一个样 */
+  private dress(l: Pose['look']) {
+    const k = l.skin * 5 + l.shirt * 11 + l.pants * 3 + l.hair * 7 + l.style;
+    return { tail: k % 5 === 1, hat: k % 7 === 3, glasses: k % 4 === 2, skirt: k % 3 === 1, kid: k % 9 === 4 };
+  }
+
   update(poses: Pose[]) {
     for (const k of Object.keys(this.parts)) this.counts[k] = 0;
     for (const o of poses.slice(0, MAX_PEOPLE)) {
       const sw = o.moving ? Math.sin(o.walk * 11) * 0.62 : 0;
       const bob = (o.moving ? Math.abs(Math.sin(o.walk * 11)) * 0.035 : Math.sin(o.walk * 2.4) * 0.006) + o.hop;
-      const scale = o.vip ? 1.12 : 1.04;
+      const d = this.dress(o.look);
+      const plain = !o.staff && !o.vip;
+      const scale = o.vip ? 1.12 : plain && d.kid && o.cart === undefined ? 0.82 : 1.04;
       this.root.compose(this.p.set(o.x, bob, o.z), this.q.setFromEuler(this.e.set(0, o.face, o.moving ? Math.sin(o.walk * 11) * 0.05 : 0)), this.s.set(scale, scale, scale));
       const shirt = o.staff ? '#f7f3e6' : o.vip ? '#ffce3a' : SHIRT[o.look.shirt % SHIRT.length];
       const pants = o.staff ? '#2f3a38' : o.vip ? '#6a3f9a' : PANTS[o.look.pants % PANTS.length];
@@ -154,12 +201,19 @@ export class PeopleMesh {
       if (o.staff) this.put('cap');
       else this.put(`hair${o.look.style % 3}`, HAIR[o.look.hair % HAIR.length]);
       if (o.vip) this.put('crown');
+      if (plain) {
+        if (d.hat) this.put('hat', d.skirt ? '#ffe9b8' : SHIRT[(o.look.shirt + 3) % SHIRT.length]);
+        else if (d.tail) this.put('tail', HAIR[o.look.hair % HAIR.length]);
+        if (d.glasses) this.put('glasses');
+      }
       this.joint(0, HIP, 0, 0);
       this.put('body', shirt);
-      const reach = o.box ? -1.25 : -1.5 * o.reach;
-      this.joint(-0.165, SHOULDER, 0, o.box ? reach : -sw + reach, o.box ? 0 : -0.28);
+      if (plain && d.skirt) this.put('skirt', shirt);
+      const push = o.cart !== undefined;
+      const reach = o.box ? -1.25 : push ? -0.75 : -1.5 * o.reach;
+      this.joint(-0.165, SHOULDER, 0, o.box || push ? reach : -sw + reach, o.box ? 0 : -0.28);
       this.put('armL', shirt);
-      this.joint(0.165, SHOULDER, 0, o.basket ? -0.45 : o.box ? reach : sw + reach, o.box ? 0 : 0.28);
+      this.joint(0.165, SHOULDER, 0, o.basket ? -0.45 : o.box || push ? reach : sw + reach, o.box ? 0 : 0.28);
       this.put('armR', shirt);
       if (o.box) {
         this.joint(0, SHOULDER - 0.08, 0, 0);
@@ -168,6 +222,14 @@ export class PeopleMesh {
       if (o.basket) {
         this.joint(0.215, SHOULDER + 0.02, 0.06, 0, 0);
         this.put('basket');
+      }
+      if (o.cart !== undefined) {
+        this.joint(0, 0, 0, 0);
+        this.put('cart');
+        if (o.cart > 0) {
+          this.m.compose(this.p.set(0, 0.31, 0), this.q.identity(), this.s.set(1, 0.25 + 0.95 * o.cart, 1)).premultiply(this.root);
+          this.put('load');
+        }
       }
       this.joint(-0.075, HIP, 0, sw);
       this.put('legL', pants);

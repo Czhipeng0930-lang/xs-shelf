@@ -5,6 +5,7 @@ import { goalsFor } from '../game/rush';
 import { CHECKOUT_UID, draftPreview, useStore } from '../game/store';
 import type { Placement } from '../game/types';
 import { sfx } from '../audio/sfx';
+import { GoodsIcon } from './Goods';
 import { yuan } from './Hud';
 import { Icon } from './icons';
 import { Thumb } from './Thumb';
@@ -91,7 +92,10 @@ function Cards({ game }: { game: GameState }) {
         <div className="aims">
           <span>今日目标</span>
           {goals.map((g) => (
-            <b key={g.label}>{g.label}</b>
+            <b key={g.label}>
+              {g.goods && <GoodsIcon id={g.goods} />}
+              {g.label}
+            </b>
           ))}
         </div>
         <button className={`btn go big ${nudge ? 'nudge' : ''} ${ready ? '' : 'off'}`} onClick={startRush}>

@@ -1,6 +1,6 @@
 import { DIR_DX, DIR_DY, LEVEL_STOCK } from './catalog';
 import type { GameState } from './engine';
-import { eventOf, goodsOf, type Goods } from './events';
+import { eventOf, GOODS_NAME, goodsOf, type Goods } from './events';
 import { doorCells, idx, inBounds, sideCells, worldFaces } from './grid';
 import { createRng, type Rng } from './rng';
 import type { Dir, FixtureTypeId, Level } from './types';
@@ -43,6 +43,12 @@ export const RUSH = {
   streakEvery: 5,
   /** 理货员跑得多快（只影响画面） */
   clerk: 8,
+  /** 第几天起有推车大客户 */
+  cartFrom: 3,
+  /** 大客户每样要几件 */
+  cartEach: 2,
+  /** 大客户的货配齐了，整单再加多少 */
+  cartBonus: 0.8,
 } as const;
 
 export interface ShelfStock {
@@ -87,6 +93,22 @@ export interface Shopper {
   at: Stop | null;
   timer: number;
   waited: number;
+  /** 推车大客户的购物单；普通顾客没有 */
+  cart: Order | null;
+}
+
+export interface OrderLine {
+  shelf: number;
+  goods: Goods;
+  need: number;
+  got: number;
+  miss: number;
+}
+
+export interface Order {
+  lines: OrderLine[];
+  /** 结完账才有：配齐了没有、多赚多少 */
+  result: { ok: boolean; bonus: number; at: number } | null;
 }
 
 export type RushEvent =
@@ -99,12 +121,18 @@ export type RushEvent =
   | { kind: 'streak'; shelf: string; combo: number }
   | { kind: 'charged'; shelf: string }
   | { kind: 'gold'; shelf: string }
+  /** 推车大客户进门、配齐一样、结账 */
+  | { kind: 'cart'; x: number; y: number }
+  | { kind: 'cartline'; shelf: string; x: number; y: number }
+  | { kind: 'cartpay'; ok: boolean; bonus: number; x: number; y: number }
   | { kind: 'peak' }
   | { kind: 'closing' }
   | { kind: 'goal'; index: number };
 
 export interface DayGoal {
-  kind: 'restock' | 'combo' | 'serve' | 'nolost';
+  kind: 'sell' | 'restock' | 'combo' | 'serve' | 'nolost';
+  /** 卖哪一类货的订单 */
+  goods?: Goods;
   target: number;
   label: string;
   reward: number;
@@ -112,8 +140,36 @@ export interface DayGoal {
   done: boolean;
 }
 
+/** 今天会来多少人 */
+function crowdOf(customers: number, shelves: number) {
+  // 店越大，同时来的人越多；上限跟着货架数走，手机上人再多就看不清了
+  const most = Math.min(RUSH.crowdMax, RUSH.crowd + Math.max(0, shelves - RUSH.bigShop));
+  return shelves === 0 ? 5 : Math.max(8, Math.min(most, Math.round(customers * 0.62)));
+}
+
+/** 所有顾客加起来要拿几次货。货架多的大店每人多逛几处，不然大店反而比小店清闲 */
+function visitsOf(crowd: number, shelves: number) {
+  return Math.round(crowd * (3 + Math.min(1.2, Math.max(0, shelves - RUSH.bigShop) * 0.09)));
+}
+
+/** 今天这一类货大约会被拿几次 */
+function plannedSales(g: Pick<GameState, 'preview' | 'placements'>, goods: Goods) {
+  const list = g.preview.fixtures.filter((f) => f.total > 0);
+  const visits = visitsOf(crowdOf(g.preview.customers, list.length), list.length);
+  let all = 0;
+  let mine = 0;
+  for (const f of list) {
+    const p = g.placements.find((q) => q.id === f.id);
+    if (!p) continue;
+    const w = Math.sqrt(f.total);
+    all += w;
+    if (goodsOf(p.typeId, p.variant) === goods) mine += w;
+  }
+  return all > 0 ? (visits * mine) / all : 0;
+}
+
 /** 当天的两个小目标，开门前就能看到 */
-export function goalsFor(g: Pick<GameState, 'seed' | 'day' | 'preview'>): DayGoal[] {
+export function goalsFor(g: Pick<GameState, 'seed' | 'day' | 'preview' | 'placements'>): DayGoal[] {
   const rng = createRng((g.seed ^ Math.imul(g.day, 0x9e3779b1) ^ 0x77) >>> 0);
   const reward = Math.max(20, Math.round((g.preview.total * 0.08) / 10) * 10);
   // 自由经营没有尽头，目标涨到第 8 天为止
@@ -124,10 +180,15 @@ export function goalsFor(g: Pick<GameState, 'seed' | 'day' | 'preview'>): DayGoa
     { kind: 'serve', target: 8 + day * 2, label: `接待 ${8 + day * 2} 位` },
     { kind: 'nolost', target: 2, label: '最多 2 次断货' },
   ];
-  return rng
-    .shuffle(pool)
-    .slice(0, 2)
-    .map((p) => ({ ...p, reward, progress: 0, done: false }));
+  const list = rng.shuffle(pool).slice(0, 2);
+  // 第二天起，第一个目标换成订单：从最早摆下的几类货里挑一类，当天再摆新货架也不会变来变去
+  const kinds = [...new Set(g.placements.filter((p) => p.typeId !== 'checkout').map((p) => goodsOf(p.typeId, p.variant)))].slice(0, 3);
+  const goods = kinds[rng.int(Math.max(1, kinds.length))];
+  if (g.day >= 2 && goods) {
+    const target = Math.max(3, Math.min(5 + day * 2, Math.floor(plannedSales(g, goods) * 0.7)));
+    list[0] = { kind: 'sell', goods, target, label: `卖出 ${target} 件${GOODS_NAME[goods]}` };
+  }
+  return list.map((p) => ({ ...p, reward, progress: 0, done: false }));
 }
 
 export class Rush {
@@ -155,12 +216,18 @@ export class Rush {
   /** 理货员：跟着补货跑，给画面用 */
   clerk = { x: 0, y: 0, face: Math.PI, path: [] as Cell[], carry: 0 };
   events: RushEvent[] = [];
+  /** 店里那位大客户的购物单，结完账留几秒给玩家看结果 */
+  order: Order | null = null;
+  /** 今天来过的所有大客户 */
+  orders: Order[] = [];
+  /** 每一类货卖了几件 */
+  soldBy: Record<Goods, number> = { snack: 0, drink: 0, daily: 0, cold: 0, fresh: 0 };
   /** 当天总共会来多少人 */
   readonly total: number;
 
   private rng: Rng;
   private spots: Cell[] = [];
-  private queue: { at: number; stops: Stop[]; vip: boolean }[] = [];
+  private queue: { at: number; stops: Stop[]; vip: boolean; cart: Order | null }[] = [];
   private byId = new Map<string, number>();
   private pay: Cell[] = [];
   private payBusy: number[] = [];
@@ -213,18 +280,15 @@ export class Rush {
     this.clerk.y = start.y;
 
     const n = this.shelves.length;
-    // 店越大，同时来的人越多；上限跟着货架数走，手机上人再多就看不清了
-    const most = Math.min(RUSH.crowdMax, RUSH.crowd + Math.max(0, n - RUSH.bigShop));
-    this.total = n === 0 ? 5 : Math.max(8, Math.min(most, Math.round(g.preview.customers * 0.62)));
+    this.total = crowdOf(g.preview.customers, n);
     if (n > 0) this.plan(faces, totals);
-    else for (let i = 0; i < this.total; i++) this.queue.push({ at: 1 + i * 2, stops: [], vip: false });
+    else for (let i = 0; i < this.total; i++) this.queue.push({ at: 1 + i * 2, stops: [], vip: false, cart: null });
   }
 
   /** 把“今天每件货架要卖几次”先排好，再分给每位顾客，保证全接住 = 预估营业额 */
   private plan(faces: Stop[][], totals: number[]) {
     const { rng } = this;
-    // 货架多的大店，每位顾客多逛几处，不然大店反而比小店清闲
-    const visits = Math.round(this.total * (3 + Math.min(1.2, Math.max(0, this.shelves.length - RUSH.bigShop) * 0.09)));
+    const visits = visitsOf(this.total, this.shelves.length);
     const w = totals.map((t) => Math.sqrt(t));
     const sum = w.reduce((a, b) => a + b, 0);
     const gross = totals.reduce((a, b) => a + b, 0);
@@ -253,13 +317,27 @@ export class Rush {
       times.push(at < RUSH.peakFrom ? at : at - RUSH.peakFrom + RUSH.peakTo);
     }
     times.sort((a, b) => a - b);
-    times.forEach((at, i) => this.queue.push({ at, stops: people[i], vip: false }));
+    times.forEach((at, i) => this.queue.push({ at, stops: people[i], vip: false, cart: null }));
 
     // 贵客只认最高级的货架
     const best = this.shelves.map((_, i) => i).sort((a, b) => this.shelves[b].level - this.shelves[a].level || this.shelves[b].value - this.shelves[a].value);
     for (let i = 0; i < vips; i++) {
       const stops = best.slice(0, 2).map((s) => rng.pick(faces[s]));
-      this.queue.push({ at: RUSH.peakFrom + 1 + i * Math.min(6, 12 / vips), stops, vip: true });
+      this.queue.push({ at: RUSH.peakFrom + 1 + i * Math.min(6, 12 / vips), stops, vip: true, cart: null });
+    }
+    // 推车大客户：错开高峰来，照着单子拿三样
+    const carts = this.g.day < RUSH.cartFrom || this.shelves.length < 3 ? 0 : this.g.day >= 6 ? 2 : 1;
+    for (let i = 0; i < carts; i++) {
+      const picks: number[] = [];
+      const pool = rng.shuffle(this.shelves.map((_, k) => k));
+      for (const k of pool) if (picks.length < 3 && !picks.some((p) => this.shelves[p].goods === this.shelves[k].goods)) picks.push(k);
+      for (const k of pool) if (picks.length < 3 && !picks.includes(k)) picks.push(k);
+      const lines = picks.map((shelf) => ({ shelf, goods: this.shelves[shelf].goods, need: RUSH.cartEach, got: 0, miss: 0 }));
+      const stops = picks.flatMap((s) => {
+        const stop = rng.pick(faces[s]);
+        return Array.from({ length: RUSH.cartEach }, () => stop);
+      });
+      this.queue.push({ at: i === 0 ? 6.5 : 27, stops, vip: false, cart: { lines, result: null } });
     }
     this.queue.sort((a, b) => a.at - b.at);
   }
@@ -382,7 +460,7 @@ export class Rush {
     }
   }
 
-  private spawn(q: { stops: Stop[]; vip: boolean }) {
+  private spawn(q: { stops: Stop[]; vip: boolean; cart: Order | null }) {
     const { rng } = this;
     const door = rng.pick(this.doors);
     this.people.push({
@@ -404,7 +482,13 @@ export class Rush {
       at: null,
       timer: 0,
       waited: 0,
+      cart: q.cart,
     });
+    if (q.cart) {
+      this.order = q.cart;
+      this.orders.push(q.cart);
+      this.events.push({ kind: 'cart', x: door.x, y: door.y });
+    }
   }
 
   private runClerk(dt: number) {
@@ -464,6 +548,7 @@ export class Rush {
     if (s.stock > 0) {
       s.stock--;
       s.sold++;
+      this.soldBy[s.goods]++;
       p.items++;
       p.basket += s.value * this.rate * (p.vip ? RUSH.vipRate : 1);
       p.mood = 'happy';
@@ -471,6 +556,9 @@ export class Rush {
       p.at = null;
       p.waited = 0;
       this.events.push({ kind: 'sale', shelf: s.id, x: p.x, y: p.y });
+      const line = p.cart?.lines.find((l) => l.shelf === stop.shelf);
+      if (line && ++line.got === line.need) this.events.push({ kind: 'cartline', shelf: s.id, x: p.x, y: p.y });
+      this.checkGoals();
       if (s.level >= 4 && this.goldCharge < this.goldNeed && this.goldLeft <= 0) {
         this.goldCharge++;
         if (this.goldCharge >= this.goldNeed) {
@@ -482,11 +570,13 @@ export class Rush {
     }
     p.mood = 'wait';
     p.waited += dt;
-    if (p.waited < RUSH.patience * (p.vip ? 1.6 : 1)) return;
+    if (p.waited < RUSH.patience * (p.vip || p.cart ? 1.6 : 1)) return;
     p.mood = 'sad';
     p.timer = 0.8;
     p.at = null;
     p.waited = 0;
+    const line = p.cart?.lines.find((l) => l.shelf === stop.shelf);
+    if (line) line.miss++;
     this.lost++;
     this.lostValue += s.value;
     this.combo = 0;
@@ -494,7 +584,8 @@ export class Rush {
   }
 
   private nextStop(p: Shopper) {
-    const stop = this.phase === 'closing' ? undefined : p.stops.shift();
+    // 大客户打烊了也让他拿完，单子不算白接
+    const stop = this.phase === 'closing' && !p.cart ? undefined : p.stops.shift();
     if (stop) {
       const path = this.route({ x: Math.round(p.x), y: Math.round(p.y) }, stop.cell);
       p.path = path;
@@ -505,6 +596,7 @@ export class Rush {
     }
     p.target = -1;
     if (p.items === 0 || this.pay.length === 0) {
+      if (p.cart) p.cart.result = { ok: false, bonus: 0, at: this.t };
       p.state = 'leave';
       this.goOut(p);
       return;
@@ -525,6 +617,13 @@ export class Rush {
   }
 
   private collect(p: Shopper, silent: boolean) {
+    if (p.cart && !p.cart.result) {
+      const ok = p.cart.lines.every((l) => l.got >= l.need);
+      const bonus = ok ? Math.round(p.basket * RUSH.cartBonus) : 0;
+      p.basket += bonus;
+      p.cart.result = { ok, bonus, at: this.t };
+      if (!silent) this.events.push({ kind: 'cartpay', ok, bonus, x: p.x, y: p.y });
+    }
     if (p.basket <= 0) return;
     const amount = Math.max(1, Math.round(p.basket));
     this.earned += amount;
@@ -536,7 +635,8 @@ export class Rush {
 
   private checkGoals() {
     this.goals.forEach((g, i) => {
-      if (g.kind === 'restock') g.progress = Math.min(g.target, this.restocks);
+      if (g.kind === 'sell') g.progress = Math.min(g.target, this.soldBy[g.goods!]);
+      else if (g.kind === 'restock') g.progress = Math.min(g.target, this.restocks);
       else if (g.kind === 'combo') g.progress = Math.min(g.target, this.bestCombo);
       else if (g.kind === 'serve') g.progress = Math.min(g.target, this.served);
       else return;

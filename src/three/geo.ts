@@ -86,6 +86,13 @@ export class Geo {
     this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
+  /** 四角各一个颜色的四边形：假的环境光遮蔽，不花任何运行开销 */
+  shade(a: V3, b: V3, c: V3, d: V3, ca: string, cb: string, cc: string, cd: string, uv: Uv = WHITE) {
+    this.quad(a, b, c, d, ca, uv);
+    const n = this.col.length - 12;
+    [ca, cb, cc, cd].forEach((h, i) => this.col.splice(n + i * 3, 3, ...rgb(h)));
+  }
+
   /**
    * 方块，底面中心在 (x, y, z)。r > 0 时倒角并做圆润法线（玩具感的来源）。
    * front 给正面贴图；skip 里的面不画（b 底 / k 背）。

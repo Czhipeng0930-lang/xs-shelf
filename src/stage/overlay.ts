@@ -20,6 +20,10 @@ export class Overlay {
   private floats: Float[] = [];
   private pool: HTMLDivElement[] = [];
 
+  private tagEl: HTMLDivElement | null = null;
+  private tagAt: THREE.Vector3 | null = null;
+  private tagHtml = '';
+
   constructor(
     private root: HTMLElement,
     private onTap: (id: string) => void,
@@ -56,6 +60,26 @@ export class Overlay {
     this.bubbles.set(id, { el, kind, at: at.clone() });
   }
 
+  /** 摆货架时跟着走的说明牌：一眼看到多赚多少 */
+  tag(html: string | null, cls: string, at: THREE.Vector3 | null) {
+    if (!html || !at) {
+      this.tagEl?.remove();
+      this.tagEl = null;
+      this.tagHtml = '';
+      return;
+    }
+    if (!this.tagEl) {
+      this.tagEl = document.createElement('div');
+      this.root.append(this.tagEl);
+    }
+    this.tagAt = at;
+    const key = cls + html;
+    if (key === this.tagHtml) return;
+    this.tagHtml = key;
+    this.tagEl.className = `gain ${cls}`;
+    this.tagEl.innerHTML = html;
+  }
+
   clearBubbles() {
     for (const b of this.bubbles.values()) b.el.remove();
     this.bubbles.clear();
@@ -72,6 +96,13 @@ export class Overlay {
 
   update(view: ShopView, dt: number) {
     const box = view.safe;
+    if (this.tagEl && this.tagAt) {
+      const p = view.project(this.tagAt);
+      const half = this.tagEl.offsetWidth / 2 + 8;
+      const x = Math.max(half, Math.min(view.width - half, p.x));
+      const y = Math.max(box.y0 + 12, Math.min(box.y1, p.y));
+      this.tagEl.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
+    }
     for (const b of this.bubbles.values()) {
       const p = view.project(b.at);
       // 货架在画面外时，气泡贴在边上，照样能点

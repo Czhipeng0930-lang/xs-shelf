@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WebGLRenderer } from 'three';
 import { sfx } from '../audio/sfx';
+import { decorNow } from '../game/album';
 import { LEVEL_NAME } from '../game/catalog';
+import { GOODS_NAME } from '../game/events';
 import { RUSH, type Rush, type RushEvent } from '../game/rush';
-import { draftPreview, useStore } from '../game/store';
+import { draftPreview, useStore, type DraftPreview } from '../game/store';
 import { ShopView } from '../three/view';
 import { demoShop } from './demo';
 import { setView } from './bridge';
@@ -28,6 +30,14 @@ const makeCanvas = (w: number, h: number) => {
   c.height = h;
   return c;
 };
+
+/** 手里这件货架头顶的说明牌 */
+function gainTag(p: DraftPreview) {
+  if (!p.ok) return { cls: 'bad', html: `<b>${p.reason ?? '这里放不了'}</b>` };
+  if (p.kind === 'move' && p.gain === 0) return { cls: 'flat', html: '<b>收入不变</b>' };
+  const n = Math.round(Math.abs(p.gain)).toLocaleString('zh-CN');
+  return p.gain > 0 ? { cls: 'good', html: `<i>摆这里，每天多赚</i><b>+¥${n}</b>` } : { cls: 'bad', html: `<i>摆这里，每天少赚</i><b>−¥${n}</b>` };
+}
 
 interface Pointer {
   id: number;
@@ -70,6 +80,7 @@ export function Stage() {
     let last = performance.now();
     let dead = false;
     let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let lite = 0;
     const fps = { n: 0, t: 0, value: 0, slow: 0 };
 
     const resize = () => {
@@ -85,6 +96,7 @@ export function Stage() {
     let panelOf = '';
     let panelMax = 0;
     let rushSeen: Rush | null = null;
+    let gain: { html: string; cls: string } | null = null;
     const sync = () => {
       const s = useStore.getState();
       const g = s.screen === 'menu' ? demoShop(s.menuStage) : s.game;
@@ -95,6 +107,7 @@ export function Stage() {
         shownSeed = key;
       }
       if (g) view.setGame(g);
+      view.setDecor(s.screen === 'visit' ? 0 : decorNow());
       if (s.rush !== rushSeen) {
         rushSeen = s.rush;
         homing = !s.rush;
@@ -112,6 +125,7 @@ export function Stage() {
       const pv = s.screen === 'prep' ? draftPreview(s) : null;
       view.setGhost(pv ? { ...pv, movingId: s.draft?.kind === 'move' ? s.draft.id : undefined } : null);
       view.setSelected(s.selectedId);
+      gain = pv && pv.typeId !== 'checkout' ? gainTag(pv) : null;
       if (s.screen === 'prep' || s.screen === 'menu' || s.screen === 'visit') view.setTime(0);
       else if (s.screen === 'report' || s.screen === 'finish') view.setTime(3);
     };
@@ -200,6 +214,24 @@ export function Stage() {
         sfx.gold();
         const at = view.worldOf(e.shelf);
         if (at) overlay.float('金光大促 收入×2', at, 'gold big', 1.8);
+      } else if (e.kind === 'cart') {
+        const at = view.cellWorld(e.x, e.y, 1.9);
+        overlay.float('大客户来了！', at, 'gold big', 1.6);
+        closeup({ x: at.x, z: at.z - 0.8, zoom: 1.45 }, 1, null);
+        sfx.cart();
+      } else if (e.kind === 'cartline') {
+        const at = view.cellWorld(e.x, e.y, 1.9);
+        const goods = r.shelf(e.shelf)?.goods;
+        overlay.float(`${goods ? GOODS_NAME[goods] : ''}配齐`, at, 'save', 1.1);
+        sfx.star(0);
+      } else if (e.kind === 'cartpay') {
+        const at = view.cellWorld(e.x, e.y, 2.3);
+        if (e.ok) {
+          overlay.float(`大单配齐 +¥${e.bonus}`, at, 'gold big', 1.9);
+          view.fx.burst(at.x, 1.4, at.z, 40, ['#ffd23f', '#fff6c8', '#ff8a3d', '#6fe0b0'], 1.5, 'star');
+          view.bump(0.3);
+          sfx.gold();
+        } else overlay.float('大单没配齐', at, 'bad', 1.4);
       } else if (e.kind === 'charged' || e.kind === 'goal' || e.kind === 'peak' || e.kind === 'closing') sfx.bell();
     };
 
@@ -259,7 +291,7 @@ export function Stage() {
       const s = useStore.getState();
       const r = s.rush;
       view.sway = s.screen === 'menu' || s.screen === 'visit';
-      if (r && s.screen === 'rush' && !s.helpOpen) {
+      if (r && s.screen === 'rush' && !s.helpOpen && !s.photo) {
         for (let i = 0; i < s.speed; i++) r.update(dt);
         for (const e of r.drain()) onEvent(e, r);
         bubbles(r);
@@ -281,6 +313,7 @@ export function Stage() {
         view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 150 : 128, bottom: s.screen === 'menu' ? (bot ? box.bottom - bot.top : 300) : Math.max(248, Math.min(316, panelMax)) });
       }
       view.frame(dt);
+      overlay.tag(gain?.html ?? null, gain?.cls ?? '', gain ? view.ghostTop() : null);
       overlay.update(view, dt);
 
       fps.n++;
@@ -289,15 +322,20 @@ export function Stage() {
         fps.value = fps.n / fps.t;
         fps.n = 0;
         fps.t = 0;
-        // 连续几秒跑不动就降清晰度，先保流畅
-        fps.slow = fps.value < 42 && !document.hidden ? fps.slow + 1 : 0;
-        if (fps.slow >= 3 && dpr > 1) {
-          dpr = Math.max(1, dpr - 0.35);
+        // 跑不动就一档一档省：先收光柱和路人，再降清晰度，最后减半阴影。卡得厉害时不等
+        const bad = fps.value < 28 ? 2 : fps.value < 48 ? 1 : 0;
+        fps.slow = bad && !document.hidden ? fps.slow + bad : 0;
+        if (fps.slow >= 3) {
           fps.slow = 0;
+          if (lite === 0) lite = 1;
+          else if (dpr > 1.35) dpr = Math.max(1.35, dpr - 0.35);
+          else if (lite === 1) lite = 2;
+          else dpr = Math.max(1, dpr - 0.2);
+          view.setLite(lite);
           resize();
         }
         const tag = document.getElementById('fps');
-        if (tag) tag.textContent = `${fps.value.toFixed(0)} 帧/秒 · 清晰度 ${dpr.toFixed(2)} · 绘制 ${view.drawCalls} 次 · ${(view.triangles / 1000).toFixed(0)}k 面`;
+        if (tag) tag.textContent = `${fps.value.toFixed(0)} 帧/秒 · 清晰度 ${dpr.toFixed(2)} · 省电 ${lite} · 绘制 ${view.drawCalls} 次 · ${(view.triangles / 1000).toFixed(0)}k 面`;
       }
     };
     raf = requestAnimationFrame(loop);

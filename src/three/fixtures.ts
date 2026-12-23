@@ -51,7 +51,14 @@ const STYLE: Record<Level, Style> = {
   1: { frame: '#d9ddd6', shelf: '#eef1ec', base: '#5d6b66', back: '#e6eae5' },
   2: { frame: '#2f3332', shelf: '#d29a5b', base: '#2b2f2e', back: '#e6c79c' },
   3: { frame: '#17554a', shelf: '#1d5f52', base: '#0c332b', back: '#f3e2bd' },
-  4: { frame: '#ffb51f', shelf: '#a12a3c', base: '#5c1120', back: '#8d2133' },
+  4: { frame: '#ffb51f', shelf: '#ffe7b4', base: '#5c1120', back: '#ffc95e' },
+};
+/** 层板靠里的一侧、背板靠上的一截压暗一点，格子才有深度 */
+const DIM: Record<Level, { shelf: string; hi: string; lo: string }> = {
+  1: { shelf: '#b9c4bd', hi: '#c3ccc5', lo: '#f3f6f2' },
+  2: { shelf: '#a8763f', hi: '#b58a58', lo: '#f2d6ad' },
+  3: { shelf: '#124338', hi: '#c9b48a', lo: '#fff0cf' },
+  4: { shelf: '#f0c06a', hi: '#ff9f1c', lo: '#ffe79a' },
 };
 
 const BIG = 1.3;
@@ -68,7 +75,8 @@ function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, dept
     const sc = Math.min(big, hmax / raw.h);
     if (sc < 0.9) continue;
     const good = { w: raw.w * sc, h: raw.h * sc, d: raw.d * sc, stack: raw.stack };
-    const run = 2 + rng.int(2);
+    // 同一种货一排摆三到五个，远看才整齐
+    const run = 3 + rng.int(3);
     for (let k = 0; k < run; k++) {
       if (x + good.w > x1) {
         x = x1;
@@ -82,15 +90,16 @@ function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, dept
         for (let s = 0; s < layers; s++) {
           const z = zFront - good.d / 2 - 0.012 - r * (good.d + 0.015);
           const yy = y + s * good.h;
-          const order = (rows - 1 - r) * 10 + (1 - s) * 3 + rng.next() * 9;
+          // 前排先卖光，后排还在：货卖掉一半，架子看着也不空
+          const order = (rows - 1 - r) * 34 + (1 - s) * 5 + rng.next() * 24;
           const one = (g: Geo) => g.at(cx, yy, z, 0, () => raw.draw(g, a, 0, 0, 0), sc);
           const draw = (g: Geo) => (flip ? g.at(0, 0, 0, Math.PI, () => one(g)) : one(g));
-          p.goods.push({ order: s === 0 ? order : order + 4, fn: draw });
+          p.goods.push({ order: s === 0 ? order : order + 8, fn: draw });
         }
       }
-      x += good.w + 0.014;
+      x += good.w + 0.008;
     }
-    x += 0.012;
+    x += 0.01;
   }
 }
 
@@ -106,9 +115,14 @@ function shelfSide(p: Parts, W: number, H: number, zBack: number, dBase: number,
     const d = i === 0 ? dBase : dUp;
     const zf = zBack + d;
     go(p.b, () => {
-      if (L === 2) {
-        p.b.quad([-W / 2 + 0.03, y, zf], [W / 2 - 0.03, y, zf], [W / 2 - 0.03, y, zBack], [-W / 2 + 0.03, y, zBack], '#ffffff', a.wood);
-      } else p.b.quad([-W / 2 + 0.03, y, zf], [W / 2 - 0.03, y, zf], [W / 2 - 0.03, y, zBack], [-W / 2 + 0.03, y, zBack], s.shelf);
+      const X = W / 2 - 0.03;
+      const front = L === 2 ? '#ffffff' : s.shelf;
+      const deep = L === 2 ? '#b98f66' : DIM[L].shelf;
+      p.b.shade([-X, y, zf], [X, y, zf], [X, y, zBack], [-X, y, zBack], front, front, deep, deep, L === 2 ? a.wood : undefined);
+      // 每一格的背板：上暗下亮；旗舰、黄金的背板自己发光
+      const top = y + gap - 0.03;
+      const g = L >= 4 ? p.g : p.b;
+      g.shade([-X, y, zBack + 0.004], [X, y, zBack + 0.004], [X, top, zBack + 0.004], [-X, top, zBack + 0.004], DIM[L].lo, DIM[L].lo, DIM[L].hi, DIM[L].hi);
       // 价签条：正面贴图，上沿一条亮边
       const h = L === 1 ? 0.075 : 0.085;
       p.b.box(W - 0.05, h, 0.03, 0, y - h + 0.012, zf + 0.006, L === 1 ? '#2fa876' : L === 2 ? '#2b2f2e' : L === 3 ? '#e2b661' : '#ffb51f', 0, a.strip[L - 1], 'k');
@@ -376,7 +390,7 @@ function warehouse(p: Parts, L: Level, variant: number): number {
   const H = [1.5, 1.72, 1.8, 1.86][L - 1];
   const post = ['#2f68b8', '#2f3332', '#17554a', GOLD][L - 1];
   const beam = ['#f08326', '#2b2f2e', GOLD_SOFT, GOLD][L - 1];
-  const deck = ['#d8c3a0', '#d29a5b', '#1d5f52', '#a12a3c'][L - 1];
+  const deck = ['#d8c3a0', '#d29a5b', '#1d5f52', '#ffe7b4'][L - 1];
   const pg = L === 4 ? p.m : p.b;
   const bg = L >= 3 ? p.m : p.b;
   for (const x of [-W / 2 + 0.05, 0, W / 2 - 0.05]) {
@@ -388,6 +402,15 @@ function warehouse(p: Parts, L: Level, variant: number): number {
     if (x !== 0) for (let i = 0; i < 3; i++) {
       const y = 0.2 + i * ((H - 0.3) / 3);
       p.b.at(x, y + 0.2, 0, 0, () => p.b.box(0.03, 0.82, 0.035, 0, -0.41, 0, L === 4 ? GOLD_DEEP : post), 1, i % 2 ? 0.95 : -0.95);
+    }
+  }
+  if (L === 4) {
+    const z = -D / 2 + 0.045;
+    const x = W / 2 - 0.06;
+    for (let i = 0; i < 3; i++) {
+      const y = 0.14 + (i * (H - 0.16)) / 3;
+      const t = y + (H - 0.16) / 3;
+      p.g.shade([-x, y, z], [x, y, z], [x, t, z], [-x, t, z], DIM[4].lo, DIM[4].lo, DIM[4].hi, DIM[4].hi);
     }
   }
   if (L >= 2) p.b.box(W - 0.1, H - 0.15, 0.025, 0, 0.12, -D / 2 + 0.03, L === 2 ? '#e6c79c' : L === 3 ? '#f3e2bd' : '#8d2133', 0, L === 2 ? p.a.wood : undefined);

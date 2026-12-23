@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { sfx } from '../audio/sfx';
+import { ALBUM_SIZE, albumSet } from '../game/album';
 import { getSave, runKey } from '../game/persistence';
 import { dailyNumber, dailySeed } from '../game/rng';
 import { shareTitle } from '../game/share';
@@ -7,7 +8,7 @@ import { dailyStage, STAGES, stageDef } from '../game/stages';
 import { canEnter, furthestStage, liveDay, starsOf, useStore } from '../game/store';
 import type { GameMode } from '../game/types';
 import { yuan } from './Hud';
-import { Star } from './icons';
+import { Icon, Star } from './icons';
 
 const TABS: { id: GameMode; name: string }[] = [
   { id: 'chapter', name: '闯关' },
@@ -19,6 +20,7 @@ export function Menu() {
   const startGame = useStore((s) => s.startGame);
   const resume = useStore((s) => s.resume);
   const setHelp = useStore((s) => s.setHelp);
+  const showAlbum = useStore((s) => s.setAlbum);
   const stageId = useStore((s) => s.menuStage);
   const setStage = useStore((s) => s.setMenuStage);
   const toast = useStore((s) => s.showToast);
@@ -123,7 +125,13 @@ export function Menu() {
             开始
           </button>
         )}
-        <p className="small">润达货架出品</p>
+        <div className="foot">
+          <button className="text-btn" onClick={() => showAlbum(true)}>
+            <Icon id="book" />
+            货架图鉴 {albumSet().size}/{ALBUM_SIZE}
+          </button>
+          <p className="small">润达货架出品</p>
+        </div>
       </div>
     </div>
   );

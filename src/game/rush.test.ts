@@ -4,7 +4,9 @@ import { EVENTS, eventOf, eventRate } from './events';
 import { anyLegalSpot, createBoard, inBounds, isBuffer } from './grid';
 import { STORE_TIERS } from './progress';
 import { createRng } from './rng';
-import { Rush } from './rush';
+import { goalsFor, Rush, RUSH } from './rush';
+import { ALBUM_SIZE, albumSet, collect, decorOf } from './album';
+import { getSave, reloadSave } from './persistence';
 import { dailyStage, stageOpen, STAGES } from './stages';
 import type { FixtureTypeId, Level, Rot } from './types';
 
@@ -319,5 +321,54 @@ describe('行情和救场', () => {
     expect(r.clerk.path).toHaveLength(0);
     const p = shop(SMALL).placements.find((q) => q.id === s.id)!;
     expect(Math.abs(r.clerk.x - p.x) + Math.abs(r.clerk.y - p.y)).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('订单、推车大客户和图鉴', () => {
+  const MIX: [FixtureTypeId, number, number, Rot][] = [...SMALL, ['endcap', 5, 2, 0], ['promo-display', 0, 6, 0]];
+
+  it('第 3 天才来大客户；配齐有整单加成，断货就没有', () => {
+    expect(play(shop(MIX, 2), restockAll).orders).toHaveLength(0);
+    const good = play(shop(MIX, 3), restockAll);
+    expect(good.orders).toHaveLength(1);
+    expect(good.orders[0].lines).toHaveLength(3);
+    expect(good.orders[0].result).toMatchObject({ ok: true });
+    expect(good.orders[0].result!.bonus).toBeGreaterThan(0);
+    const bad = play(shop(MIX, 3), () => undefined);
+    for (const o of bad.orders) {
+      expect(o.result).not.toBeNull();
+      if (o.lines.some((l) => l.got < l.need)) expect(o.result).toMatchObject({ ok: false, bonus: 0 });
+    }
+    expect(play(shop(MIX, 6), restockAll).orders).toHaveLength(2);
+  });
+
+  it('大客户每样最多拿够单子上的数', () => {
+    for (let day = 3; day < 12; day++) for (const o of play(shop(MIX, day), restockAll).orders) for (const l of o.lines) expect(l.got + l.miss).toBe(RUSH.cartEach);
+  });
+
+  it('第二天起第一个目标是卖某一类货，店里得有，勤补货就能完成', () => {
+    expect(goalsFor(shop(MIX, 1)).some((g) => g.kind === 'sell')).toBe(false);
+    for (let day = 2; day < 10; day++) {
+      const s = shop(MIX, day);
+      const [g] = goalsFor(s);
+      expect(g.kind).toBe('sell');
+      const r = play(s, restockAll);
+      expect(r.shelves.some((q) => q.goods === g.goods)).toBe(true);
+      expect(r.goals[0].done).toBe(true);
+    }
+  });
+
+  it('图鉴：升到黄金连前几级一起记，旧存档没有这一格也能读', () => {
+    const box = new Map([['xs-shelf-3d-v1', JSON.stringify({ v: 1, runs: {}, best: {} })]]);
+    vi.stubGlobal('localStorage', { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v) });
+    reloadSave();
+    expect(getSave().album).toEqual([]);
+    const s = shop([['checkout', 5, 8, 2], ['double-gondola', 1, 2, 0, 4], ['endcap', 3, 2, 0, 2]]);
+    expect(collect(s.placements)).toBe('店里挂彩旗');
+    expect(albumSet().size).toBe(6);
+    expect(collect(s.placements)).toBeNull();
+    reloadSave();
+    expect(albumSet().size).toBe(6);
+    expect(decorOf(ALBUM_SIZE)).toBe(4);
   });
 });

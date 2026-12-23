@@ -5,6 +5,7 @@ import { stageDef } from '../game/stages';
 import { useStore } from '../game/store';
 import { getView } from '../stage/bridge';
 import { sfx } from '../audio/sfx';
+import { snap } from './Photo';
 import { Coin, Face, Icon, Star } from './icons';
 
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
@@ -125,6 +126,10 @@ export function SideTools() {
       >
         <Icon id="cam" />
         <span>自动{autoCam ? '开' : '关'}</span>
+      </button>
+      <button onClick={snap} aria-label="给店拍张照">
+        <Icon id="photo" />
+        <span>拍照</span>
       </button>
       {screen === 'rush' && (
         <button onClick={toggleSpeed} aria-label="切换速度">

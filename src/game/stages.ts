@@ -44,7 +44,7 @@ export const STAGES: StageDef[] = [
     name: '街角便利店',
     days: 7,
     startCoins: 260,
-    stars: [9000, 21000, 36000],
+    stars: [9000, 22000, 40000],
     phases: [
       { day: 1, cols: 7, rows: 9, quota: 4, customers: 14, types: BASIC },
       { day: 3, cols: 7, rows: 9, quota: 4, customers: 20, types: COLD },
@@ -59,7 +59,7 @@ export const STAGES: StageDef[] = [
     name: '社区生鲜店',
     days: 7,
     startCoins: 320,
-    stars: [10000, 25000, 45000],
+    stars: [10000, 26000, 50000],
     phases: [
       { day: 1, cols: 8, rows: 9, quota: 4, customers: 17, types: FRESH },
       { day: 3, cols: 8, rows: 9, quota: 4, customers: 24, types: [...FRESH, 'upright-chiller', 'island-freezer'] },
@@ -74,7 +74,7 @@ export const STAGES: StageDef[] = [
     name: '仓储大卖场',
     days: 7,
     startCoins: 400,
-    stars: [12000, 28000, 50000],
+    stars: [12000, 30000, 55000],
     phases: [
       { day: 1, cols: 9, rows: 10, quota: 5, customers: 22, types: BULK },
       { day: 3, cols: 9, rows: 10, quota: 5, customers: 32, types: [...BULK, 'upright-chiller', 'wood-display'] },
@@ -89,7 +89,7 @@ export const STAGES: StageDef[] = [
     name: '黄金旗舰店',
     days: 7,
     startCoins: 500,
-    stars: [16000, 38000, 75000],
+    stars: [16000, 40000, 85000],
     phases: [
       { day: 1, cols: 9, rows: 11, quota: 5, customers: 28, types: ALL },
       { day: 4, cols: 9, rows: 13, quota: 6, customers: 42, types: ALL },

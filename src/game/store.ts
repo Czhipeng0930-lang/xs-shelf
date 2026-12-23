@@ -20,6 +20,7 @@ import {
   upgradeFixture,
   type GameState,
 } from './engine';
+import { collect } from './album';
 import { canPlace, flushWall, snapToWall } from './grid';
 import { getSave, patchSave, saveBest, saveRun, type RunKey, type SavedRun } from './persistence';
 import { dailySeed } from './rng';
@@ -54,6 +55,8 @@ export interface RushResult {
   restocks: number;
   saves: number;
   goals: DayGoal[];
+  /** 推车大客户：有没有配齐、一共多赚多少；没来是 null */
+  order: { ok: boolean; bonus: number } | null;
   bonus: number;
 }
 
@@ -76,6 +79,13 @@ interface Store {
   autoCam: boolean;
   speed: 1 | 2;
   toast: string | null;
+  /** 图鉴刚集够一档，弹一下 */
+  decorNews: string | null;
+  albumOpen: boolean;
+  photo: string | null;
+  setAlbum: (open: boolean) => void;
+  setPhoto: (src: string | null) => void;
+  seenDecor: () => void;
 
   /** 首页背后摆哪一关的样板店 */
   menuStage: number;
@@ -141,7 +151,10 @@ export function furthestStage(): number {
 }
 
 function persist(g: GameState | null) {
-  if (g) saveRun({ mode: g.mode, stage: g.stage, seed: g.seed, actions: g.actions });
+  if (!g) return;
+  saveRun({ mode: g.mode, stage: g.stage, seed: g.seed, actions: g.actions });
+  const won = collect(g.placements);
+  if (won) useStore.setState({ decorNews: won });
 }
 
 /** 当前选中的卡（收银台走常驻槽位） */
@@ -280,6 +293,9 @@ export const useStore = create<Store>((set, get) => ({
   autoCam: getSave().autoCam,
   speed: 1,
   toast: null,
+  decorNews: null,
+  albumOpen: false,
+  photo: null,
   menuStage: furthestStage(),
 
   setMenuStage(menuStage) {
@@ -297,6 +313,7 @@ export const useStore = create<Store>((set, get) => ({
     const cur = getSave().runs[key];
     if (!cur) return false;
     const game = replay(cur.mode, cur.seed, cur.actions, cur.stage);
+    collect(game.placements);
     set({ ...CLEAN, game, screen: game.finished ? 'finish' : 'prep' });
     return true;
   },
@@ -478,6 +495,7 @@ export const useStore = create<Store>((set, get) => ({
         restocks: r.restocks,
         saves: r.saves,
         goals: r.goals,
+        order: r.orders.length ? { ok: r.orders.some((o) => o.result?.ok), bonus: r.orders.reduce((a, o) => a + (o.result?.bonus ?? 0), 0) } : null,
         bonus: r.goals.reduce((a, q) => a + (q.done ? q.reward : 0), 0),
       },
     });
@@ -494,6 +512,18 @@ export const useStore = create<Store>((set, get) => ({
     const { game, screen } = get();
     const own = screen === 'visit' ? null : game;
     set({ ...CLEAN, screen: 'menu', helpOpen: false, game: own, menuStage: !own ? furthestStage() : own.stage || 1 });
+  },
+
+  setAlbum(albumOpen) {
+    set({ albumOpen });
+  },
+
+  setPhoto(photo) {
+    set({ photo });
+  },
+
+  seenDecor() {
+    set({ decorNews: null });
   },
 
   setHelp(open) {

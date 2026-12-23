@@ -25,9 +25,11 @@ export interface SaveData {
   runs: Partial<Record<RunKey, SavedRun>>;
   /** 每一关的最好成绩 */
   best: Record<string, { revenue: number; stars: number }>;
+  /** 货架图鉴：摆出来过的「种类:等级」 */
+  album: string[];
 }
 
-const empty = (): SaveData => ({ v: 1, helpSeen: false, musicOn: true, autoCam: defaultCam(), runs: {}, best: {} });
+const empty = (): SaveData => ({ v: 1, helpSeen: false, musicOn: true, autoCam: defaultCam(), runs: {}, best: {}, album: [] });
 
 function isRun(r: unknown): r is SavedRun {
   const q = r as SavedRun | null;
@@ -47,7 +49,7 @@ function read(): SaveData {
     const runs: SaveData['runs'] = {};
     // 第 1、2 版只有一格闯关存档，按里面写的关号搬过来
     for (const r of Object.values((d.runs ?? {}) as Record<string, unknown>)) if (isRun(r)) runs[runKey(r.mode, r.stage)] ??= r;
-    return { v: 1, helpSeen: d.helpSeen === true, musicOn: d.musicOn !== false, autoCam: typeof d.autoCam === 'boolean' ? d.autoCam : defaultCam(), runs, best: d.best && typeof d.best === 'object' ? d.best : {} };
+    return { v: 1, helpSeen: d.helpSeen === true, musicOn: d.musicOn !== false, autoCam: typeof d.autoCam === 'boolean' ? d.autoCam : defaultCam(), runs, best: d.best && typeof d.best === 'object' ? d.best : {}, album: Array.isArray(d.album) ? [...new Set(d.album.filter((x) => typeof x === 'string'))] : [] };
   } catch {
     return empty();
   }
@@ -87,6 +89,18 @@ export function saveBest(key: string, revenue: number, stars: number) {
   if (old && old.revenue >= revenue && old.stars >= stars) return;
   cache = { ...s, best: { ...s.best, [key]: { revenue: Math.max(revenue, old?.revenue ?? 0), stars: Math.max(stars, old?.stars ?? 0) } } };
   write();
+}
+
+/** 记下新见到的货架，返回这次多了几张 */
+export function saveAlbum(keys: string[]): number {
+  const s = getSave();
+  const album = [...new Set([...s.album, ...keys])];
+  const more = album.length - s.album.length;
+  if (more > 0) {
+    cache = { ...s, album };
+    write();
+  }
+  return more;
 }
 
 /** 测试用：重新从本地存储读 */

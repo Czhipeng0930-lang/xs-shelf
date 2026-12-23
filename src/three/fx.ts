@@ -360,6 +360,8 @@ export class Fx {
 
 /** 旗舰、黄金货架脚下的光。全店共用两次绘制 */
 export class Halos {
+  /** 省电模式不画光柱 */
+  lite = false;
   group = new THREE.Group();
   private halo: THREE.InstancedMesh;
   private beam: THREE.InstancedMesh;
@@ -427,7 +429,7 @@ export class Halos {
       this.m.makeScale(f.w + grow, 1, f.d + grow).setPosition(f.x, 0.014 + n * 0.0002, f.z);
       this.halo.setMatrixAt(n, this.m);
       this.halo.setColorAt(n++, this.c.set(big ? '#ffb700' : '#ffdf9a'));
-      if (big && k < 31) {
+      if (big && k < 31 && !this.lite) {
         this.m.compose(new THREE.Vector3(f.x, 0.05, f.z), q, new THREE.Vector3(f.w + 0.9 + gold * 0.5, f.h * (0.95 + pulse * 0.1) + gold * 1.2, 1));
         this.beam.setMatrixAt(k, this.m);
         this.beam.setColorAt(k++, this.c.set('#ffd23f'));
