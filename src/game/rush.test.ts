@@ -182,6 +182,17 @@ describe('存档', () => {
     expect(getSave().runs['chapter-2']?.stage).toBe(2);
   });
 
+  it('从成绩页去下一关，会接着那关没做完的，不会盖掉', async () => {
+    const { useStore } = await import('./store');
+    useStore.getState().startGame('chapter', 2, 6);
+    useStore.getState().pickCard(0);
+    useStore.getState().confirmDraft();
+    useStore.getState().startGame('chapter', 1, 5);
+    useStore.getState().goStage(2);
+    expect(useStore.getState().game!.seed).toBe(6);
+    expect(useStore.getState().game!.actions).toHaveLength(1);
+  });
+
   it('前两版的存档接得上', async () => {
     mem.set('xs-shelf-3d-v1', JSON.stringify({ v: 1, helpSeen: true, runs: { chapter: { mode: 'chapter', stage: 1, seed: 9, actions: [] } }, best: { 'chapter-1': { revenue: 9500, stars: 1 } } }));
     const { getSave } = await import('./persistence');

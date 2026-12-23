@@ -272,7 +272,7 @@ export function Stage() {
         const top = document.querySelector('[data-inset="top"]')?.getBoundingClientRect();
         const bot = document.querySelector('[data-inset="bottom"]')?.getBoundingClientRect();
         // 底部面板高矮会变，按一个固定高度留白，镜头才不会跳
-        view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 130 : 128, bottom: s.screen === 'menu' ? (bot ? box.bottom - bot.top : 300) : bot ? Math.max(248, Math.min(280, box.bottom - bot.top)) : 248 });
+        view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 150 : 128, bottom: s.screen === 'menu' ? (bot ? box.bottom - bot.top : 300) : bot ? Math.max(248, Math.min(280, box.bottom - bot.top)) : 248 });
       }
       view.frame(dt);
       overlay.update(view, dt);

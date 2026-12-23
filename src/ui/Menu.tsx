@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { sfx } from '../audio/sfx';
-import { totalDays } from '../game/engine';
-import { getSave, runKey, type SavedRun } from '../game/persistence';
+import { getSave, runKey } from '../game/persistence';
 import { dailyNumber, dailySeed } from '../game/rng';
 import { shareTitle } from '../game/share';
 import { dailyStage, STAGES, stageDef, stageOpen } from '../game/stages';
-import { starsOf, useStore } from '../game/store';
+import { furthestStage, liveDay, starsOf, useStore } from '../game/store';
 import type { GameMode } from '../game/types';
 import { yuan } from './Hud';
 import { Star } from './icons';
@@ -16,14 +15,6 @@ const TABS: { id: GameMode; name: string }[] = [
   { id: 'endless', name: '自由经营' },
 ];
 
-/** 存着的这局做到第几天；做完了或不是今天的每日挑战就不算 */
-function liveDay(run: SavedRun | undefined, seed?: number): number {
-  if (!run || (seed !== undefined && run.seed !== seed)) return 0;
-  const day = run.actions.filter((a) => a.kind === 'open').length + 1;
-  const last = totalDays(run);
-  return last > 0 && day > last ? 0 : day;
-}
-
 export function Menu() {
   const startGame = useStore((s) => s.startGame);
   const resume = useStore((s) => s.resume);
@@ -31,8 +22,8 @@ export function Menu() {
   const stageId = useStore((s) => s.menuStage);
   const setStage = useStore((s) => s.setMenuStage);
   const toast = useStore((s) => s.showToast);
-  const [tab, setTab] = useState<GameMode>('chapter');
-  const [chosen, setChosen] = useState(stageId);
+  const [tab, setTab] = useState<GameMode>(() => useStore.getState().game?.mode ?? 'chapter');
+  const [chosen, setChosen] = useState(() => (tab === 'chapter' ? stageId : furthestStage()));
   const [asking, setAsking] = useState(false);
   const save = getSave();
   const today = dailySeed();
@@ -95,7 +86,7 @@ export function Menu() {
         <div className="chap">
           <div>
             <b>{tab === 'endless' ? '从小卖部开到旗舰店' : tab === 'daily' ? `第 ${dailyNumber(today)} 期 ${stage.name}` : `第 ${stage.id} 关 ${stage.name}`}</b>
-            <span>{tab === 'endless' ? '不限天数，赚够了就扩店，最多扩四次' : tab === 'daily' ? '今天所有人都是同一家店、同一副牌' : stage.blurb}</span>
+            <span>{tab === 'endless' ? '不限天数，赚够了就扩店，最多扩四次' : tab === 'daily' ? '今天人人同一家店、同一副牌' : stage.blurb}</span>
           </div>
           {best ? <em>最高 {yuan(best.revenue)}</em> : tab !== 'endless' && <em>{yuan(stage.stars[0])} 一颗星</em>}
         </div>

@@ -121,6 +121,7 @@ export function Report() {
 export function Finish() {
   const game = useStore((s) => s.game);
   const startGame = useStore((s) => s.startGame);
+  const goStage = useStore((s) => s.goStage);
   const toMenu = useStore((s) => s.toMenu);
   const got = game ? starCount(game) : 0;
   const [shown, setShown] = useState(0);
@@ -159,7 +160,7 @@ export function Finish() {
         </p>
         {game.mode === 'chapter' && got === 0 && game.stage < STAGES.length && <p className="news">拿到一颗星，就能开第 {game.stage + 1} 关</p>}
         {more && (
-          <button className="btn go big" onClick={() => startGame('chapter', more.id)}>
+          <button className="btn go big" onClick={() => goStage(more.id)}>
             去第 {more.id} 关 {more.name}
           </button>
         )}

@@ -7,7 +7,7 @@ import { useStore } from './game/store';
 import { setFlatRenderer } from './stage/Stage';
 import './style.css';
 
-const flat = location.hash === '#flat';
+const flat = location.hash.startsWith('#flat');
 
 if (import.meta.env.DEV || flat) {
   // 开发调试：控制台可直接操作 store / 引擎
@@ -20,7 +20,7 @@ async function boot() {
     setFlatRenderer((c) => new FlatRenderer(c) as unknown as WebGLRenderer);
   }
   // 别人分享的链接：先逛他的店
-  const shared = decodeShare(location.hash);
+  const shared = decodeShare(location.hash.replace('#flat', ''));
   if (shared) useStore.getState().visit(shared);
   createRoot(document.getElementById('root')!).render(<App />);
 }

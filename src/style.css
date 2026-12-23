@@ -805,6 +805,8 @@ ol {
 }
 
 .toast {
+  width: max-content;
+  max-width: calc(100% - 32px);
   position: absolute;
   left: 50%;
   top: 44%;
@@ -1080,7 +1082,7 @@ ol {
 .stages .st4 {
   background: linear-gradient(#b8364c, #7d1a2c);
 }
-.stages .on {
+.stages > .on {
   border-color: var(--gold);
   box-shadow: 0 0 0 2px #fff, 0 4px 10px rgba(94, 60, 20, 0.35);
 }

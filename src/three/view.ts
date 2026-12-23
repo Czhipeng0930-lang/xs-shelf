@@ -645,7 +645,7 @@ export class ShopView {
     if (this.fitDirty) this.fit();
     const keep = this.yaw;
     this.driftK += ((this.drift ? 1 : 0) - this.driftK) * Math.min(1, dt * 1.2);
-    if (this.sway) this.yaw += Math.sin(this.t * 0.3) * 0.2;
+    if (this.sway) this.yaw += Math.sin(this.t * 0.3) * 0.12;
     else if (this.driftK > 0.01) this.yaw += Math.sin(this.t * 0.32) * 0.13 * this.driftK;
     this.placeCamera();
     this.yaw = keep;

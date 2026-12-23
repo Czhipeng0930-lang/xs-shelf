@@ -16,11 +16,12 @@ import {
   replay,
   reroll,
   starCount,
+  totalDays,
   upgradeFixture,
   type GameState,
 } from './engine';
 import { canPlace, flushWall, snapToWall } from './grid';
-import { getSave, patchSave, saveBest, saveRun, type RunKey } from './persistence';
+import { getSave, patchSave, saveBest, saveRun, type RunKey, type SavedRun } from './persistence';
 import { dailySeed } from './rng';
 import { Rush, type DayGoal } from './rush';
 import type { SharePayload } from './share';
@@ -81,6 +82,8 @@ interface Store {
   setMenuStage: (stage: number) => void;
   startGame: (mode: GameMode, stage?: number, seed?: number) => void;
   resume: (key: RunKey) => boolean;
+  /** 去某一关：有没做完的就接着做，没有才新开，免得把进度盖掉 */
+  goStage: (stage: number) => void;
   visit: (p: SharePayload) => void;
   pickCard: (uid: number) => void;
   rotate: () => void;
@@ -117,8 +120,16 @@ export function starsOf(stage: number): number {
   return getSave().best[`chapter-${stage}`]?.stars ?? 0;
 }
 
+/** 存着的这局做到第几天；做完了，或不是这个种子的（隔天的每日挑战），算 0 */
+export function liveDay(run: SavedRun | undefined, seed?: number): number {
+  if (!run || (seed !== undefined && run.seed !== seed)) return 0;
+  const day = run.actions.filter((a) => a.kind === 'open').length + 1;
+  const last = totalDays(run);
+  return last > 0 && day > last ? 0 : day;
+}
+
 /** 已经解锁的最后一关 */
-function furthestStage(): number {
+export function furthestStage(): number {
   let n = 1;
   while (n < STAGES.length && stageOpen(n + 1, starsOf)) n++;
   return n;
@@ -274,6 +285,11 @@ export const useStore = create<Store>((set, get) => ({
     const game = replay(cur.mode, cur.seed, cur.actions, cur.stage);
     set({ ...CLEAN, game, screen: game.finished ? 'finish' : 'prep' });
     return true;
+  },
+
+  goStage(stage) {
+    if (liveDay(getSave().runs[`chapter-${stage}`]) > 0) get().resume(`chapter-${stage}`);
+    else get().startGame('chapter', stage);
   },
 
   visit(p) {
@@ -459,7 +475,9 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   toMenu() {
-    set({ ...CLEAN, screen: 'menu', helpOpen: false });
+    const { game, screen } = get();
+    const own = screen === 'visit' ? null : game;
+    set({ ...CLEAN, screen: 'menu', helpOpen: false, game: own, menuStage: !own ? furthestStage() : own.stage || 1 });
   },
 
   setHelp(open) {
