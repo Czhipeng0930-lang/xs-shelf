@@ -14,7 +14,7 @@ const FOOT = 250;
 
 /** 给店拍一张带相框的照片，返回图片地址；拍不成返回 null */
 export function takePhoto(g: GameState): string | null {
-  const shot = getView()?.snapshot();
+  const shot = getView()?.snapshot((H - FRAME - FOOT) / (W - FRAME * 2));
   if (!shot || !shot.width) return null;
   const cv = document.createElement('canvas');
   cv.width = W;

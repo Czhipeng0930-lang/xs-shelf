@@ -307,8 +307,6 @@ function promo(p: Parts, L: Level, variant: number): number {
   for (let r = 0; r < rows; r++) {
     const n = n0 - r;
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      // 塔心的罐子看不见，不画
-      if (i > 0 && j > 0 && i < n - 1 && j < n - 1) continue;
       const x = (i - (n - 1) / 2) * step;
       const z = (j - (n - 1) / 2) * step;
       const yy = y + r * good.h * 1.18;

@@ -510,11 +510,11 @@ export class ShopView {
     this.marks.setShade(list);
   }
 
-  /** 拍一张全店照，画面按当前视角重新取景 */
-  snapshot(): HTMLCanvasElement | null {
+  /** 拍一张全店照，按当前视角重新取景；ratio 是相框的高宽比，整间店都留在框里 */
+  snapshot(ratio: number): HTMLCanvasElement | null {
     if (!this.game) return null;
     const keep = { insets: this.insets, zoom: this.zoom, x: this.pan.x, y: this.pan.y, night: this.phase, heat: this.heat.visible, steps: this.steps.visible, pad: this.pad.visible, ring: this.ring.visible };
-    const pad = this.H * 0.12;
+    const pad = Math.max(0, (this.H - this.W * ratio) / 2) + this.H * 0.025;
     this.insets = { top: pad, bottom: pad };
     this.resetView();
     this.heat.visible = this.steps.visible = this.pad.visible = this.ring.visible = false;
