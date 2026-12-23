@@ -10,4 +10,14 @@ function to(day,ready){let s=E().newGame('chapter',154);while(s.day<day&&!s.fini
 const add=(t,fn)=>{const x=document.createElement('button');x.textContent=t;x.onclick=()=>{try{fn()}catch(e){document.title='ERR '+e.message}};b.append(x)};
 add('day2 promo',()=>to(2));add('day3 raw',()=>to(3));add('day5 ready',()=>to(5,1));add('day7 ready',()=>to(7,1));add('day7 raw',()=>to(7));
 add('dump',()=>{const s=S().getState();b.append(JSON.stringify({sc:s.screen,day:s.game?.day,coins:s.game?.coins,fin:s.game?.finished,tot:s.game?.totalRevenue,p:s.game?.placements.map(p=>p.typeId+p.level).join()}))});
+
+const C=()=>{const c=f.contentDocument.querySelector('canvas');c.setPointerCapture=()=>{};return c};
+const P=(t,x,y,id=1)=>C().dispatchEvent(new (W().PointerEvent)(t,{pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true,pointerType:'touch',isPrimary:id==1,button:0}));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function drag(x,y,X,Y,hold){P('pointerdown',x,y);await wait(hold||30);for(let i=1;i<=12;i++){P('pointermove',x+(X-x)*i/12,y+(Y-y)*i/12);await wait(16)}P('pointerup',X,Y)}
+const inp=document.createElement('input');inp.placeholder='x,y[,X,Y]';inp.style.width='150px';b.append(inp);
+const v=()=>inp.value.split(',').map(Number);
+add('tap',()=>{const[x,y]=v();P('pointerdown',x,y);P('pointerup',x,y)});add('drag',()=>drag(...v()));add('longdrag',()=>drag(...v(),700));
+add('pinch',async()=>{P('pointerdown',170,300,1);P('pointerdown',220,300,2);for(let i=1;i<=10;i++){P('pointermove',170-8*i,300,1);P('pointermove',220+8*i,300,2);await wait(16)}P('pointerup',90,300,1);P('pointerup',300,300,2)});
+let bot=0;add('rush bot',()=>{clearInterval(bot);bot=setInterval(()=>{const r=S().getState().rush;if(!r)return;for(const h of r.shelves)if(h.charged){r.goldRush(h.id);return}const c=r.shelves.filter(h=>r.needs(h)!=='ok').sort((a,b)=>a.stock-b.stock)[0];c&&r.restock(c.id)},600)});
 </script>
