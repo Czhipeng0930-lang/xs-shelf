@@ -344,8 +344,6 @@ export const useStore = create<Store>((set, get) => ({
       return;
     }
     set({ selectedUid: uid, selectedId: null, draft: { kind: 'place', uid, x: spot.x, y: spot.y }, rot: spot.rot, rotPinned: false, pinnedWall: null });
-    const pv = draftPreview(get());
-    if (card.typeId !== 'checkout' && pv?.ok && pv.gain <= 0) s.showToast('店里有点挤，拖开试试，或者去升级货架');
   },
 
   rotate() {

@@ -27,7 +27,7 @@ export function OrderCard({ r }: { r: Rush }) {
   const left = o.lines.reduce((n, l) => n + l.need - l.got, 0);
   return (
     <aside className={`order ${o.result ? (o.result.ok ? 'done' : 'fail') : ''}`} aria-live="polite">
-      <b>{o.result ? (o.result.ok ? `大单配齐，多赚 ${yuan(o.result.bonus)}` : '大单没配齐，下次货备足') : left > 0 ? '大客户购物单，别让这几架断货' : '配齐了，等他结账'}</b>
+      <b>{o.result ? (o.result.ok ? `大单配齐，多赚 ${yuan(o.result.bonus)}` : '大单没配齐，下次货备足') : left > 0 ? '大客户的单子，绿框货架别断货' : '配齐了，等他结账'}</b>
       <div>
         {o.lines.map((l) => (
           <span key={l.shelf} className={l.got >= l.need ? 'ok' : l.miss > 0 ? 'miss' : ''}>
@@ -89,7 +89,7 @@ export function RushPanel({ r }: { r: Rush }) {
               {g.goods && <GoodsIcon id={g.goods} />}
               {g.label}
             </em>
-            <b>{g.done ? `完成 +${yuan(g.reward)}` : g.kind === 'nolost' ? `${r.lost}/${g.target}` : `${g.progress}/${g.target}`}</b>
+            <b>{g.done ? `+${yuan(g.reward)}` : g.kind === 'nolost' ? `${r.lost}/${g.target}` : `${g.progress}/${g.target}`}</b>
           </span>
         ))}
       </div>

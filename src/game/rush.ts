@@ -186,7 +186,7 @@ export function goalsFor(g: Pick<GameState, 'seed' | 'day' | 'preview' | 'placem
   const goods = kinds[rng.int(Math.max(1, kinds.length))];
   if (g.day >= 2 && goods) {
     const target = Math.max(3, Math.min(5 + day * 2, Math.floor(plannedSales(g, goods) * 0.7)));
-    list[0] = { kind: 'sell', goods, target, label: `卖出 ${target} 件${GOODS_NAME[goods]}` };
+    list[0] = { kind: 'sell', goods, target, label: `卖 ${target} 件${GOODS_NAME[goods]}` };
   }
   return list.map((p) => ({ ...p, reward, progress: 0, done: false }));
 }

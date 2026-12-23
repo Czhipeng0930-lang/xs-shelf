@@ -1456,3 +1456,14 @@ ol {
   -webkit-user-select: auto;
   user-select: auto;
 }
+.tasks span {
+  align-items: center;
+  padding: 5px 8px;
+}
+.tasks b {
+  white-space: nowrap;
+}
+.tasks .goods {
+  width: 18px;
+  height: 18px;
+}

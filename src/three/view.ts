@@ -847,12 +847,14 @@ export class ShopView {
 
   private animateNeeds() {
     const list = [];
+    const order = this.rush?.order?.result ? null : this.rush?.order;
     if (this.rush && this.rush.phase !== 'done') for (const s of this.rush.shelves) {
       const need = this.rush.needs(s);
-      const n = need === 'ok' ? null : this.nodes.get(s.id);
+      const wanted = !!order && order.lines.some((l) => l.got < l.need && l.miss === 0 && this.rush!.shelves[l.shelf] === s);
+      const n = need === 'ok' && !wanted ? null : this.nodes.get(s.id);
       if (!n) continue;
       const f = footprint(n.p.typeId, n.p.rot);
-      list.push({ x: n.group.position.x, z: n.group.position.z, w: f.w, d: f.h, urgent: need === 'empty' ? 1 : 0 });
+      list.push({ x: n.group.position.x, z: n.group.position.z, w: f.w, d: f.h, need: need === 'ok' ? ('order' as const) : need });
     }
     this.marks.setNeeds(list, this.t);
   }

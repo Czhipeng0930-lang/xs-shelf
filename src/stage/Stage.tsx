@@ -36,7 +36,7 @@ function gainTag(p: DraftPreview) {
   if (!p.ok) return { cls: 'bad', html: `<b>${p.reason ?? '这里放不了'}</b>` };
   if (p.kind === 'move' && p.gain === 0) return { cls: 'flat', html: '<b>收入不变</b>' };
   const n = Math.round(Math.abs(p.gain)).toLocaleString('zh-CN');
-  return p.gain > 0 ? { cls: 'good', html: `<i>摆这里，每天多赚</i><b>+¥${n}</b>` } : { cls: 'bad', html: `<i>摆这里，每天少赚</i><b>−¥${n}</b>` };
+  return p.gain > 0 ? { cls: 'good', html: `<i>摆这里，每天多赚</i><b>+¥${n}</b>` } : { cls: 'bad', html: `<i>摆这里，每天少赚</i><b>−¥${n}</b><i>拖开试试，或去升级</i>` };
 }
 
 interface Pointer {

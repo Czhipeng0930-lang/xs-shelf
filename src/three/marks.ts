@@ -66,15 +66,16 @@ export class FloorMarks {
     this.shade.instanceMatrix.needsUpdate = true;
   }
 
-  /** urgent 0 = 快卖完，1 = 已经空了 */
-  setNeeds(list: (Spot & { urgent: number })[], t: number) {
+  /** need：empty 已经空了，low 快卖完，order 大客户单子上的那几架 */
+  setNeeds(list: (Spot & { need: 'empty' | 'low' | 'order' })[], t: number) {
     let n = 0;
     let k = 0;
     for (const f of list) {
       if (k >= 48) break;
-      const beat = f.urgent ? Math.abs(Math.sin(t * 5)) : 0.5 + 0.5 * Math.sin(t * 3);
-      const grow = 0.1 + beat * (f.urgent ? 0.13 : 0.05);
-      const color = f.urgent ? '#ff5a26' : '#ffb01f';
+      const hot = f.need === 'empty';
+      const beat = hot ? Math.abs(Math.sin(t * 5)) : 0.5 + 0.5 * Math.sin(t * 3);
+      const grow = 0.1 + beat * (hot ? 0.13 : 0.05);
+      const color = hot ? '#ff5a26' : f.need === 'low' ? '#ffb01f' : '#1fb573';
       for (const [sx, sz, a] of [[-1, 1, 0], [1, 1, Math.PI / 2], [1, -1, Math.PI], [-1, -1, -Math.PI / 2]]) {
         this.q.setFromAxisAngle(this.up, a);
         this.m.compose(new THREE.Vector3(f.x + sx * (f.w / 2 + grow), 0.03, f.z + sz * (f.d / 2 + grow)), this.q, new THREE.Vector3(1, 1, 1));
