@@ -121,7 +121,7 @@ export function goalsFor(g: Pick<GameState, 'seed' | 'day' | 'preview'>): DayGoa
   const pool: Omit<DayGoal, 'reward' | 'progress' | 'done'>[] = [
     { kind: 'restock', target: 5 + day, label: `补货 ${5 + day} 次` },
     { kind: 'combo', target: 4 + Math.floor(day / 2), label: `连续补货 ×${4 + Math.floor(day / 2)}` },
-    { kind: 'serve', target: 8 + day * 2, label: `接待 ${8 + day * 2} 位顾客` },
+    { kind: 'serve', target: 8 + day * 2, label: `接待 ${8 + day * 2} 位` },
     { kind: 'nolost', target: 2, label: '最多 2 次断货' },
   ];
   return rng

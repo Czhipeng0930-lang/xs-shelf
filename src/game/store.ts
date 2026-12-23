@@ -239,11 +239,9 @@ export function suggestSpot(g: GameState, card: CardRef): { x: number; y: number
     }
     return null;
   }
-  const step = Math.max(1, Math.floor(spots.length / 7));
   let best = spots[0];
   let gain = -Infinity;
-  for (let i = card.uid % step; i < spots.length; i += step) {
-    const sp = spots[i];
+  const look = (sp: { x: number; y: number; rot: Rot }) => {
     const next = place(g, card.typeId, card.level, sp.x, sp.y, sp.rot);
     // 别建议把别人的路堵死的位置
     const v = next ? next.lastGain - (next.preview.wastedCells - g.preview.wastedCells) * 20 : -Infinity;
@@ -251,6 +249,17 @@ export function suggestSpot(g: GameState, card: CardRef): { x: number; y: number
       gain = v;
       best = sp;
     }
+  };
+  const step = Math.max(1, Math.floor(spots.length / 7));
+  for (let i = card.uid % step; i < spots.length; i += step) look(spots[i]);
+  if (gain <= 0) {
+    // 店里挤的时候那几处可能全是赔钱的：两个朝向都找，找到能多赚的就停
+    const more: typeof spots = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) for (const rot of [0, 1] as Rot[]) {
+      if (canPlace(ctx, { typeId: card.typeId, x, y, rot }).ok) more.push({ x, y, rot });
+    }
+    const skip = more.length % 7 === 0 ? 11 : 7;
+    for (let i = 0; i < Math.min(more.length, 90) && gain <= 0; i++) look(more[(i * skip + card.uid) % more.length]);
   }
   return best;
 }
@@ -313,6 +322,8 @@ export const useStore = create<Store>((set, get) => ({
       return;
     }
     set({ selectedUid: uid, selectedId: null, draft: { kind: 'place', uid, x: spot.x, y: spot.y }, rot: spot.rot, rotPinned: false, pinnedWall: null });
+    const pv = draftPreview(get());
+    if (card.typeId !== 'checkout' && pv?.ok && pv.gain <= 0) s.showToast('店里有点挤，拖开试试，或者去升级货架');
   },
 
   rotate() {
