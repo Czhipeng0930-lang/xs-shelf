@@ -1,1 +1,13 @@
-<!DOCTYPE html><meta charset=utf-8><title>phone</title><style>body{margin:0;background:#888}iframe{border:0;display:block;margin:0 auto}</style><iframe id=f width=390 height=844 src="index.html#flat"></iframe>
+<!DOCTYPE html><meta charset=utf-8><title>phone</title><style>body{margin:0;background:#888;font:14px sans-serif}iframe{border:0;display:block;margin:0 auto}#b{position:fixed;left:8px;top:8px;width:170px}button{display:block;margin:6px 0;width:160px;padding:8px}</style>
+<div id=b></div><iframe id=f width=390 height=844 src="index.html#flat"></iframe>
+<script>
+const W=()=>f.contentWindow,S=()=>W().__store,E=()=>W().__engine;
+function best(s,t){let b=null;for(const r of[0,1,2,3])for(let y=0;y<s.board.rows;y++)for(let x=0;x<s.board.cols;x++){const n=E().place(s,t,1,x,y,r);if(n&&(!b||n.preview.total>b.preview.total))b=n}return b}
+function prep(s){const e=E();if(s.promoOffer)s=e.pickPromo(s,s.promoOffer[0]);if(!e.checkoutCount(s))s=best(s,'checkout');
+ for(let g=0;g<12&&e.quotaLeft(s)>0;g++){let bb=null;for(const c of s.hand){const n=best(s,c.typeId);if(n&&(!bb||n.preview.total>bb.preview.total))bb=n}if(!bb||bb.preview.total<=s.preview.total+8)break;s=bb}
+ for(let g=0;g<40;g++){let bu=null,br=0;for(const p of s.placements){const u=e.canUpgrade(s,p.id);if(!u.ok)continue;const n=e.upgradeFixture(s,p.id),r=(n.preview.total-s.preview.total)/u.price;if(r>br){br=r;bu=n}}if(!bu)break;s=bu}return s}
+function to(day,ready){let s=E().newGame('chapter',154);while(s.day<day&&!s.finished){s=prep(s);s=E().openStore(s,Math.round(s.preview.total*1.4))}if(ready)s=prep(s);S().setState({game:s,screen:'prep',result:null,rush:null,helpOpen:false,draft:null,selectedId:null,selectedUid:null})}
+const add=(t,fn)=>{const x=document.createElement('button');x.textContent=t;x.onclick=()=>{try{fn()}catch(e){document.title='ERR '+e.message}};b.append(x)};
+add('day2 promo',()=>to(2));add('day3 raw',()=>to(3));add('day5 ready',()=>to(5,1));add('day7 ready',()=>to(7,1));add('day7 raw',()=>to(7));
+add('dump',()=>{const s=S().getState();b.append(JSON.stringify({sc:s.screen,day:s.game?.day,coins:s.game?.coins,fin:s.game?.finished,tot:s.game?.totalRevenue,p:s.game?.placements.map(p=>p.typeId+p.level).join()}))});
+</script>
