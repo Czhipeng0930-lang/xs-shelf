@@ -284,9 +284,7 @@ export function Stage() {
       if (mode === 'pinch' && pts.size >= 2) {
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-        view.zoom = Math.max(0.8, Math.min(3, (pinch.zoom * d) / pinch.d));
-        view.pan.set(pinch.px + (a.x + b.x) / 2 - pinch.x, pinch.py + (a.y + b.y) / 2 - pinch.y);
-        clampPan();
+        view.zoomTo((pinch.zoom * d) / pinch.d, pinch, pinch, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
         return;
       }
       if (mode === 'ghost') {
@@ -302,14 +300,8 @@ export function Stage() {
       if (mode === 'pan') {
         view.pan.x += p.x - old.x;
         view.pan.y += p.y - old.y;
-        clampPan();
+        view.clampPan();
       }
-    };
-
-    const clampPan = () => {
-      const lim = 40 + (view.zoom - 0.8) * 260;
-      view.pan.x = Math.max(-lim, Math.min(lim, view.pan.x));
-      view.pan.y = Math.max(-lim, Math.min(lim, view.pan.y));
     };
 
     const up = (e: PointerEvent) => {
@@ -332,8 +324,8 @@ export function Stage() {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      view.zoom = Math.max(0.8, Math.min(3, view.zoom * Math.exp(-e.deltaY * 0.0012)));
-      clampPan();
+      const box = canvas.getBoundingClientRect();
+      view.zoomTo(view.zoom * Math.exp(-e.deltaY * 0.0012), { zoom: view.zoom, px: view.pan.x, py: view.pan.y }, { x: e.clientX - box.left, y: e.clientY - box.top });
     };
     const lostCtx = (e: Event) => {
       e.preventDefault();

@@ -1060,3 +1060,8 @@ ol {
     animation: none !important;
   }
 }
+/* 五张卡时一行挤得下 */
+.cards:has(> :nth-child(5)) b {
+  font-size: 12px;
+  letter-spacing: -0.2px;
+}

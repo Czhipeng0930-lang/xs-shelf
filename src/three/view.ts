@@ -187,7 +187,9 @@ export class ShopView {
     this.fitDirty = true;
   }
 
+  /** 转 90 度，顺便回到能看见全店的大小 */
   turn() {
+    this.resetView();
     this.yawTo += Math.PI / 2;
   }
 
@@ -238,7 +240,8 @@ export class ShopView {
 
   private placeCamera(withView = true) {
     const cam = this.camera;
-    const d = this.dist / (withView ? this.zoom : 1);
+    const d = this.dist;
+    cam.zoom = withView ? this.zoom : 1;
     const cp = Math.cos(this.pitch);
     cam.position.set(Math.sin(this.yaw) * cp * d, Math.sin(this.pitch) * d, Math.cos(this.yaw) * cp * d);
     cam.lookAt(0, 0, 0);
@@ -248,6 +251,22 @@ export class ShopView {
     } else cam.clearViewOffset();
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
+  }
+
+  /** 从 from 的状态缩放到 zoom，手指下的那一点（起点 a，现在在 b）保持不动 */
+  zoomTo(zoom: number, from: { zoom: number; px: number; py: number }, a: { x: number; y: number }, b = a) {
+    const z = Math.max(0.9, Math.min(3, zoom));
+    const k = z / from.zoom;
+    this.zoom = z;
+    this.pan.set(b.x - this.W / 2 - (a.x - this.W / 2 - from.px) * k, b.y - this.H / 2 - (a.y - this.H / 2 - from.py) * k);
+    this.clampPan();
+  }
+
+  clampPan() {
+    const out = Math.max(0, this.zoom - 1);
+    const lx = 40 + out * this.W * 0.55;
+    const ly = 40 + out * this.H * 0.4;
+    this.pan.set(Math.max(-lx, Math.min(lx, this.pan.x)), Math.max(-ly, Math.min(ly, this.pan.y)));
   }
 
   resetView() {

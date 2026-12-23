@@ -86,7 +86,7 @@ export function Report() {
           {[0, 1, 2].map((i) => (
             <Star key={i} on={got > i} />
           ))}
-          <span>{next ? `再赚 ${yuan(next - game.totalRevenue)} 得第 ${got + 1} 颗星` : '三颗星都拿到了'}</span>
+          <span>{next ? `${game.finished ? '差' : '再赚'} ${yuan(next - game.totalRevenue)} ${game.finished ? '就有' : '得'}第 ${got + 1} 颗星` : '三颗星都拿到了'}</span>
         </div>
         {news && !game.promoOffer && <p className="news">{news}</p>}
         <button className="btn go big" onClick={nextDay}>
