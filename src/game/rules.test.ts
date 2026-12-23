@@ -21,12 +21,12 @@ function p(typeId: Placement['typeId'], x: number, y: number, rot: Placement['ro
 }
 
 function revenue(b: Board, placements: Placement[], storeLevel = 3) {
-  return computeRevenue(b, placements, buildOccupancy(b, placements), { storeLevel, promos: [] });
+  return computeRevenue(b, placements, buildOccupancy(b, placements), { customers: tierOf(storeLevel).customers, promos: [] });
 }
 
 describe('createBoard', () => {
   it('按店铺等级出场地，门居中，北墙有电源', () => {
-    const b = createBoard(createRng(42), 1);
+    const b = createBoard(createRng(42), STORE_TIERS[0].cols, STORE_TIERS[0].rows, 1);
     expect(b.cols).toBe(STORE_TIERS[0].cols);
     expect(b.rows).toBe(STORE_TIERS[0].rows);
     expect(b.doorX).toBe(Math.floor(b.cols / 2) - 1);
@@ -37,8 +37,8 @@ describe('createBoard', () => {
 
   it('升级后场地变大、配额变多', () => {
     const rng = createRng(7);
-    const small = createBoard(rng, 1);
-    const big = createBoard(rng, 3, small);
+    const small = createBoard(rng, tierOf(1).cols, tierOf(1).rows, 1);
+    const big = createBoard(rng, tierOf(3).cols, tierOf(3).rows, 3, small);
     expect(big.cols).toBeGreaterThan(small.cols);
     expect(tierOf(3).quota).toBeGreaterThan(tierOf(1).quota);
   });
@@ -121,20 +121,29 @@ describe('flow', () => {
 });
 
 describe('等级', () => {
-  it('等级越高越贵也越赚，且每格产出更高', () => {
-    for (const lv of [2, 3] as Level[]) {
-      expect(costOf('double-gondola', lv)).toBeGreaterThan(costOf('double-gondola', 1));
-      expect(baseRevenueOf('double-gondola', lv)).toBeGreaterThan(baseRevenueOf('double-gondola', 1));
+  it('四级货架，等级越高越贵也越赚', () => {
+    expect(LEVEL_COST).toHaveLength(4);
+    for (const lv of [2, 3, 4] as Level[]) {
+      expect(costOf('double-gondola', lv)).toBeGreaterThan(costOf('double-gondola', (lv - 1) as Level));
+      expect(baseRevenueOf('double-gondola', lv)).toBeGreaterThan(baseRevenueOf('double-gondola', (lv - 1) as Level));
+      // 越往上每一块钱换来的收入越少，高级货架要攒几天
+      expect(LEVEL_REVENUE[lv - 1] / LEVEL_COST[lv - 1]).toBeLessThan(LEVEL_REVENUE[lv - 2] / LEVEL_COST[lv - 2]);
     }
-    // 空间有限，所以高等级的性价比必须随等级提升
-    expect(LEVEL_REVENUE[1] / LEVEL_COST[1]).toBeLessThan(LEVEL_REVENUE[2] / LEVEL_COST[2] * 1.2);
   });
 
   it('同一位置 3 级比 1 级赚得多', () => {
     const b = board();
     const lo = revenue(b, [p('double-gondola', 4, 4, 0, 1)]);
     const hi = revenue(b, [p('double-gondola', 4, 4, 0, 3)]);
-    expect(hi.fixtures[0].total).toBeGreaterThan(lo.fixtures[0].total * 3);
+    expect(hi.fixtures[0].total).toBeGreaterThan(lo.fixtures[0].total * 2.8);
+  });
+
+  it('黄金货架带旺两格内的货架，远处不受影响', () => {
+    const b = board();
+    const near = revenue(b, [p('double-gondola', 4, 4), p('double-gondola', 4, 6, 0, 4)]);
+    const far = revenue(b, [p('double-gondola', 4, 1), p('double-gondola', 4, 6, 0, 4)]);
+    expect(near.fixtures[0].bonuses.some((x) => x.label.includes('带旺'))).toBe(true);
+    expect(far.fixtures[0].bonuses.some((x) => x.label.includes('带旺'))).toBe(false);
   });
 });
 

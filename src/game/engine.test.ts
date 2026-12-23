@@ -21,7 +21,7 @@ import {
 import { canPlace } from './grid';
 import { STARTING_COINS, tierOf } from './progress';
 import { decodeShare, emojiGrid, encodeShare } from './share';
-import type { Rot } from './types';
+import type { Level, Rot } from './types';
 
 /** 找一个能放下的位置（第一个合法点） */
 function findSpot(s: GameState, typeId: Parameters<typeof place>[1]) {
@@ -39,7 +39,7 @@ function findSpot(s: GameState, typeId: Parameters<typeof place>[1]) {
 /** 在若干候选落点里挑当日营业额最高的（候选数封顶，避免大店面上跑太久） */
 const MAX_CANDIDATES = 40;
 
-function bestPlacement(s: GameState, typeId: Parameters<typeof place>[1], level: 1 | 2 | 3): GameState | null {
+function bestPlacement(s: GameState, typeId: Parameters<typeof place>[1], level: Level): GameState | null {
   const ctx = placeContext(s);
   const spots: { x: number; y: number; rot: Rot }[] = [];
   for (const rot of [0, 1] as Rot[]) {

@@ -1,20 +1,17 @@
 import { DIR_DX, DIR_DY, FIXTURES, footprint, rotDir } from './catalog';
-import { tierOf } from './progress';
 import type { Rng } from './rng';
 import type { Board, Dir, FixtureTypeId, Placement, Rot } from './types';
 
 export const POWER_LEN = 4;
 
-/** 按店铺等级建场地；同一 seed 扩店时保留原有电源段，只在新增区域补 */
-export function createBoard(rng: Rng, storeLevel: number, prev?: Board): Board {
-  const tier = tierOf(storeLevel);
-  const { cols, rows } = tier;
+/** 建场地；同一局扩店时保留原有电源段，只在新增区域补。powerLevel 越高电源段越多 */
+export function createBoard(rng: Rng, cols: number, rows: number, powerLevel: number, prev?: Board): Board {
   const doorW = 2;
   const doorX = Math.floor(cols / 2) - 1;
   const power: Board['power'] = prev ? prev.power.filter((s) => s.side === 0 || s.from + s.len <= rows - 2) : [];
   if (power.length === 0) power.push({ side: 0, from: rng.int(Math.max(1, cols - POWER_LEN + 1)), len: POWER_LEN });
   // 每升一级补一段电源，保证冷柜够用
-  const wanted = 1 + Math.floor(storeLevel / 2);
+  const wanted = 1 + Math.floor(powerLevel / 2);
   while (power.length < wanted) {
     const side: Dir = rng.next() < 0.5 ? 0 : rng.next() < 0.5 ? 1 : 3;
     const span = side === 0 ? cols : rows - 2;

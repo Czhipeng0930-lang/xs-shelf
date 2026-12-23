@@ -77,13 +77,21 @@ export const FIXTURES: Record<FixtureTypeId, FixtureDef> = {
 
 export const FIXTURE_IDS = Object.keys(FIXTURES) as FixtureTypeId[];
 
-export const LEVELS: Level[] = [1, 2, 3];
+export const LEVELS: Level[] = [1, 2, 3, 4];
+export const MAX_LEVEL: Level = 4;
 
 /** 等级对造价的倍率 */
-export const LEVEL_COST = [1, 2.6, 6.2] as const;
+export const LEVEL_COST = [1, 3.6, 13, 40] as const;
 /** 等级对营业额的倍率（空间有限，所以高级永远更划算） */
-export const LEVEL_REVENUE = [1, 2.4, 5.6] as const;
-export const LEVEL_NAME = ['普通', '精品', '旗舰'] as const;
+export const LEVEL_REVENUE = [1, 1.8, 3, 5] as const;
+export const LEVEL_NAME = ['普通', '精品', '旗舰', '黄金'] as const;
+/** 装满一次够卖几位顾客；等级越高装得越多 */
+export const LEVEL_STOCK = [3, 4, 5, 6] as const;
+/** 旗舰、黄金货架会带旺旁边 2 格内的货架 */
+export const LEVEL_AURA = [1, 1, 1.1, 1.2] as const;
+export const AURA_RANGE = 2;
+/** 每一级新增的本事，升级面板用 */
+export const LEVEL_PERK = ['结实够用', '木纹灯箱，装得更多', '金边灯带，带旺旁边货架 +10%', '金光闪闪，带旺旁边 +20%，还能放「金光大促」'] as const;
 
 export function costOf(typeId: FixtureTypeId, level: Level): number {
   return Math.round(FIXTURES[typeId].cost * LEVEL_COST[level - 1]);
@@ -91,7 +99,7 @@ export function costOf(typeId: FixtureTypeId, level: Level): number {
 
 /** 从当前级升到下一级要补的差价（越往后越贵） */
 export function upgradeCost(typeId: FixtureTypeId, fromLevel: Level): number {
-  if (fromLevel >= 3) return 0;
+  if (fromLevel >= MAX_LEVEL) return 0;
   const next = (fromLevel + 1) as Level;
   return costOf(typeId, next) - costOf(typeId, fromLevel);
 }

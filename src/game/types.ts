@@ -9,8 +9,8 @@ export type FixtureTypeId =
   | 'promo-display'
   | 'checkout';
 
-/** 货架等级：1 普通 / 2 精品 / 3 旗舰 */
-export type Level = 1 | 2 | 3;
+/** 货架等级：1 普通 / 2 精品 / 3 旗舰 / 4 黄金 */
+export type Level = 1 | 2 | 3 | 4;
 
 /** 方向：0 北(上, -y) 1 东(右, +x) 2 南(下, +y) 3 西(左, -x) */
 export type Dir = 0 | 1 | 2 | 3;
@@ -44,7 +44,8 @@ export interface Board {
   power: PowerSegment[];
 }
 
-export type GameMode = 'daily' | 'endless';
+/** chapter 七天一关 / daily 每日挑战（同样七天）/ endless 自由经营 */
+export type GameMode = 'chapter' | 'daily' | 'endless';
 
 export type PromoId =
   | 'cold-chain'
@@ -58,7 +59,9 @@ export type PromoId =
   | 'chain-effect'
   | 'free-sample'
   | 'member-day'
-  | 'night-shift';
+  | 'night-shift'
+  | 'extra-boxes'
+  | 'combo-master';
 
 export type Action =
   | { kind: 'place'; typeId: FixtureTypeId; level: Level; x: number; y: number; rot: Rot }
@@ -67,7 +70,8 @@ export type Action =
   | { kind: 'upgrade'; id: string }
   | { kind: 'pick'; promo: PromoId }
   | { kind: 'reroll' }
-  | { kind: 'open' };
+  /** earned 是营业时段里亲手赚到的钱；没有就按预估结算 */
+  | { kind: 'open'; earned?: number };
 
 export interface FaceInfo {
   dir: Dir;
@@ -113,6 +117,8 @@ export interface RevenueSummary {
 export interface DayReport {
   day: number;
   storeLevel: number;
+  /** 不看手速时的预估营业额 */
+  expected: number;
   revenue: number;
   spent: number;
   customers: number;

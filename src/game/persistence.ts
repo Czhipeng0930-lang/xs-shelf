@@ -1,50 +1,90 @@
 import type { Action, GameMode } from './types';
 
-const KEY = 'pixel-shelves-v2';
+const KEY = 'xs-shelf-3d-v1';
 
 export interface SavedRun {
   mode: GameMode;
+  stage: number;
   seed: number;
   actions: Action[];
 }
 
 export interface SaveData {
-  v: 2;
+  v: 1;
   helpSeen: boolean;
   musicOn: boolean;
-  /** 各模式历史最高累计营业额 */
-  bestRevenue: number;
-  bestDay: number;
-  bestLevel: number;
-  current: SavedRun | null;
+  /** 每种玩法各存一局，互不覆盖 */
+  runs: Partial<Record<GameMode, SavedRun>>;
+  /** 每一关的最好成绩 */
+  best: Record<string, { revenue: number; stars: number }>;
 }
 
-const EMPTY: SaveData = { v: 2, helpSeen: false, musicOn: true, bestRevenue: 0, bestDay: 0, bestLevel: 1, current: null };
+const empty = (): SaveData => ({ v: 1, helpSeen: false, musicOn: true, runs: {}, best: {} });
 
-export function loadSave(): SaveData {
+function isRun(r: unknown): r is SavedRun {
+  const q = r as SavedRun | null;
+  return !!q && typeof q === 'object' && Array.isArray(q.actions) && typeof q.seed === 'number' && typeof q.stage === 'number';
+}
+
+function read(): SaveData {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...EMPTY };
+    if (!raw) return empty();
     const d = JSON.parse(raw) as Partial<SaveData>;
-    if (d.v !== 2) return { ...EMPTY };
-    return {
-      v: 2,
-      helpSeen: d.helpSeen === true,
-      musicOn: d.musicOn !== false,
-      bestRevenue: typeof d.bestRevenue === 'number' ? d.bestRevenue : 0,
-      bestDay: typeof d.bestDay === 'number' ? d.bestDay : 0,
-      bestLevel: typeof d.bestLevel === 'number' ? d.bestLevel : 1,
-      current: d.current && typeof d.current === 'object' && Array.isArray(d.current.actions) ? d.current : null,
-    };
+    if (d.v !== 1) return empty();
+    const runs: SaveData['runs'] = {};
+    for (const m of ['chapter', 'daily', 'endless'] as GameMode[]) if (isRun(d.runs?.[m])) runs[m] = d.runs[m];
+    return { v: 1, helpSeen: d.helpSeen === true, musicOn: d.musicOn !== false, runs, best: d.best && typeof d.best === 'object' ? d.best : {} };
   } catch {
-    return { ...EMPTY };
+    return empty();
   }
 }
 
-export function writeSave(data: SaveData) {
+let cache: SaveData | null = null;
+
+/** 当前存档。始终是最新的一份，不会停在打开网页那一刻 */
+export function getSave(): SaveData {
+  cache ??= read();
+  return cache;
+}
+
+function write() {
   try {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    localStorage.setItem(KEY, JSON.stringify(cache));
   } catch {
-    return;
+    // 无痕模式等写不进去时，本次打开期间仍然有效
   }
+}
+
+/** 只改传进来的字段；菜单里开关音乐、看别人的店都不会碰到自己的进度 */
+export function patchSave(p: Partial<Pick<SaveData, 'helpSeen' | 'musicOn'>>) {
+  cache = { ...getSave(), ...p };
+  write();
+}
+
+export function saveRun(run: SavedRun) {
+  const s = getSave();
+  cache = { ...s, runs: { ...s.runs, [run.mode]: run } };
+  write();
+}
+
+export function dropRun(mode: GameMode) {
+  const s = getSave();
+  const runs = { ...s.runs };
+  delete runs[mode];
+  cache = { ...s, runs };
+  write();
+}
+
+export function saveBest(key: string, revenue: number, stars: number) {
+  const s = getSave();
+  const old = s.best[key];
+  if (old && old.revenue >= revenue && old.stars >= stars) return;
+  cache = { ...s, best: { ...s.best, [key]: { revenue: Math.max(revenue, old?.revenue ?? 0), stars: Math.max(stars, old?.stars ?? 0) } } };
+  write();
+}
+
+/** 测试用：重新从本地存储读 */
+export function reloadSave() {
+  cache = null;
 }

@@ -1,4 +1,4 @@
-import { DIR_DX, DIR_DY, FIXTURES, baseRevenueOf, footprint, opposite } from './catalog';
+import { AURA_RANGE, DIR_DX, DIR_DY, FIXTURES, LEVEL_AURA, LEVEL_NAME, baseRevenueOf, footprint, opposite } from './catalog';
 import { computeFlow, touchesMainPath } from './flow';
 import {
   backsToPower,
@@ -11,7 +11,7 @@ import {
   sideCells,
   worldFaces,
 } from './grid';
-import { CHECKOUT_CAPACITY, tierOf } from './progress';
+import { CHECKOUT_CAPACITY } from './progress';
 import type { Board, FaceInfo, FixtureRevenue, FlowInfo, Placement, PromoId, RevenueSummary } from './types';
 
 /** 被围死的空地每格扣多少营业额 */
@@ -45,6 +45,11 @@ function faceTraffic(board: Board, flow: FlowInfo, p: Placement, dir: number): n
     n++;
   }
   return n === 0 ? 0 : sum / n;
+}
+
+/** 收银台正面要有顾客走得到的空地，不然没法结账 */
+export function checkoutUsable(board: Board, flow: FlowInfo, p: Placement): boolean {
+  return worldFaces(p).some((dir) => sideCells(p, dir).some((s) => inBounds(board, s.ox, s.oy) && flow.dist[idx(board, s.ox, s.oy)] >= 0));
 }
 
 function isHorizontal(p: Placement) {
@@ -85,7 +90,8 @@ function adjacent(a: Placement, b: Placement) {
 }
 
 export interface RevenueOpts {
-  storeLevel: number;
+  /** 当天客流基数 */
+  customers: number;
   promos: PromoId[];
 }
 
@@ -96,10 +102,10 @@ export function computeRevenue(
   opts: RevenueOpts,
   flowIn?: FlowInfo,
 ): RevenueSummary {
-  const { storeLevel, promos } = opts;
+  const { customers: baseCustomers, promos } = opts;
   const flow = flowIn ?? computeFlow(board, occ);
   const chains = chainSizes(placements);
-  const checkouts = placements.filter((p) => p.typeId === 'checkout');
+  const checkouts = placements.filter((p) => p.typeId === 'checkout' && checkoutUsable(board, flow, p));
   const fixtures: FixtureRevenue[] = [];
   let deadFaces = 0;
 
@@ -231,6 +237,20 @@ export function computeRevenue(
       }
     }
 
+    // 旁边有旗舰 / 黄金货架：被带旺，只算最强的一件
+    let aura = 1;
+    let auraLevel = 0;
+    for (const o of placements) {
+      if (o === p || o.typeId === 'checkout' || LEVEL_AURA[o.level - 1] <= aura) continue;
+      if (minDistance(p, o) > AURA_RANGE) continue;
+      aura = LEVEL_AURA[o.level - 1];
+      auraLevel = o.level;
+    }
+    if (aura > 1) {
+      bonuses.push({ label: `${LEVEL_NAME[auraLevel - 1]}货架带旺`, value: aura });
+      mult *= aura;
+    }
+
     if (promos.includes('member-day') && manhattanToDoor(board, p) <= 4) {
       bonuses.push({ label: '会员日', value: 1.5 });
       mult *= 1.5;
@@ -258,9 +278,8 @@ export function computeRevenue(
   const penalty = wastedCells * WASTE_PENALTY + deadFaces * DEAD_FACE_PENALTY;
 
   // 客流：店铺基数 + 货架吸引力；收银台不够会流失
-  const tier = tierOf(storeLevel);
   const pull = fixtures.reduce((s, f) => s + (f.total > 0 ? 1 : 0), 0);
-  const demand = Math.round((tier.customers + pull * 3) * crowdBoost);
+  const demand = Math.round((baseCustomers + pull * 2) * crowdBoost);
   const capacity = checkouts.length * CHECKOUT_CAPACITY * (promos.includes('night-shift') ? 1.6 : 1);
   const served = capacity <= 0 ? 0 : Math.min(demand, Math.round(capacity));
   const serveRate = demand === 0 ? 1 : served / demand;

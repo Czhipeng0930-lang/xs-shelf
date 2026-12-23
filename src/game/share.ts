@@ -1,5 +1,5 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
-import { FIXTURE_IDS } from './catalog';
+import { FIXTURE_IDS, MAX_LEVEL } from './catalog';
 import type { GameState } from './engine';
 import { tierOf } from './progress';
 import { PROMO_IDS } from './promo';
@@ -54,7 +54,7 @@ function packAction(a: Action): Packed {
     case 'reroll':
       return [4];
     case 'open':
-      return [5];
+      return a.earned === undefined ? [5] : [5, a.earned];
     case 'upgrade':
       return [6, a.id];
   }
@@ -73,7 +73,7 @@ function unpackAction(p: Packed): Action | null {
     const x = num(p[3]);
     const y = num(p[4]);
     const rot = num(p[5]);
-    if (!typeId || level === null || level < 1 || level > 3) return null;
+    if (!typeId || level === null || level < 1 || level > MAX_LEVEL) return null;
     if (x === null || y === null || rot === null || rot < 0 || rot > 3) return null;
     return { kind: 'place', typeId, level: level as Level, x, y, rot: rot as 0 | 1 | 2 | 3 };
   }
@@ -92,6 +92,10 @@ function unpackAction(p: Packed): Action | null {
   }
   if (kind === 4 && p.length === 1) return { kind: 'reroll' };
   if (kind === 5 && p.length === 1) return { kind: 'open' };
+  if (kind === 5 && p.length === 2) {
+    const earned = num(p[1]);
+    return earned === null || earned < 0 ? null : { kind: 'open', earned };
+  }
   if (kind === 6 && p.length === 2 && typeof p[1] === 'string') return { kind: 'upgrade', id: p[1] };
   return null;
 }
@@ -105,15 +109,15 @@ export interface SharePayload {
 export function encodeShare(p: SharePayload): string {
   const json = JSON.stringify(p.actions.map(packAction));
   const bytes = deflateSync(strToU8(json), { level: 9 });
-  return `${p.mode === 'daily' ? 'd' : 'e'}${p.seed}.${toBase64Url(bytes)}`;
+  return `${p.mode === 'daily' ? 'd' : p.mode === 'chapter' ? 'c' : 'e'}${p.seed}.${toBase64Url(bytes)}`;
 }
 
 export function decodeShare(hash: string): SharePayload | null {
   try {
     const s = hash.replace(/^#/, '');
-    const m = /^([de])(\d+)\.([A-Za-z0-9_-]*)$/.exec(s);
+    const m = /^([cde])(\d+)\.([A-Za-z0-9_-]*)$/.exec(s);
     if (!m) return null;
-    const mode: GameMode = m[1] === 'd' ? 'daily' : 'endless';
+    const mode: GameMode = m[1] === 'd' ? 'daily' : m[1] === 'c' ? 'chapter' : 'endless';
     const seed = Number(m[2]);
     if (!Number.isSafeInteger(seed)) return null;
     const actions: Action[] = [];

@@ -1,11 +1,10 @@
 import { create } from 'zustand';
-import { footprint } from './catalog';
+import { FIXTURES, footprint } from './catalog';
 import {
   canAfford,
   canOpen,
+  canUpgrade,
   checkoutCount,
-  dismissUpgrade,
-  fixtureAt,
   moveFixture,
   newGame,
   openStore as engineOpen,
@@ -13,18 +12,19 @@ import {
   place,
   placeContext,
   removeFixture,
-  reroll,
   replay,
+  reroll,
+  starCount,
   upgradeFixture,
   type GameState,
 } from './engine';
 import { canPlace, flushWall, snapToWall } from './grid';
-import { loadSave, writeSave, type SaveData } from './persistence';
+import { getSave, patchSave, saveBest, saveRun } from './persistence';
 import { dailySeed } from './rng';
-import { decodeShare } from './share';
+import { Rush, type DayGoal } from './rush';
 import type { Dir, FixtureTypeId, GameMode, Level, PromoId, Rot } from './types';
 
-export type Screen = 'menu' | 'play' | 'report';
+export type Screen = 'menu' | 'prep' | 'rush' | 'report' | 'finish';
 
 /** 收银台常驻槽位的 uid */
 export const CHECKOUT_UID = 0;
@@ -33,137 +33,124 @@ export interface CardRef {
   uid: number;
   typeId: FixtureTypeId;
   level: Level;
+  variant: number;
 }
 
 /** 棋盘上正在确认的操作 */
-export type Draft =
-  | { kind: 'place'; uid: number; x: number; y: number }
-  | { kind: 'move'; id: string; x: number; y: number };
+export type Draft = { kind: 'place'; uid: number; x: number; y: number } | { kind: 'move'; id: string; x: number; y: number };
 
-export interface PopFx {
-  id: number;
-  x: number;
-  y: number;
-  text: string;
-  good: boolean;
+export interface RushResult {
+  revenue: number;
+  expected: number;
+  served: number;
+  lost: number;
+  lostValue: number;
+  bestCombo: number;
+  restocks: number;
+  goals: DayGoal[];
+  bonus: number;
 }
 
 interface Store {
   screen: Screen;
   game: GameState | null;
+  /** 正在营业的那一段；画面和音效直接读它 */
+  rush: Rush | null;
+  result: RushResult | null;
   selectedUid: number | null;
-  /** 棋盘上被点中的已放货架 */
-  selectedFixtureId: string | null;
+  selectedId: string | null;
   draft: Draft | null;
   rot: Rot;
-  /** 玩家手动转过；只在同一面墙上保持，换墙或离开墙后恢复自动贴墙 */
+  /** 玩家手动转过；只在同一面墙上保持 */
   rotPinned: boolean;
   pinnedWall: Dir | null;
-  helpSeen: boolean;
+  helpOpen: boolean;
   musicOn: boolean;
-  bestRevenue: number;
-  bestDay: number;
-  bestLevel: number;
+  speed: 1 | 2;
   toast: string | null;
-  fx: PopFx[];
-  viewingShared: boolean;
 
   startGame: (mode: GameMode, seed?: number) => void;
-  resume: () => boolean;
-  loadShared: (hash: string) => boolean;
-  selectCard: (uid: number | null) => void;
+  resume: (mode: GameMode) => boolean;
+  pickCard: (uid: number) => void;
   rotate: () => void;
-  beginDraftAt: (x: number, y: number) => void;
   moveDraftTo: (x: number, y: number) => void;
+  /** 相对拖动：保持手指抓住的位置 */
+  setDraftOrigin: (x: number, y: number) => void;
   beginMove: (id: string) => void;
-  confirmDraft: () => void;
+  confirmDraft: () => boolean;
   cancelDraft: () => void;
   selectFixture: (id: string | null) => void;
-  rotateSelectedFixture: () => void;
-  upgradeSelectedFixture: () => void;
-  removeSelectedFixture: () => void;
+  upgradeSelected: () => boolean;
+  removeSelected: () => void;
   rerollHand: () => void;
   pick: (promo: PromoId) => void;
-  openStore: () => void;
-  closeReport: () => void;
-  ackUpgrade: () => void;
+  startRush: () => boolean;
+  finishRush: () => void;
+  nextDay: () => void;
   toMenu: () => void;
-  dismissHelp: () => void;
+  setHelp: (open: boolean) => void;
   toggleMusic: () => void;
+  toggleSpeed: () => void;
   showToast: (msg: string) => void;
-  removeFx: (id: number) => void;
 }
-
-const saved: SaveData =
-  typeof window !== 'undefined'
-    ? loadSave()
-    : { v: 2, helpSeen: false, musicOn: true, bestRevenue: 0, bestDay: 0, bestLevel: 1, current: null };
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
-let fxCounter = 1;
 
-function persist(s: Store) {
-  const g = s.game;
-  writeSave({
-    v: 2,
-    helpSeen: s.helpSeen,
-    musicOn: s.musicOn,
-    bestRevenue: s.bestRevenue,
-    bestDay: s.bestDay,
-    bestLevel: s.bestLevel,
-    current: g && !s.viewingShared ? { mode: g.mode, seed: g.seed, actions: g.actions } : null,
-  });
-}
-
-function autoSelect(g: GameState): number | null {
-  if (checkoutCount(g) === 0) return CHECKOUT_UID;
-  return g.hand.length > 0 ? g.hand[0].uid : null;
+function persist(g: GameState | null) {
+  if (g) saveRun({ mode: g.mode, stage: g.stage, seed: g.seed, actions: g.actions });
 }
 
 /** 当前选中的卡（收银台走常驻槽位） */
 export function selectedCard(s: Pick<Store, 'game' | 'selectedUid'>): CardRef | null {
   const g = s.game;
   if (!g || s.selectedUid === null) return null;
-  if (s.selectedUid === CHECKOUT_UID) return { uid: CHECKOUT_UID, typeId: 'checkout', level: 1 };
-  const c = g.hand.find((h) => h.uid === s.selectedUid);
-  return c ? { uid: c.uid, typeId: c.typeId, level: c.level } : null;
+  if (s.selectedUid === CHECKOUT_UID) return { uid: CHECKOUT_UID, typeId: 'checkout', level: 1, variant: 0 };
+  return g.hand.find((h) => h.uid === s.selectedUid) ?? null;
 }
 
-/** 草稿对应的货架形状与合法性，渲染幽灵用 */
-export function draftPreview(s: Pick<Store, 'game' | 'draft' | 'rot' | 'selectedUid'>) {
+function draftItem(s: Pick<Store, 'game' | 'draft' | 'selectedUid'>) {
   const g = s.game;
   const d = s.draft;
   if (!g || !d) return null;
+  if (d.kind === 'place') return selectedCard(s);
+  return g.placements.find((p) => p.id === d.id) ?? null;
+}
+
+export interface DraftPreview {
+  kind: Draft['kind'];
+  typeId: FixtureTypeId;
+  level: Level;
+  variant: number;
+  x: number;
+  y: number;
+  rot: Rot;
+  ok: boolean;
+  reason: string | null;
+  /** 放在这里，预估营业额变化多少 */
+  gain: number;
+  /** 这个位置吃到的加成，讲给玩家听 */
+  tags: { label: string; value: number }[];
+}
+
+/** 草稿对应的货架形状、合法性和收益 */
+export function draftPreview(s: Pick<Store, 'game' | 'draft' | 'rot' | 'selectedUid'>): DraftPreview | null {
+  const g = s.game;
+  const d = s.draft;
+  const item = draftItem(s);
+  if (!g || !d || !item) return null;
+  const base = { kind: d.kind, typeId: item.typeId, level: item.level, variant: item.variant, x: d.x, y: d.y, rot: s.rot };
+  const ignore = d.kind === 'move' ? g.placements.findIndex((p) => p.id === d.id) : -1;
+  const check = canPlace(placeContext(g), { typeId: item.typeId, x: d.x, y: d.y, rot: s.rot }, ignore);
+  if (!check.ok) return { ...base, ok: false, reason: check.reason ?? '这里放不了', gain: 0, tags: [] };
   if (d.kind === 'place') {
-    const card = selectedCard(s);
-    if (!card || card.uid !== d.uid) return null;
-    const check = canPlace(placeContext(g), { typeId: card.typeId, x: d.x, y: d.y, rot: s.rot });
-    const afford = canAfford(g, card.typeId, card.level);
-    return {
-      kind: 'place' as const,
-      typeId: card.typeId,
-      level: card.level,
-      x: d.x,
-      y: d.y,
-      rot: s.rot,
-      ok: check.ok && afford.ok,
-      reason: !check.ok ? check.reason ?? null : !afford.ok ? afford.reason ?? null : null,
-    };
+    const afford = canAfford(g, item.typeId, item.level);
+    if (!afford.ok) return { ...base, ok: false, reason: afford.reason ?? '现在放不了', gain: 0, tags: [] };
   }
-  const i = g.placements.findIndex((p) => p.id === d.id);
-  if (i === -1) return null;
-  const p = g.placements[i];
-  const check = canPlace(placeContext(g), { typeId: p.typeId, x: d.x, y: d.y, rot: s.rot }, i);
-  return {
-    kind: 'move' as const,
-    typeId: p.typeId,
-    level: p.level,
-    x: d.x,
-    y: d.y,
-    rot: s.rot,
-    ok: check.ok,
-    reason: check.reason ?? null,
-  };
+  const next = d.kind === 'place' ? place(g, item.typeId, item.level, d.x, d.y, s.rot) : moveFixture(g, d.id, d.x, d.y, s.rot);
+  if (!next) return { ...base, ok: false, reason: '这里放不了', gain: 0, tags: [] };
+  const id = d.kind === 'place' ? next.placements[next.placements.length - 1].id : d.id;
+  const rev = next.preview.fixtures.find((f) => f.id === id);
+  return { ...base, ok: true, reason: null, gain: next.lastGain, tags: (rev?.bonuses ?? []).filter((b) => b.value !== 1) };
 }
 
 /** 把点到的格子换算成货架左上角，让手指落点大致居中 */
@@ -172,320 +159,279 @@ function anchor(typeId: FixtureTypeId, rot: Rot, x: number, y: number) {
   return { x: x - Math.floor((fp.w - 1) / 2), y: y - Math.floor((fp.h - 1) / 2) };
 }
 
-/** 贴墙货架默认背面靠墙；同一面墙上手动转过则保持 */
-function orientDraft(
-  s: Pick<Store, 'game' | 'rot' | 'rotPinned' | 'pinnedWall'>,
-  typeId: FixtureTypeId,
-  x: number,
-  y: number,
-) {
-  const g = s.game;
-  if (!g) return { x, y, rot: s.rot, rotPinned: s.rotPinned, pinnedWall: s.pinnedWall };
+function orient(s: Pick<Store, 'game' | 'rot' | 'rotPinned' | 'pinnedWall'>, typeId: FixtureTypeId, x: number, y: number) {
+  const g = s.game!;
   const snap = snapToWall(g.board, typeId, x, y, s.rot);
   if (snap.snapped && !(s.rotPinned && s.pinnedWall === snap.wall)) {
     return { x: snap.x, y: snap.y, rot: snap.rot, rotPinned: false, pinnedWall: null as Dir | null };
   }
   const a = anchor(typeId, s.rot, x, y);
-  const leftWall = snap.snapped ? s.pinnedWall : null;
-  return { x: a.x, y: a.y, rot: s.rot, rotPinned: snap.snapped ? s.rotPinned : false, pinnedWall: leftWall };
+  const fp = footprint(typeId, s.rot);
+  return {
+    x: Math.max(0, Math.min(g.board.cols - fp.w, a.x)),
+    y: Math.max(0, Math.min(g.board.rows - fp.h, a.y)),
+    rot: s.rot,
+    rotPinned: snap.snapped ? s.rotPinned : false,
+    pinnedWall: snap.snapped ? s.pinnedWall : null,
+  };
 }
+
+/**
+ * 选卡后先给一个说得过去的落点：隔几格看一处，挑其中收益最好的。
+ * 故意不找全场最优，留给玩家自己拖。
+ */
+export function suggestSpot(g: GameState, card: CardRef): { x: number; y: number; rot: Rot } | null {
+  const ctx = placeContext(g);
+  const spots: { x: number; y: number; rot: Rot }[] = [];
+  const { cols, rows } = g.board;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const snap = snapToWall(g.board, card.typeId, x, y, 0);
+    const rot = snap.snapped ? snap.rot : 0;
+    if (canPlace(ctx, { typeId: card.typeId, x: snap.x, y: snap.y, rot }).ok) spots.push({ x: snap.x, y: snap.y, rot });
+  }
+  if (card.typeId === 'checkout') {
+    // 收银台放门边、背靠下面的墙，正面朝店里
+    const y = rows - 1;
+    for (const x of [cols - 2, 0]) if (canPlace(ctx, { typeId: 'checkout', x, y, rot: 2 }).ok) return { x, y, rot: 2 };
+  }
+  if (spots.length === 0) {
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) for (const rot of [0, 1] as Rot[]) {
+      if (canPlace(ctx, { typeId: card.typeId, x, y, rot }).ok) return { x, y, rot };
+    }
+    return null;
+  }
+  const step = Math.max(1, Math.floor(spots.length / 7));
+  let best = spots[0];
+  let gain = -Infinity;
+  for (let i = card.uid % step; i < spots.length; i += step) {
+    const sp = spots[i];
+    const next = place(g, card.typeId, card.level, sp.x, sp.y, sp.rot);
+    // 别建议把别人的路堵死的位置
+    const v = next ? next.lastGain - (next.preview.wastedCells - g.preview.wastedCells) * 20 : -Infinity;
+    if (v > gain) {
+      gain = v;
+      best = sp;
+    }
+  }
+  return best;
+}
+
+const CLEAN = { selectedUid: null, selectedId: null, draft: null, rot: 0 as Rot, rotPinned: false, pinnedWall: null, rush: null, result: null };
 
 export const useStore = create<Store>((set, get) => ({
   screen: 'menu',
   game: null,
-  selectedUid: null,
-  selectedFixtureId: null,
-  draft: null,
-  rot: 0,
-  rotPinned: false,
-  pinnedWall: null,
-  helpSeen: saved.helpSeen,
-  musicOn: saved.musicOn,
-  bestRevenue: saved.bestRevenue,
-  bestDay: saved.bestDay,
-  bestLevel: saved.bestLevel,
+  ...CLEAN,
+  helpOpen: false,
+  musicOn: getSave().musicOn,
+  speed: 1,
   toast: null,
-  fx: [],
-  viewingShared: false,
 
   startGame(mode, seed) {
     const s = seed ?? (mode === 'daily' ? dailySeed() : (Math.random() * 0xffffffff) >>> 0);
     const game = newGame(mode, s);
-    set({
-      game,
-      screen: 'play',
-      selectedUid: autoSelect(game),
-      selectedFixtureId: null,
-      draft: null,
-      rot: 0,
-      rotPinned: false,
-      pinnedWall: null,
-      fx: [],
-      viewingShared: false,
-    });
-    persist(get());
+    set({ ...CLEAN, game, screen: 'prep' });
+    persist(game);
   },
 
-  resume() {
-    const cur = saved.current;
-    if (!cur || cur.actions.length === 0) return false;
-    const game = replay(cur.mode, cur.seed, cur.actions);
-    set({
-      game,
-      screen: 'play',
-      selectedUid: autoSelect(game),
-      selectedFixtureId: null,
-      draft: null,
-      rot: 0,
-      rotPinned: false,
-      pinnedWall: null,
-      fx: [],
-      viewingShared: false,
-    });
+  resume(mode) {
+    const cur = getSave().runs[mode];
+    if (!cur) return false;
+    const game = replay(cur.mode, cur.seed, cur.actions, cur.stage);
+    set({ ...CLEAN, game, screen: game.finished ? 'finish' : 'prep' });
     return true;
   },
 
-  loadShared(hash) {
-    const payload = decodeShare(hash);
-    if (!payload) return false;
-    const game = replay(payload.mode, payload.seed, payload.actions);
-    set({
-      game,
-      screen: 'play',
-      selectedUid: autoSelect(game),
-      selectedFixtureId: null,
-      draft: null,
-      rot: 0,
-      rotPinned: false,
-      pinnedWall: null,
-      fx: [],
-      viewingShared: true,
-    });
-    return true;
-  },
-
-  selectCard(uid) {
-    set({ selectedUid: uid, selectedFixtureId: null, draft: null, rotPinned: false, pinnedWall: null });
-  },
-
-  rotate() {
-    set((s) => {
-      const rot = ((s.rot + 1) % 4) as Rot;
-      const g = s.game;
-      const d = s.draft;
-      if (!g || !d) return { rot, rotPinned: true, pinnedWall: null };
-      const typeId = d.kind === 'place' ? selectedCard(s)?.typeId : g.placements.find((p) => p.id === d.id)?.typeId;
-      if (!typeId) return { rot, rotPinned: true, pinnedWall: null };
-      const pinnedWall = flushWall(g.board, { typeId, x: d.x, y: d.y, rot: s.rot });
-      const fp = footprint(typeId, s.rot);
-      const cx = d.x + Math.floor((fp.w - 1) / 2);
-      const cy = d.y + Math.floor((fp.h - 1) / 2);
-      const a = anchor(typeId, rot, cx, cy);
-      return { rot, rotPinned: true, pinnedWall, draft: { ...d, x: a.x, y: a.y } };
-    });
-  },
-
-  beginDraftAt(x, y) {
+  pickCard(uid) {
     const s = get();
     const g = s.game;
-    if (!g || g.promoOffer) return;
-    const hit = fixtureAt(g, x, y);
-    if (hit) {
-      set({ selectedFixtureId: hit.id, draft: null });
-      return;
-    }
-    const card = selectedCard(s);
-    if (!card) {
-      s.showToast('先在下面选一张货架卡');
-      return;
-    }
+    if (!g || s.screen !== 'prep') return;
+    const card = selectedCard({ game: g, selectedUid: uid });
+    if (!card) return;
     const afford = canAfford(g, card.typeId, card.level);
     if (!afford.ok) {
       s.showToast(afford.reason ?? '现在放不了');
       return;
     }
-    const o = orientDraft(s, card.typeId, x, y);
-    set({
-      draft: { kind: 'place', uid: card.uid, x: o.x, y: o.y },
-      rot: o.rot,
-      rotPinned: o.rotPinned,
-      pinnedWall: o.pinnedWall,
-      selectedFixtureId: null,
+    const spot = suggestSpot(g, card);
+    if (!spot) {
+      s.showToast('店里塞不下了，升级货架或拆掉一件');
+      return;
+    }
+    set({ selectedUid: uid, selectedId: null, draft: { kind: 'place', uid, x: spot.x, y: spot.y }, rot: spot.rot, rotPinned: false, pinnedWall: null });
+  },
+
+  rotate() {
+    set((s) => {
+      const rot = ((s.rot + 1) % 4) as Rot;
+      const item = draftItem(s);
+      const d = s.draft;
+      if (!s.game || !d || !item) return { rot };
+      const pinnedWall = flushWall(s.game.board, { typeId: item.typeId, x: d.x, y: d.y, rot: s.rot });
+      const fp = footprint(item.typeId, s.rot);
+      const a = anchor(item.typeId, rot, d.x + Math.floor((fp.w - 1) / 2), d.y + Math.floor((fp.h - 1) / 2));
+      const f2 = footprint(item.typeId, rot);
+      const x = Math.max(0, Math.min(s.game.board.cols - f2.w, a.x));
+      const y = Math.max(0, Math.min(s.game.board.rows - f2.h, a.y));
+      return { rot, rotPinned: true, pinnedWall, draft: { ...d, x, y } };
     });
   },
 
   moveDraftTo(x, y) {
     const s = get();
     const d = s.draft;
-    if (!d || !s.game) return;
-    const typeId = d.kind === 'place' ? selectedCard(s)?.typeId : s.game.placements.find((p) => p.id === d.id)?.typeId;
-    if (!typeId) return;
-    const o = orientDraft(s, typeId, x, y);
+    const item = draftItem(s);
+    if (!d || !s.game || !item) return;
+    const o = orient(s, item.typeId, x, y);
     if (o.x === d.x && o.y === d.y && o.rot === s.rot) return;
     set({ draft: { ...d, x: o.x, y: o.y }, rot: o.rot, rotPinned: o.rotPinned, pinnedWall: o.pinnedWall });
   },
 
+  setDraftOrigin(x, y) {
+    const item = draftItem(get());
+    if (!item) return;
+    const fp = footprint(item.typeId, get().rot);
+    get().moveDraftTo(x + Math.floor((fp.w - 1) / 2), y + Math.floor((fp.h - 1) / 2));
+  },
+
   beginMove(id) {
-    const s = get();
-    const g = s.game;
-    if (!g || g.promoOffer) return;
+    const g = get().game;
+    if (!g || g.promoOffer || get().screen !== 'prep') return;
     const p = g.placements.find((q) => q.id === id);
-    if (!p) return;
-    set({ draft: { kind: 'move', id, x: p.x, y: p.y }, rot: p.rot, rotPinned: false, pinnedWall: null, selectedFixtureId: id, selectedUid: null });
+    if (p) set({ draft: { kind: 'move', id, x: p.x, y: p.y }, rot: p.rot, rotPinned: true, pinnedWall: flushWall(g.board, p), selectedId: null, selectedUid: null });
   },
 
   confirmDraft() {
     const s = get();
     const g = s.game;
     const d = s.draft;
-    if (!g || !d) return;
     const pv = draftPreview(s);
-    if (!pv) return;
+    if (!g || !d || !pv) return false;
     if (!pv.ok) {
       s.showToast(pv.reason ?? '这里放不了');
-      return;
+      return false;
     }
     const next = d.kind === 'place' ? place(g, pv.typeId, pv.level, pv.x, pv.y, s.rot) : moveFixture(g, d.id, pv.x, pv.y, s.rot);
-    if (!next) {
-      s.showToast('这里放不了');
-      return;
-    }
-    const gain = next.lastGain;
-    const fx: PopFx[] =
-      gain !== 0 ? [...s.fx, { id: fxCounter++, x: pv.x, y: pv.y, text: `${gain > 0 ? '+' : ''}${gain}`, good: gain > 0 }] : s.fx;
-    set({
-      game: next,
-      draft: null,
-      fx,
-      selectedFixtureId: d.kind === 'move' ? d.id : null,
-      selectedUid: d.kind === 'place' ? autoSelect(next) : null,
-    });
-    persist(get());
+    if (!next) return false;
+    set({ game: next, draft: null, selectedUid: null, selectedId: null });
+    persist(next);
+    return true;
   },
 
   cancelDraft() {
-    set({ draft: null });
+    set({ draft: null, selectedUid: null });
   },
 
   selectFixture(id) {
-    set({ selectedFixtureId: id, draft: null, selectedUid: id ? null : get().selectedUid });
+    set({ selectedId: id, draft: null, selectedUid: null });
   },
 
-  rotateSelectedFixture() {
+  upgradeSelected() {
     const s = get();
     const g = s.game;
-    const id = s.selectedFixtureId;
-    if (!g || !id) return;
-    const p = g.placements.find((q) => q.id === id);
-    if (!p) return;
-    const rot = ((p.rot + 1) % 4) as Rot;
-    const next = moveFixture(g, id, p.x, p.y, rot);
+    if (!g || !s.selectedId) return false;
+    const next = upgradeFixture(g, s.selectedId);
     if (!next) {
-      s.showToast('这里转不开，先挪个位置');
-      return;
+      s.showToast(canUpgrade(g, s.selectedId).reason ?? '现在升不了');
+      return false;
     }
-    set({ game: next, rot });
-    persist(get());
+    set({ game: next });
+    persist(next);
+    return true;
   },
 
-  upgradeSelectedFixture() {
+  removeSelected() {
     const s = get();
     const g = s.game;
-    const id = s.selectedFixtureId;
-    if (!g || !id) return;
-    const next = upgradeFixture(g, id);
-    if (!next) {
-      s.showToast('分数不够，开门赚点再升');
-      return;
-    }
-    const gain = next.lastGain;
-    const p = next.placements.find((q) => q.id === id);
-    const fx: PopFx[] =
-      p && gain !== 0 ? [...s.fx, { id: fxCounter++, x: p.x, y: p.y, text: `${gain > 0 ? '+' : ''}${gain}`, good: gain > 0 }] : s.fx;
-    set({ game: next, fx });
-    persist(get());
-  },
-
-  removeSelectedFixture() {
-    const s = get();
-    const g = s.game;
-    const id = s.selectedFixtureId;
-    if (!g || !id) return;
-    const p = g.placements.find((q) => q.id === id);
-    const next = removeFixture(g, id);
-    if (!next) return;
-    if (p?.typeId === 'checkout') s.showToast('收银台已拆除，开业前要记得放回来');
-    set({ game: next, selectedFixtureId: null, draft: null, selectedUid: autoSelect(next) });
-    persist(get());
+    if (!g || !s.selectedId) return;
+    const p = g.placements.find((q) => q.id === s.selectedId);
+    const next = removeFixture(g, s.selectedId);
+    if (!next || !p) return;
+    if (p.typeId !== 'checkout') s.showToast(`${FIXTURES[p.typeId].name}已拆，退回 ¥${next.coins - g.coins}`);
+    set({ game: next, selectedId: null, draft: null, selectedUid: null });
+    persist(next);
   },
 
   rerollHand() {
-    const s = get();
-    if (!s.game) return;
-    const next = reroll(s.game);
+    const g = get().game;
+    const next = g && reroll(g);
     if (!next) {
-      s.showToast('今天的换牌次数用完了');
+      get().showToast('今天的换一批用完了');
       return;
     }
-    set({ game: next, selectedUid: autoSelect(next), draft: null });
-    persist(get());
+    set({ game: next, selectedUid: null, draft: null });
+    persist(next);
   },
 
   pick(promo) {
-    const s = get();
-    if (!s.game) return;
-    const next = pickPromo(s.game, promo);
+    const g = get().game;
+    const next = g && pickPromo(g, promo);
     if (!next) return;
-    set({ game: next, selectedUid: autoSelect(next) });
-    persist(get());
+    set({ game: next });
+    persist(next);
   },
 
-  openStore() {
+  startRush() {
     const s = get();
     const g = s.game;
-    if (!g) return;
+    if (!g) return false;
     const check = canOpen(g);
     if (!check.ok) {
       s.showToast(check.reason ?? '还不能开业');
-      return;
+      if (checkoutCount(g) === 0) s.pickCard(CHECKOUT_UID);
+      return false;
     }
-    const next = engineOpen(g);
+    set({ rush: new Rush(g), screen: 'rush', draft: null, selectedId: null, selectedUid: null });
+    return true;
+  },
+
+  finishRush() {
+    const { rush: r, game: g } = get();
+    if (!r || !g) return;
+    const next = engineOpen(g, r.result);
     if (!next) return;
+    const report = next.lastReport!;
     set({
       game: next,
       screen: 'report',
-      draft: null,
-      selectedFixtureId: null,
-      selectedUid: autoSelect(next),
-      bestRevenue: Math.max(s.bestRevenue, next.totalRevenue),
-      bestDay: Math.max(s.bestDay, next.day - 1),
-      bestLevel: Math.max(s.bestLevel, next.storeLevel),
+      result: {
+        revenue: report.revenue,
+        expected: report.expected,
+        served: r.served,
+        lost: r.lost,
+        lostValue: Math.round(r.lostValue),
+        bestCombo: r.bestCombo,
+        restocks: r.restocks,
+        goals: r.goals,
+        bonus: r.goals.reduce((a, q) => a + (q.done ? q.reward : 0), 0),
+      },
     });
-    persist(get());
+    persist(next);
+    if (next.stage > 0) saveBest(`${next.mode}-${next.stage}`, next.totalRevenue, next.finished ? starCount(next) : 0);
   },
 
-  closeReport() {
-    set({ screen: 'play' });
-  },
-
-  ackUpgrade() {
+  nextDay() {
     const g = get().game;
-    if (g) set({ game: dismissUpgrade(g) });
+    set({ ...CLEAN, screen: g?.finished ? 'finish' : 'prep' });
   },
 
   toMenu() {
-    set({ screen: 'menu', viewingShared: false, draft: null, selectedFixtureId: null });
-    if (typeof window !== 'undefined' && window.location.hash) history.replaceState(null, '', window.location.pathname);
+    set({ ...CLEAN, screen: 'menu', helpOpen: false });
   },
 
-  dismissHelp() {
-    set({ helpSeen: true });
-    persist(get());
+  setHelp(open) {
+    if (!open) patchSave({ helpSeen: true });
+    set({ helpOpen: open });
   },
 
   toggleMusic() {
-    set((s) => ({ musicOn: !s.musicOn }));
-    persist(get());
+    const musicOn = !get().musicOn;
+    set({ musicOn });
+    patchSave({ musicOn });
+  },
+
+  toggleSpeed() {
+    set((s) => ({ speed: s.speed === 1 ? 2 : 1 }));
   },
 
   showToast(msg) {
@@ -494,18 +440,6 @@ export const useStore = create<Store>((set, get) => ({
     toastTimer = setTimeout(() => {
       set({ toast: null });
       toastTimer = null;
-    }, 2200);
-  },
-
-  removeFx(id) {
-    set((s) => ({ fx: s.fx.filter((f) => f.id !== id) }));
+    }, 2000);
   },
 }));
-
-export function hasResumableRun() {
-  return !!saved.current && saved.current.actions.length > 0;
-}
-
-export function savedRunInfo() {
-  return saved.current;
-}

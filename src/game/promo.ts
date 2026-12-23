@@ -19,6 +19,8 @@ export const PROMOS: Record<PromoId, PromoDef> = {
   'chain-effect': { id: 'chain-effect', name: '连锁效应', icon: '🔗', desc: '联排加成上限从 +40% 提到 +80%' },
   'free-sample': { id: 'free-sample', name: '免费试吃', icon: '🍡', desc: '每天营业额额外 +200' },
   'member-day': { id: 'member-day', name: '会员日', icon: '🎫', desc: '离门 4 格内的货架 +50%' },
+  'extra-boxes': { id: 'extra-boxes', name: '备货充足', icon: '🚚', desc: '营业时多备 3 箱货，补箱也更快' },
+  'combo-master': { id: 'combo-master', name: '连击达人', icon: '🔥', desc: '连续补货的加成翻倍' },
   'night-shift': { id: 'night-shift', name: '夜班收银', icon: '🌙', desc: '每台收银台的服务上限 +60%' },
 };
 

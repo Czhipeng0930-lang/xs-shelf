@@ -19,6 +19,7 @@
     "fflate": "^0.8.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "three": "0.184.0",
     "zustand": "5.0.14"
   },
   "devDependencies": {
@@ -26,6 +27,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/three": "0.184.0",
     "@vitejs/plugin-react": "^4.4.1",
     "eslint": "^9.20.0",
     "eslint-plugin-react-hooks": "^7.1.0",

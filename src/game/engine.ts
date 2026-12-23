@@ -1,10 +1,11 @@
-import { FIXTURES, costOf, footprint, refundOf, upgradeCost } from './catalog';
+import { FIXTURES, MAX_LEVEL, costOf, footprint, refundOf, upgradeCost } from './catalog';
 import { computeFlow } from './flow';
 import { anyLegalSpot, buildOccupancy, canPlace, createBoard, type PlaceContext } from './grid';
 import { costRate, MAX_PROMOS, PROMO_IDS } from './promo';
 import { CHECKOUT_CAPACITY, REROLLS_PER_DAY, STARTING_COINS, tierForRevenue, tierOf, unlockedTypes } from './progress';
-import { computeRevenue } from './revenue';
+import { checkoutUsable, computeRevenue } from './revenue';
 import { createRng, forkRng, type Rng } from './rng';
+import { phaseOf, stageDef, starsFor } from './stages';
 import type {
   Action,
   Board,
@@ -33,8 +34,12 @@ export interface HandCard {
 
 export interface GameState {
   mode: GameMode;
+  /** 关卡编号；自由经营为 0 */
+  stage: number;
   seed: number;
   day: number;
+  /** 这一关已经打完（自由经营永远不会） */
+  finished: boolean;
   storeLevel: number;
   board: Board;
   placements: Placement[];
@@ -67,19 +72,46 @@ const EMPTY_SUMMARY: RevenueSummary = {
 };
 
 function modeSalt(mode: GameMode) {
-  return mode === 'daily' ? 0x9e3779b9 : 0x7f4a7c15;
+  return mode === 'daily' ? 0x9e3779b9 : mode === 'endless' ? 0x7f4a7c15 : 0x2545f491;
+}
+
+export interface DayRules {
+  cols: number;
+  rows: number;
+  quota: number;
+  customers: number;
+  types: FixtureTypeId[];
+}
+
+/** 当天的店面条件：关卡按天数走，自由经营按店铺等级走 */
+export function rulesOf(s: Pick<GameState, 'stage' | 'day' | 'storeLevel'>): DayRules {
+  if (s.stage > 0) {
+    const stage = stageDef(s.stage);
+    return phaseOf(stage, Math.min(s.day, stage.days));
+  }
+  const t = tierOf(s.storeLevel);
+  return { cols: t.cols, rows: t.rows, quota: t.quota, customers: t.customers, types: unlockedTypes(s.storeLevel) };
+}
+
+/** 这一关一共几天，自由经营返回 0 */
+export function totalDays(s: Pick<GameState, 'stage'>): number {
+  return s.stage > 0 ? stageDef(s.stage).days : 0;
+}
+
+export function starCount(s: Pick<GameState, 'stage' | 'totalRevenue'>): number {
+  return s.stage > 0 ? starsFor(stageDef(s.stage), s.totalRevenue) : 0;
 }
 
 export function handLimit(s: Pick<GameState, 'promos'>) {
   return s.promos.includes('clearance') ? 4 : 3;
 }
 
-export function quotaOf(s: Pick<GameState, 'storeLevel'>) {
-  return tierOf(s.storeLevel).quota;
+export function quotaOf(s: Pick<GameState, 'stage' | 'day' | 'storeLevel'>) {
+  return rulesOf(s).quota;
 }
 
-export function quotaLeft(s: Pick<GameState, 'storeLevel' | 'placedToday'>) {
-  return Math.max(0, tierOf(s.storeLevel).quota - s.placedToday);
+export function quotaLeft(s: Pick<GameState, 'stage' | 'day' | 'storeLevel' | 'placedToday'>) {
+  return Math.max(0, quotaOf(s) - s.placedToday);
 }
 
 export function checkoutCount(s: Pick<GameState, 'placements'>) {
@@ -97,7 +129,7 @@ export function priceOf(s: Pick<GameState, 'placements' | 'promos'>, typeId: Fix
 }
 
 function drawOne(s: GameState): HandCard {
-  const pool = unlockedTypes(s.storeLevel);
+  const pool = rulesOf(s).types;
   const totalW = pool.reduce((sum, t) => sum + FIXTURES[t].weight, 0);
   let r = s.rng.next() * totalW;
   let typeId = pool[pool.length - 1];
@@ -125,19 +157,22 @@ function redrawHand(s: GameState) {
 function recompute(s: GameState) {
   s.occ = buildOccupancy(s.board, s.placements);
   s.flow = computeFlow(s.board, s.occ);
-  s.preview = computeRevenue(s.board, s.placements, s.occ, { storeLevel: s.storeLevel, promos: s.promos }, s.flow);
+  s.preview = computeRevenue(s.board, s.placements, s.occ, { customers: rulesOf(s).customers, promos: s.promos }, s.flow);
 }
 
-export function newGame(mode: GameMode, seed: number): GameState {
+export function newGame(mode: GameMode, seed: number, stage = mode === 'endless' ? 0 : 1): GameState {
   const rng = createRng((seed ^ modeSalt(mode)) >>> 0);
+  const size = rulesOf({ stage, day: 1, storeLevel: 1 });
   const s: GameState = {
     mode,
+    stage,
     seed,
     day: 1,
+    finished: false,
     storeLevel: 1,
-    board: createBoard(rng, 1),
+    board: createBoard(rng, size.cols, size.rows, 1),
     placements: [],
-    coins: STARTING_COINS,
+    coins: stage > 0 ? stageDef(stage).startCoins : STARTING_COINS,
     totalRevenue: 0,
     totalSpent: 0,
     placedToday: 0,
@@ -178,15 +213,16 @@ function clone(s: GameState): GameState {
 
 /** 本轮能不能再放这张牌 */
 export function canAfford(s: GameState, typeId: FixtureTypeId, level: Level): { ok: boolean; reason?: string } {
+  if (s.finished) return { ok: false, reason: '这一关已经打完了' };
   if (s.promoOffer) return { ok: false, reason: '先选一张功能牌' };
   if (typeId !== 'checkout' && quotaLeft(s) <= 0) return { ok: false, reason: '今天的货架配额用完了，开门营业吧' };
-  if (s.coins < priceOf(s, typeId, level)) return { ok: false, reason: '分数不够' };
+  if (s.coins < priceOf(s, typeId, level)) return { ok: false, reason: '钱不够' };
   return { ok: true };
 }
 
 /** 把已放货架升一级要花的分 */
 export function upgradePrice(s: Pick<GameState, 'promos'>, typeId: FixtureTypeId, fromLevel: Level) {
-  if (typeId === 'checkout' || fromLevel >= 3) return 0;
+  if (typeId === 'checkout' || fromLevel >= MAX_LEVEL) return 0;
   return Math.round(upgradeCost(typeId, fromLevel) * costRate(s.promos));
 }
 
@@ -195,10 +231,10 @@ export function canUpgrade(s: GameState, id: string): { ok: boolean; reason?: st
   const p = s.placements.find((q) => q.id === id);
   if (!p) return { ok: false, reason: '找不到这件货架', price: 0, next: null };
   if (p.typeId === 'checkout') return { ok: false, reason: '收银台不用升级', price: 0, next: null };
-  if (p.level >= 3) return { ok: false, reason: '已经是旗舰了', price: 0, next: null };
+  if (p.level >= MAX_LEVEL) return { ok: false, reason: '已经是最高级了', price: 0, next: null };
   const next = (p.level + 1) as Level;
   const price = upgradePrice(s, p.typeId, p.level);
-  if (s.coins < price) return { ok: false, reason: '分数不够', price, next };
+  if (s.coins < price) return { ok: false, reason: '钱不够', price, next };
   return { ok: true, price, next };
 }
 
@@ -308,21 +344,32 @@ export function pickPromo(state: GameState, promo: PromoId): GameState | null {
 }
 
 export function canOpen(s: GameState): { ok: boolean; reason?: string } {
+  if (s.finished) return { ok: false, reason: '这一关已经打完了' };
   if (s.promoOffer) return { ok: false, reason: '先选一张功能牌' };
   if (checkoutCount(s) === 0) return { ok: false, reason: '先放一台收银台（第一台免费）' };
+  if (!s.placements.some((p) => p.typeId === 'checkout' && checkoutUsable(s.board, s.flow, p))) return { ok: false, reason: '收银台正面被堵住了，顾客没法结账' };
   return { ok: true };
 }
 
-/** 开门营业：结算当天营业额，钱进账，然后进入第二天 */
-export function openStore(state: GameState): GameState | null {
+/** 亲手营业最多能赚到预估的多少倍（防止改存档刷分） */
+export const MAX_EARN_RATE = 3;
+
+/**
+ * 开门营业：结算当天营业额，钱进账，然后进入第二天。
+ * earned 是营业时段里实际赚到的钱，不传就按预估结算。
+ */
+export function openStore(state: GameState, earned?: number): GameState | null {
   if (!canOpen(state).ok) return null;
   const s = clone(state);
   const summary = s.preview;
-  const revenue = summary.total > 0 ? summary.total : SUBSIDY;
+  const cap = Math.round(summary.total * MAX_EARN_RATE);
+  const made = earned === undefined ? summary.total : Math.max(0, Math.min(cap, Math.round(earned)));
+  const revenue = Math.max(SUBSIDY, made);
 
   s.lastReport = {
     day: s.day,
     storeLevel: s.storeLevel,
+    expected: summary.total,
     revenue,
     spent: 0,
     customers: summary.customers,
@@ -331,28 +378,47 @@ export function openStore(state: GameState): GameState | null {
   };
   s.coins += revenue;
   s.totalRevenue += revenue;
+  s.justUpgraded = null;
+  s.lastGain = 0;
+  s.actions.push(earned === undefined ? { kind: 'open' } : { kind: 'open', earned: made });
+
+  const last = totalDays(s);
+  if (last > 0 && s.day >= last) {
+    s.finished = true;
+    return s;
+  }
+
   s.day++;
   s.placedToday = 0;
   s.rerollsLeft = REROLLS_PER_DAY;
-  s.actions.push({ kind: 'open' });
 
-  const target = tierForRevenue(s.totalRevenue);
-  if (target > s.storeLevel) {
-    s.storeLevel = target;
-    s.board = createBoard(s.rng, target, s.board);
-    s.justUpgraded = target;
-    if (s.promos.length < MAX_PROMOS) {
-      const remaining = PROMO_IDS.filter((p) => !s.promos.includes(p));
-      if (remaining.length > 0) s.promoOffer = s.rng.shuffle([...remaining]).slice(0, PROMO_CHOICES);
+  if (s.stage > 0) {
+    const size = rulesOf(s);
+    if (size.cols !== s.board.cols || size.rows !== s.board.rows) {
+      s.board = createBoard(s.rng, size.cols, size.rows, 1, s.board);
+      s.justUpgraded = s.day;
     }
+    if (stageDef(s.stage).promoDays.includes(s.day)) offerPromo(s);
   } else {
-    s.justUpgraded = null;
+    const target = tierForRevenue(s.totalRevenue);
+    if (target > s.storeLevel) {
+      s.storeLevel = target;
+      const size = rulesOf(s);
+      s.board = createBoard(s.rng, size.cols, size.rows, target, s.board);
+      s.justUpgraded = target;
+      offerPromo(s);
+    }
   }
 
   redrawHand(s);
   recompute(s);
-  s.lastGain = 0;
   return s;
+}
+
+function offerPromo(s: GameState) {
+  if (s.promos.length >= MAX_PROMOS) return;
+  const remaining = PROMO_IDS.filter((p) => !s.promos.includes(p));
+  if (remaining.length > 0) s.promoOffer = s.rng.shuffle([...remaining]).slice(0, PROMO_CHOICES);
 }
 
 export function dismissUpgrade(state: GameState): GameState {
@@ -388,8 +454,8 @@ export function queueInfo(s: GameState) {
   return { capacity: Math.round(cap), expected: s.preview.demand };
 }
 
-export function replay(mode: GameMode, seed: number, actions: Action[]): GameState {
-  let s = newGame(mode, seed);
+export function replay(mode: GameMode, seed: number, actions: Action[], stage?: number): GameState {
+  let s = newGame(mode, seed, stage);
   for (const a of actions) {
     let next: GameState | null = null;
     if (a.kind === 'place') next = place(s, a.typeId, a.level, a.x, a.y, a.rot);
@@ -398,7 +464,7 @@ export function replay(mode: GameMode, seed: number, actions: Action[]): GameSta
     else if (a.kind === 'upgrade') next = upgradeFixture(s, a.id);
     else if (a.kind === 'pick') next = pickPromo(s, a.promo);
     else if (a.kind === 'reroll') next = reroll(s);
-    else next = openStore(s);
+    else next = openStore(s, a.earned);
     if (!next) break;
     s = next;
   }
