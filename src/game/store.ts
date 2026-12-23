@@ -128,6 +128,11 @@ export function liveDay(run: SavedRun | undefined, seed?: number): number {
   return last > 0 && day > last ? 0 : day;
 }
 
+/** 这一关能不能进。试玩页会先设 __openAll，四关直接都能看，正式网站不设 */
+export function canEnter(stage: number): boolean {
+  return '__openAll' in globalThis || stageOpen(stage, starsOf);
+}
+
 /** 已经解锁的最后一关 */
 export function furthestStage(): number {
   let n = 1;

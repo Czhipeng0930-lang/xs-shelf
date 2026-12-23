@@ -3,8 +3,8 @@ import { sfx } from '../audio/sfx';
 import { getSave, runKey } from '../game/persistence';
 import { dailyNumber, dailySeed } from '../game/rng';
 import { shareTitle } from '../game/share';
-import { dailyStage, STAGES, stageDef, stageOpen } from '../game/stages';
-import { furthestStage, liveDay, starsOf, useStore } from '../game/store';
+import { dailyStage, STAGES, stageDef } from '../game/stages';
+import { canEnter, furthestStage, liveDay, starsOf, useStore } from '../game/store';
 import type { GameMode } from '../game/types';
 import { yuan } from './Hud';
 import { Star } from './icons';
@@ -39,7 +39,7 @@ export function Menu() {
     setStage(t === 'daily' ? dailyStage(today) : t === 'endless' ? 1 : chosen);
   };
   const choose = (id: number) => {
-    if (!stageOpen(id, starsOf)) {
+    if (!canEnter(id)) {
       sfx.no();
       toast(`先在第 ${id - 1} 关拿到一颗星`);
       return;
@@ -72,7 +72,7 @@ export function Menu() {
         {tab === 'chapter' && (
           <div className="stages">
             {STAGES.map((s) => {
-              const ok = stageOpen(s.id, starsOf);
+              const ok = canEnter(s.id);
               const got = starsOf(s.id);
               return (
                 <button key={s.id} className={`st${s.id} ${chosen === s.id ? 'on' : ''} ${ok ? '' : 'lock'}`} onClick={() => choose(s.id)} aria-label={`第 ${s.id} 关 ${s.name}${ok ? '' : '，还没解锁'}`}>
