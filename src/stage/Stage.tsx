@@ -85,8 +85,8 @@ export function Stage() {
     let rushSeen: Rush | null = null;
     const sync = () => {
       const s = useStore.getState();
-      const g = s.screen === 'menu' ? demoShop() : s.game;
-      const key = s.screen === 'menu' ? 'demo' : g ? `${g.mode}${g.seed}` : '';
+      const g = s.screen === 'menu' ? demoShop(s.menuStage) : s.game;
+      const key = s.screen === 'menu' ? `demo${s.menuStage}` : g ? `${g.mode}${g.stage}/${g.seed}` : '';
       if (key !== shownSeed) {
         view.clear();
         view.resetView();
@@ -110,12 +110,12 @@ export function Stage() {
       const pv = s.screen === 'prep' ? draftPreview(s) : null;
       view.setGhost(pv ? { ...pv, movingId: s.draft?.kind === 'move' ? s.draft.id : undefined } : null);
       view.setSelected(s.selectedId);
-      if (s.screen === 'prep' || s.screen === 'menu') view.setTime(0);
+      if (s.screen === 'prep' || s.screen === 'menu' || s.screen === 'visit') view.setTime(0);
       else if (s.screen === 'report' || s.screen === 'finish') view.setTime(3);
     };
     sync();
     const unsub = useStore.subscribe((s, p) => {
-      if (s.game !== p.game || s.draft !== p.draft || s.rot !== p.rot || s.screen !== p.screen || s.selectedId !== p.selectedId || s.rush !== p.rush) sync();
+      if (s.game !== p.game || s.menuStage !== p.menuStage || s.draft !== p.draft || s.rot !== p.rot || s.screen !== p.screen || s.selectedId !== p.selectedId || s.rush !== p.rush) sync();
       if (s.musicOn !== p.musicOn) sfx.on = s.musicOn;
       if (s.autoCam !== p.autoCam) {
         rig.on = true;
@@ -256,7 +256,7 @@ export function Stage() {
       const dt = Math.min(0.05, real);
       const s = useStore.getState();
       const r = s.rush;
-      view.sway = s.screen === 'menu';
+      view.sway = s.screen === 'menu' || s.screen === 'visit';
       if (r && s.screen === 'rush' && !s.helpOpen) {
         for (let i = 0; i < s.speed; i++) r.update(dt);
         for (const e of r.drain()) onEvent(e, r);
@@ -272,7 +272,7 @@ export function Stage() {
         const top = document.querySelector('[data-inset="top"]')?.getBoundingClientRect();
         const bot = document.querySelector('[data-inset="bottom"]')?.getBoundingClientRect();
         // 底部面板高矮会变，按一个固定高度留白，镜头才不会跳
-        view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 130 : 128, bottom: s.screen === 'menu' ? 200 : bot ? Math.max(248, Math.min(280, box.bottom - bot.top)) : 248 });
+        view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 130 : 128, bottom: s.screen === 'menu' ? (bot ? box.bottom - bot.top : 300) : bot ? Math.max(248, Math.min(280, box.bottom - bot.top)) : 248 });
       }
       view.frame(dt);
       overlay.update(view, dt);

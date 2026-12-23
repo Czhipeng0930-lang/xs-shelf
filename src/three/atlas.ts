@@ -43,6 +43,12 @@ export const LABELS = {
   det3: { t: '洗洁精', bg: '#35b26a', ac: '#e9ffd2', ic: 'leaf', icc: '#35b26a', st: 0 },
   tis1: { t: '抽纸', bg: '#dff1fb', ac: '#7cc3ea', ink: '#2467b5', ic: 'drop', icc: '#ffffff', st: 1 },
   tis2: { t: '柔纸巾', bg: '#fde6ec', ac: '#f4a3b8', ink: '#c93f68', ic: 'star', icc: '#ffffff', st: 1 },
+  ice1: { t: '雪糕', bg: '#5fc4ef', ac: '#fff3dc', ic: 'drop', icc: '#f58aa8', st: 0 },
+  ice2: { t: '水饺', bg: '#e4502e', ac: '#fff1d6', ic: 'bowl', icc: '#2f8f4e', st: 0 },
+  ice3: { t: '冰淇淋', bg: '#ff9fbd', ac: '#fff6ee', ic: 'round', icc: '#ff6f91', st: 0 },
+  rice: { t: '大米', bg: '#fff6df', ac: '#d9482f', ink: '#b3261a', ic: 'leaf', icc: '#ffe39a', st: 1 },
+  oil: { t: '食用油', bg: '#f6b21c', ac: '#fff3c4', ink: '#7a3d00', ic: 'drop', icc: '#f08a24', st: 0 },
+  water: { t: '矿泉水', bg: '#d59d5e', ac: '#f0cf9e', ink: '#5b3216', ic: 'drop', icc: '#3b8ede', st: 1 },
 } satisfies Record<string, Label>;
 export type LabelId = keyof typeof LABELS;
 
@@ -164,13 +170,33 @@ function drawLabel(c: Ctx, l: Label, S: number) {
   text(c, l.t, S / 2, S * 0.2, S * big, l.ink ?? '#ffffff', l.bg, S * 0.05);
 }
 
+/** 门头招牌，单独一张小图：每家店的名字和底色不同 */
+export function drawShopSign(c: Ctx, name: string, bg: string, gold: string) {
+  c.fillStyle = bg;
+  c.fillRect(0, 0, 832, 176);
+  c.strokeStyle = gold;
+  c.lineWidth = 8;
+  c.strokeRect(12, 12, 808, 152);
+  // 润达货架标：两层小货架
+  c.fillStyle = gold;
+  c.fillRect(52, 40, 8, 96);
+  c.fillRect(136, 40, 8, 96);
+  c.fillRect(52, 80, 92, 8);
+  c.fillRect(52, 128, 92, 8);
+  const g = ['#ef4a4a', '#ffb52e', '#6fd05a', '#3bb0ea'];
+  [[66, 52, 18, 28], [90, 60, 18, 20], [114, 50, 14, 30], [68, 102, 14, 26], [88, 108, 24, 20], [116, 100, 16, 28]].forEach(([x, y, w, h], i) => {
+    c.fillStyle = g[i % 4];
+    c.fillRect(x, y, w, h);
+  });
+  [...name].forEach((ch, i) => text(c, ch, 230 + i * 122, 92, 96, '#fff3d6'));
+}
+
 export interface Atlas {
   tex: THREE.Texture;
   goods: Record<LabelId, Uv>;
   head: (id: HeadId, level: number) => Uv;
   strip: Uv[];
   sale: Uv;
-  sign: Uv;
   wood: Uv;
   peg: Uv;
   fruitSign: Uv;
@@ -259,26 +285,6 @@ export function makeAtlas(make: MakeCanvas): Atlas {
   });
   const sale = region(1024, 1700, 192, 256);
 
-  draw(1216, 1700, 832, 176, () => {
-    c.fillStyle = '#17554a';
-    c.fillRect(0, 0, 832, 176);
-    c.strokeStyle = '#dcb879';
-    c.lineWidth = 8;
-    c.strokeRect(12, 12, 808, 152);
-    // 润达货架标：两层小货架
-    c.fillStyle = '#dcb879';
-    c.fillRect(52, 40, 8, 96);
-    c.fillRect(136, 40, 8, 96);
-    c.fillRect(52, 80, 92, 8);
-    c.fillRect(52, 128, 92, 8);
-    const g = ['#ef4a4a', '#ffb52e', '#6fd05a', '#3bb0ea'];
-    [[66, 52, 18, 28], [90, 60, 18, 20], [114, 50, 14, 30], [68, 102, 14, 26], [88, 108, 24, 20], [116, 100, 16, 28]].forEach(([x, y, w, h], i) => {
-      c.fillStyle = g[i % 4];
-      c.fillRect(x, y, w, h);
-    });
-    [...'润达便利店'].forEach((ch, i) => text(c, ch, 230 + i * 122, 92, 96, '#fff3d6'));
-  });
-  const sign = region(1216, 1700, 832, 176);
 
   // 木纹
   draw(0, 1900, 512, 140, () => {
@@ -330,5 +336,5 @@ export function makeAtlas(make: MakeCanvas): Atlas {
   tex.anisotropy = 4;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
-  return { tex, goods, head: (id, level) => heads.get(`${id}${level}`)!, strip, sale, sign, wood, peg, fruitSign };
+  return { tex, goods, head: (id, level) => heads.get(`${id}${level}`)!, strip, sale, wood, peg, fruitSign };
 }

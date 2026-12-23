@@ -5,10 +5,12 @@ import { LEVELS, LEVEL_NAME } from '../game/catalog';
 import { starCount, totalDays } from '../game/engine';
 import { getSave } from '../game/persistence';
 import { PROMOS } from '../game/promo';
-import { stageDef } from '../game/stages';
-import { useStore } from '../game/store';
+import { nextTier } from '../game/progress';
+import { stageDef, STAGES } from '../game/stages';
+import { bestKey, useStore } from '../game/store';
 import { useRoll, yuan } from './Hud';
 import { Icon, Star } from './icons';
+import { ShareButton } from './Share';
 import { whatsNew } from './news';
 import { Thumb } from './Thumb';
 
@@ -16,12 +18,12 @@ export function PromoPick() {
   const game = useStore((s) => s.game);
   const pick = useStore((s) => s.pick);
   if (!game?.promoOffer) return null;
-  const news = whatsNew(game.day, game.stage);
+  const news = whatsNew(game);
   return (
     <div className="veil">
       <div className="sheet">
         <h2>第 {game.day} 天，挑一项本事</h2>
-        <p>选了就一直有效，直到这一关结束。</p>
+        <p>{game.stage > 0 ? '选了就一直有效，直到这一关结束。' : '选了就一直有效。'}</p>
         <div className="promos">
           {game.promoOffer.map((id) => (
             <button
@@ -48,14 +50,14 @@ export function Report() {
   const nextDay = useStore((s) => s.nextDay);
   const money = useRoll(r?.revenue ?? 0, 900);
   if (!game || !r) return null;
-  const stage = stageDef(game.stage || 1);
   const got = starCount(game);
-  const next = stage.stars.find((n) => game.totalRevenue < n);
+  const next = game.stage > 0 ? stageDef(game.stage).stars.find((n) => game.totalRevenue < n) : undefined;
+  const tier = game.stage === 0 ? nextTier(game.storeLevel) : null;
   const day = game.lastReport?.day ?? game.day;
   const rate = r.expected > 0 ? r.revenue / r.expected : 1;
   const praise = r.lost === 0 && r.served > 0 ? '一位顾客都没空手走' : rate >= 1.2 ? '生意红火' : rate >= 0.8 ? '还不错' : '货架空了好几次';
-  const next1 = game.finished ? null : eventOf(game.seed, game.day);
-  const news = game.finished ? null : whatsNew(game.day, game.stage);
+  const tomorrow = game.finished ? null : eventOf(game.seed, game.day);
+  const news = game.finished ? null : whatsNew(game);
   return (
     <div className="veil">
       <div className="sheet">
@@ -84,20 +86,30 @@ export function Report() {
             </span>
           ))}
         </div>
-        <div className="stars">
+        {game.stage === 0 && (
+          <div className="stars">
+            <span>{tier ? `再赚 ${yuan(tier.need - game.totalRevenue)} 就能扩成${tier.name}` : `已经是最大的店，累计赚了 ${yuan(game.totalRevenue)}`}</span>
+          </div>
+        )}
+        {game.stage > 0 && <div className="stars">
           {[0, 1, 2].map((i) => (
             <Star key={i} on={got > i} />
           ))}
           <span>{next ? `${game.finished ? '差' : '再赚'} ${yuan(next - game.totalRevenue)} ${game.finished ? '就有' : '得'}第 ${got + 1} 颗星` : '三颗星都拿到了'}</span>
-        </div>
+        </div>}
         {r.saves > 0 && <p className="news">救场 {r.saves} 次，顾客等到了货，多给了小费</p>}
-        {next1 && (
+        {tomorrow && (
           <p className="today">
-            <b>明天{next1.name}</b>
-            {next1.desc}
+            <b>明天{tomorrow.name}</b>
+            {tomorrow.desc}
           </p>
         )}
         {news && !game.promoOffer && <p className="news">{news}</p>}
+        {game.stage === 0 && (
+          <div className="btns">
+            <ShareButton game={game} />
+          </div>
+        )}
         <button className="btn go big" onClick={nextDay}>
           {game.finished ? '看这一关的成绩' : `去第 ${game.day} 天`}
         </button>
@@ -125,11 +137,14 @@ export function Finish() {
   const stage = stageDef(game.stage || 1);
   const next = stage.stars[got];
   const golds = game.placements.filter((p) => p.level === 4).length;
-  const best = getSave().best[`${game.mode}-${game.stage}`];
+  const best = getSave().best[bestKey(game)];
+  const more = game.mode === 'chapter' && got > 0 && game.stage < STAGES.length ? stageDef(game.stage + 1) : null;
   return (
     <div className="veil">
       <div className="sheet finish">
-        <h2>{totalDays(game)} 天做完了</h2>
+        <h2>
+          {stage.name}，{totalDays(game)} 天做完了
+        </h2>
         <div className="big-stars">
           {[0, 1, 2].map((i) => (
             <Star key={i} on={shown > i} pop={shown > i} />
@@ -142,11 +157,18 @@ export function Finish() {
           {next ? `三星要 ${yuan(stage.stars[2])}，下一颗还差 ${yuan(next - game.totalRevenue)}。` : '三颗星全拿下。'}
           {best && best.revenue > game.totalRevenue ? `你的最高纪录是 ${yuan(best.revenue)}。` : ''}
         </p>
+        {game.mode === 'chapter' && got === 0 && game.stage < STAGES.length && <p className="news">拿到一颗星，就能开第 {game.stage + 1} 关</p>}
+        {more && (
+          <button className="btn go big" onClick={() => startGame('chapter', more.id)}>
+            去第 {more.id} 关 {more.name}
+          </button>
+        )}
         <div className="btns">
           <button className="btn" onClick={toMenu}>
             回首页
           </button>
-          <button className="btn go wide" onClick={() => startGame(game.mode)}>
+          <ShareButton game={game} />
+          <button className={`btn wide ${more ? '' : 'go'}`} onClick={() => startGame(game.mode, game.stage)}>
             再来一局
           </button>
         </div>
@@ -178,7 +200,7 @@ export function Help() {
             <b>升级货架：</b>点店里的货架，花钱升级。每一级样子都不同，黄金货架会发光，还能放「金光大促」。
           </li>
           <li>
-            <b>七天拿星：</b>累计赚得越多，星越多，最多三颗。
+            <b>七天拿星：</b>累计赚得越多，星越多。拿到一颗就开下一关，每关都有新货架。
           </li>
         </ol>
         <div className="ladder">
@@ -205,77 +227,6 @@ export function Help() {
             {screen === 'menu' ? '知道了' : '接着玩'}
           </button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function Menu() {
-  const startGame = useStore((s) => s.startGame);
-  const resume = useStore((s) => s.resume);
-  const setHelp = useStore((s) => s.setHelp);
-  const [asking, setAsking] = useState(false);
-  const save = getSave();
-  const run = save.runs.chapter;
-  const day = run ? run.actions.filter((a) => a.kind === 'open').length + 1 : 0;
-  const stage = stageDef(1);
-  const live = !!run && day <= stage.days;
-  const best = save.best['chapter-1'];
-  const start = () => {
-    sfx.unlock();
-    startGame('chapter');
-    if (!save.helpSeen) setHelp(true);
-  };
-  return (
-    <div className="menu">
-      <div className="title">
-        <h1>润达便利店</h1>
-        <p>摆货架，抢补货，七天做成旺铺</p>
-      </div>
-      <div className="menu-box">
-        <div className="chap">
-          <div>
-            <b>第 1 关 {stage.name}</b>
-            <span>{best ? `最高 ${yuan(best.revenue)}` : `七天赚 ${yuan(stage.stars[0])} 就有一颗星`}</span>
-          </div>
-          <div className="stars">
-            {[0, 1, 2].map((i) => (
-              <Star key={i} on={(best?.stars ?? 0) > i} />
-            ))}
-          </div>
-        </div>
-        {live ? (
-          <>
-            <button
-              className="btn go big"
-              onClick={() => {
-                sfx.unlock();
-                resume('chapter');
-              }}
-            >
-              继续第 {day} 天
-            </button>
-            {asking ? (
-              <div className="btns">
-                <button className="btn" onClick={() => setAsking(false)}>
-                  先不了
-                </button>
-                <button className="btn warn wide" onClick={start}>
-                  放弃这局，重新开
-                </button>
-              </div>
-            ) : (
-              <button className="btn" onClick={() => setAsking(true)}>
-                重新开一局
-              </button>
-            )}
-          </>
-        ) : (
-          <button className="btn go big" onClick={start}>
-            开始
-          </button>
-        )}
-        <p className="small">3D 新版试玩第 2 版，先开放第 1 关。润达货架出品</p>
       </div>
     </div>
   );

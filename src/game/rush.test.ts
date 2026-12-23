@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { canOpen, checkoutCount, newGame, openStore, pickPromo, place, replay, totalDays, upgradeFixture, MAX_EARN_RATE, SUBSIDY, type GameState } from './engine';
+import { canAfford, canOpen, checkoutCount, placeContext, removeFixture, newGame, openStore, pickPromo, place, replay, totalDays, upgradeFixture, MAX_EARN_RATE, SUBSIDY, type GameState } from './engine';
 import { EVENTS, eventOf, eventRate } from './events';
+import { anyLegalSpot, createBoard, inBounds, isBuffer } from './grid';
+import { STORE_TIERS } from './progress';
+import { createRng } from './rng';
 import { Rush } from './rush';
+import { dailyStage, stageOpen, STAGES } from './stages';
 import type { FixtureTypeId, Level, Rot } from './types';
 
 /** 直接摆出一间店，不管钱和手牌 */
@@ -144,35 +148,101 @@ describe('存档', () => {
 
   it('回菜单再继续，回到最新进度，不会倒退', async () => {
     const { useStore } = await import('./store');
-    useStore.getState().startGame('chapter', 5);
+    useStore.getState().startGame('chapter', 1, 5);
     useStore.getState().pickCard(0);
     expect(useStore.getState().confirmDraft()).toBe(true);
     const n = useStore.getState().game!.actions.length;
     useStore.getState().toMenu();
-    expect(useStore.getState().resume('chapter')).toBe(true);
+    expect(useStore.getState().resume('chapter-1')).toBe(true);
     expect(useStore.getState().game!.actions).toHaveLength(n);
   });
 
   it('在菜单开关声音、看完玩法，都不会清掉进度', async () => {
     const { useStore } = await import('./store');
     const save = await import('./persistence');
-    useStore.getState().startGame('chapter', 5);
+    useStore.getState().startGame('chapter', 1, 5);
     useStore.getState().pickCard(0);
     useStore.getState().confirmDraft();
     useStore.getState().toMenu();
     useStore.getState().toggleMusic();
     useStore.getState().setHelp(false);
     save.reloadSave();
-    expect(save.getSave().runs.chapter?.actions).toHaveLength(1);
+    expect(save.getSave().runs['chapter-1']?.actions).toHaveLength(1);
   });
 
   it('不同玩法各存各的', async () => {
     const { useStore } = await import('./store');
     const { getSave } = await import('./persistence');
-    useStore.getState().startGame('chapter', 5);
-    useStore.getState().startGame('daily', 20261223);
-    expect(getSave().runs.chapter?.seed).toBe(5);
+    useStore.getState().startGame('chapter', 1, 5);
+    useStore.getState().startGame('daily', undefined, 20261223);
+    expect(getSave().runs['chapter-1']?.seed).toBe(5);
     expect(getSave().runs.daily?.seed).toBe(20261223);
+    useStore.getState().startGame('chapter', 2, 6);
+    expect(getSave().runs['chapter-1']?.seed).toBe(5);
+    expect(getSave().runs['chapter-2']?.stage).toBe(2);
+  });
+
+  it('前两版的存档接得上', async () => {
+    mem.set('xs-shelf-3d-v1', JSON.stringify({ v: 1, helpSeen: true, runs: { chapter: { mode: 'chapter', stage: 1, seed: 9, actions: [] } }, best: { 'chapter-1': { revenue: 9500, stars: 1 } } }));
+    const { getSave } = await import('./persistence');
+    const { useStore } = await import('./store');
+    expect(getSave().runs['chapter-1']?.seed).toBe(9);
+    expect(useStore.getState().menuStage).toBe(2);
+  });
+
+  it('逛朋友的店不碰自己的进度', async () => {
+    const { useStore } = await import('./store');
+    const { getSave } = await import('./persistence');
+    useStore.getState().startGame('chapter', 1, 5);
+    const before = JSON.stringify(getSave());
+    useStore.getState().visit({ mode: 'chapter', stage: 3, seed: 77, actions: [] });
+    expect(useStore.getState().game!.stage).toBe(3);
+    useStore.getState().toMenu();
+    expect(JSON.stringify(getSave())).toBe(before);
+  });
+});
+
+describe('关卡', () => {
+  it('店面变大时，原来放得下的格子都还放得下，门口不会压到旧货架', () => {
+    const steps: [number, number, number, number][] = [];
+    for (const s of STAGES) s.phases.slice(1).forEach((p, i) => steps.push([s.phases[i].cols, s.phases[i].rows, p.cols, p.rows]));
+    STORE_TIERS.slice(1).forEach((t, i) => steps.push([STORE_TIERS[i].cols, STORE_TIERS[i].rows, t.cols, t.rows]));
+    for (const [c0, r0, c1, r1] of steps) {
+      const a = createBoard(createRng(1), c0, r0, 1);
+      const b = createBoard(createRng(1), c1, r1, 1);
+      for (let y = 0; y < r0; y++) for (let x = 0; x < c0; x++) if (!isBuffer(a, x, y)) expect(inBounds(b, x, y) && !isBuffer(b, x, y), `${c0}x${r0}→${c1}x${r1} ${x},${y}`).toBe(true);
+    }
+  });
+
+  it('每一关开局都走得通：能放收银台，四种卡都有地方放', () => {
+    for (const s of STAGES) for (let seed = 1; seed < 12; seed++) {
+      const g = newGame('chapter', seed, s.id);
+      expect(g.board.cols).toBe(s.phases[0].cols);
+      expect(anyLegalSpot(placeContext(g), 'checkout')).toBe(true);
+      for (const t of s.phases[0].types) expect(anyLegalSpot(placeContext(g), t), `${s.name} ${t}`).toBe(true);
+      expect(g.hand.some((c) => canAfford(g, c.typeId, 1).ok)).toBe(true);
+    }
+  });
+
+  it('旗舰店送的黄金货架拆了不退钱，也不多给配额', () => {
+    const g = newGame('chapter', 3, 4);
+    expect(g.placements).toHaveLength(1);
+    expect(g.placements[0].level).toBe(4);
+    const after = removeFixture(g, g.placements[0].id)!;
+    expect(after.coins).toBe(g.coins);
+    expect(after.placedToday).toBe(0);
+  });
+
+  it('上一关拿到星才开下一关', () => {
+    expect(stageOpen(1, () => 0)).toBe(true);
+    expect(stageOpen(2, () => 0)).toBe(false);
+    expect(stageOpen(3, (id) => (id === 2 ? 1 : 0))).toBe(true);
+  });
+
+  it('每日挑战四天轮一遍四家店，同一天人人一样', () => {
+    const days = [20261223, 20261224, 20261225, 20261226];
+    expect(new Set(days.map(dailyStage)).size).toBe(4);
+    expect(newGame('daily', 20261223).stage).toBe(dailyStage(20261223));
   });
 });
 

@@ -9,14 +9,20 @@ export interface SavedRun {
   actions: Action[];
 }
 
+/** 闯关按关存，每日挑战和自由经营各一局 */
+export type RunKey = `chapter-${number}` | 'daily' | 'endless';
+export function runKey(mode: GameMode, stage: number): RunKey {
+  return mode === 'chapter' ? `chapter-${stage}` : mode;
+}
+
 export interface SaveData {
   v: 1;
   helpSeen: boolean;
   musicOn: boolean;
   /** 自动镜头；没设过就跟着系统的“减弱动态效果” */
   autoCam: boolean;
-  /** 每种玩法各存一局，互不覆盖 */
-  runs: Partial<Record<GameMode, SavedRun>>;
+  /** 每一关、每种玩法各存一局，互不覆盖 */
+  runs: Partial<Record<RunKey, SavedRun>>;
   /** 每一关的最好成绩 */
   best: Record<string, { revenue: number; stars: number }>;
 }
@@ -39,7 +45,8 @@ function read(): SaveData {
     const d = JSON.parse(raw) as Partial<SaveData>;
     if (d.v !== 1) return empty();
     const runs: SaveData['runs'] = {};
-    for (const m of ['chapter', 'daily', 'endless'] as GameMode[]) if (isRun(d.runs?.[m])) runs[m] = d.runs[m];
+    // 第 1、2 版只有一格闯关存档，按里面写的关号搬过来
+    for (const r of Object.values((d.runs ?? {}) as Record<string, unknown>)) if (isRun(r)) runs[runKey(r.mode, r.stage)] ??= r;
     return { v: 1, helpSeen: d.helpSeen === true, musicOn: d.musicOn !== false, autoCam: typeof d.autoCam === 'boolean' ? d.autoCam : defaultCam(), runs, best: d.best && typeof d.best === 'object' ? d.best : {} };
   } catch {
     return empty();
@@ -70,15 +77,7 @@ export function patchSave(p: Partial<Pick<SaveData, 'helpSeen' | 'musicOn' | 'au
 
 export function saveRun(run: SavedRun) {
   const s = getSave();
-  cache = { ...s, runs: { ...s.runs, [run.mode]: run } };
-  write();
-}
-
-export function dropRun(mode: GameMode) {
-  const s = getSave();
-  const runs = { ...s.runs };
-  delete runs[mode];
-  cache = { ...s, runs };
+  cache = { ...s, runs: { ...s.runs, [runKey(run.mode, run.stage)]: run } };
   write();
 }
 

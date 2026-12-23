@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { hasPower } from '../game/grid';
 import type { Board, Dir } from '../game/types';
-import { FONT, type Atlas, type MakeCanvas } from './atlas';
+import type { Theme } from '../game/stages';
+import { FONT, drawShopSign, type MakeCanvas } from './atlas';
 import { Geo } from './geo';
 import type { Materials } from './materials';
 
@@ -248,6 +249,28 @@ export class Street {
   }
 }
 
+interface Look {
+  name: string;
+  /** 门柱、墙帽、踢脚线 */
+  trim: string;
+  /** 墙裙 */
+  wains: string;
+  line: string;
+  wall: string;
+  awning: string;
+  floor: string;
+  sign: string;
+  gold: string;
+}
+
+/** 四家店四套装修 */
+const LOOKS: Record<Theme, Look> = {
+  corner: { name: '润达便利店', trim: '#17554a', wains: '#1f6d5a', line: '#e9b765', wall: '#fdf3df', awning: '#2aa876', floor: '#ffffff', sign: '#17554a', gold: '#dcb879' },
+  fresh: { name: '润达生鲜店', trim: '#7a4a26', wains: '#c98a4c', line: '#5a9a35', wall: '#fbf6df', awning: '#6fae3c', floor: '#fff0d2', sign: '#3f7a2a', gold: '#ffe08a' },
+  bulk: { name: '润达大卖场', trim: '#234b86', wains: '#3a6fb8', line: '#f59a23', wall: '#f3f4f2', awning: '#f08326', floor: '#e3eaf0', sign: '#234b86', gold: '#ffb84a' },
+  flagship: { name: '润达旗舰店', trim: '#5c1120', wains: '#8a2234', line: '#ffc233', wall: '#fdf0da', awning: '#a81f36', floor: '#ffeacb', sign: '#6d1526', gold: '#ffcf5a' },
+};
+
 interface WallSide {
   dir: Dir;
   high: THREE.Object3D;
@@ -260,16 +283,18 @@ export class Shop {
   group = new THREE.Group();
   walls: WallSide[] = [];
   private floorMat: THREE.MeshStandardMaterial;
+  private signMat: THREE.MeshStandardMaterial;
   readonly cols: number;
   readonly rows: number;
 
-  constructor(readonly board: Board, m: Materials, a: Atlas, floorTex: THREE.Texture) {
+  constructor(readonly board: Board, m: Materials, make: MakeCanvas, floorTex: THREE.Texture, theme: Theme) {
+    const look = LOOKS[theme];
     const { cols, rows } = board;
     this.cols = cols;
     this.rows = rows;
     const X = cols / 2;
     const Z = rows / 2;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(cols, rows).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: floorTex.clone(), roughness: 0.55 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(cols, rows).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: floorTex.clone(), color: look.floor, roughness: 0.55 }));
     this.floorMat = floor.material;
     const ft = floor.material.map!;
     floor.material.emissive.set('#ffce8a');
@@ -293,7 +318,7 @@ export class Shop {
     this.group.add(bm);
 
     // 每面墙先在“内侧朝 +z、中心在原点”的坐标里画，再转过去
-    const make = (dir: Dir) => {
+    const raise = (dir: Dir) => {
       const len = dir % 2 === 0 ? cols : rows;
       const gaps: [number, number][] = dir === 2 ? [[door0 - X, door1 - X]] : [];
       const seg: [number, number][] = [];
@@ -309,12 +334,12 @@ export class Shop {
         for (const [s0, s1] of seg) {
           const w = s1 - s0;
           const x = (s0 + s1) / 2;
-          g.box(w, h, T, x, 0, -T / 2, high ? '#fdf3df' : '#fff8ea', 0);
-          g.box(w + 0.02, 0.1, T + 0.07, x, h, -T / 2, '#17554a', 0.025);
-          g.box(w, 0.12, 0.03, x, 0, 0.012, '#17554a');
+          g.box(w, h, T, x, 0, -T / 2, high ? look.wall : '#fff8ea', 0);
+          g.box(w + 0.02, 0.1, T + 0.07, x, h, -T / 2, look.trim, 0.025);
+          g.box(w, 0.12, 0.03, x, 0, 0.012, look.trim);
           if (high) {
-            g.box(w, 0.78, 0.02, x, 0.12, 0.008, '#1f6d5a');
-            g.box(w, 0.045, 0.035, x, 0.9, 0.012, '#e9b765');
+            g.box(w, 0.78, 0.02, x, 0.12, 0.008, look.wains);
+            g.box(w, 0.045, 0.035, x, 0.9, 0.012, look.line);
           }
         }
         if (high) {
@@ -353,17 +378,25 @@ export class Shop {
       const n: Record<Dir, [number, number]> = { 0: [0, -1], 1: [1, 0], 2: [0, 1], 3: [-1, 0] };
       this.walls.push({ dir, high: build(WALL_H, true), low: build(LOW_H, false), normal: new THREE.Vector2(...n[dir]) });
     };
-    ([0, 1, 2, 3] as Dir[]).forEach(make);
+    ([0, 1, 2, 3] as Dir[]).forEach(raise);
 
     // 门头：两根柱 + 招牌 + 条纹雨棚
     const g = new Geo();
     const cx = (door0 + door1) / 2 - X;
     const zz = Z + 0.1;
-    for (const s of [-1, 1]) g.box(0.14, 1.5, 0.2, cx + s * 1.06, 0, zz, '#17554a', 0.02);
-    g.box(2.7, 0.56, 0.16, cx, 1.42, zz, '#17554a', 0.03, a.sign, 'b', a.sign);
+    for (const s of [-1, 1]) g.box(0.14, 1.5, 0.2, cx + s * 1.06, 0, zz, look.trim, 0.02);
+    g.box(2.7, 0.56, 0.16, cx, 1.42, zz, look.trim, 0.03);
+    const signMat = new THREE.MeshStandardMaterial({ map: canvasTex(make, 832, 176, (c) => drawShopSign(c, look.name, look.sign, look.gold)), roughness: 0.6 });
+    for (const s of [1, -1]) {
+      const board2 = new THREE.Mesh(new THREE.PlaneGeometry(2.64, 0.53), signMat);
+      board2.position.set(cx, 1.7, zz + s * 0.083);
+      board2.rotation.y = s > 0 ? 0 : Math.PI;
+      this.group.add(board2);
+    }
+    this.signMat = signMat;
     for (let i = 0; i < 8; i++) {
       const x0 = cx - 1.32 + i * 0.33;
-      const c = i % 2 ? '#fffaf0' : '#2aa876';
+      const c = i % 2 ? '#fffaf0' : look.awning;
       g.quad([x0, 1.12, zz + 0.62], [x0 + 0.33, 1.12, zz + 0.62], [x0 + 0.33, 1.43, zz + 0.08], [x0, 1.43, zz + 0.08], c);
       g.quad([x0, 1.0, zz + 0.62], [x0 + 0.33, 1.0, zz + 0.62], [x0 + 0.33, 1.12, zz + 0.62], [x0, 1.12, zz + 0.62], c);
       g.quad([x0 + 0.33, 1.12, zz + 0.61], [x0, 1.12, zz + 0.61], [x0, 1.42, zz + 0.07], [x0 + 0.33, 1.42, zz + 0.07], c);
@@ -395,6 +428,10 @@ export class Shop {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
     });
+    for (const m of [this.signMat, this.floorMat]) {
+      m.map?.dispose();
+      m.dispose();
+    }
   }
 }
 

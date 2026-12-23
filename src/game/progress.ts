@@ -12,14 +12,17 @@ export interface StoreTier {
   need: number;
   /** 每日客流基数 */
   customers: number;
+  /** 货架造价倍率 */
+  price: number;
 }
 
 export const STORE_TIERS: StoreTier[] = [
-  { level: 1, name: '街角小卖部', cols: 12, rows: 8, quota: 5, need: 0, customers: 18 },
-  { level: 2, name: '社区便利店', cols: 15, rows: 9, quota: 7, need: 1200, customers: 30 },
-  { level: 3, name: '生鲜超市', cols: 18, rows: 11, quota: 9, need: 4500, customers: 46 },
-  { level: 4, name: '连锁大卖场', cols: 21, rows: 12, quota: 11, need: 13000, customers: 64 },
-  { level: 5, name: '旗舰购物中心', cols: 24, rows: 14, quota: 14, need: 32000, customers: 88 },
+  // 竖着长：手机屏幕窄，扩店时要么加两排，要么加宽一格，门口的位置不会压到旧货架
+  { level: 1, name: '街角小卖部', cols: 7, rows: 9, quota: 4, need: 0, customers: 14, price: 1 },
+  { level: 2, name: '社区便利店', cols: 8, rows: 11, quota: 4, need: 3000, customers: 24, price: 1.15 },
+  { level: 3, name: '生鲜超市', cols: 9, rows: 11, quota: 5, need: 14000, customers: 34, price: 1.4 },
+  { level: 4, name: '连锁大卖场', cols: 9, rows: 13, quota: 6, need: 45000, customers: 46, price: 1.8 },
+  { level: 5, name: '黄金旗舰店', cols: 10, rows: 15, quota: 7, need: 150000, customers: 60, price: 2.4 },
 ];
 
 export const MAX_TIER = STORE_TIERS.length;

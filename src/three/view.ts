@@ -3,6 +3,7 @@ import { footprint } from '../game/catalog';
 import type { GameState } from '../game/engine';
 import { idx } from '../game/grid';
 import type { Rush } from '../game/rush';
+import { themeOf } from '../game/stages';
 import type { FixtureTypeId, Level, Placement, Rot } from '../game/types';
 import { makeAtlas, type Atlas, type MakeCanvas } from './atlas';
 import { Fx, Halos } from './fx';
@@ -366,7 +367,7 @@ export class ShopView {
         this.scene.remove(this.shop.group);
         this.shop.dispose();
       }
-      this.shop = new Shop(g.board, this.mats, this.atlas, this.floorTex);
+      this.shop = new Shop(g.board, this.mats, this.make, this.floorTex, themeOf(g));
       this.shop.group.userData.flat = 'floor';
       this.scene.add(this.shop.group);
       this.street.place(g.board.cols, g.board.rows);
@@ -852,7 +853,7 @@ export class ShopView {
       scene.add(halos.group);
     }
     const cam = new THREE.PerspectiveCamera(20, 1.1, 0.1, 60);
-    const r = Math.max(model.height * 0.62, Math.hypot(f.w, f.h) * 0.52) * (level === 4 ? 0.94 : 1.02);
+    const r = Math.max(model.height * 0.62, Math.hypot(f.w, f.h) * 0.52) * (level === 4 && f.w < 3 ? 0.94 : 1.02);
     const d = r / Math.tan((10 * Math.PI) / 180) / 0.98;
     const a = typeId === 'checkout' ? 0.5 : -0.55;
     cam.position.set(Math.sin(a) * d * 0.92, model.height * 0.46 + d * 0.38, Math.cos(a) * d * 0.92);

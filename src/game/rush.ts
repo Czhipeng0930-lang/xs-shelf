@@ -33,6 +33,10 @@ export const RUSH = {
   goldRate: 2,
   vipRate: 3,
   walk: 2.9,
+  /** 一天最多来几位；货架超过 bigShop 件后逐件放宽 */
+  crowd: 34,
+  crowdMax: 44,
+  bigShop: 14,
   /** 顾客正等着的时候补上货，这一单多赚多少 */
   saveTip: 0.6,
   /** 每连补这么多次，白送一箱货 */
@@ -112,7 +116,8 @@ export interface DayGoal {
 export function goalsFor(g: Pick<GameState, 'seed' | 'day' | 'preview'>): DayGoal[] {
   const rng = createRng((g.seed ^ Math.imul(g.day, 0x9e3779b1) ^ 0x77) >>> 0);
   const reward = Math.max(20, Math.round((g.preview.total * 0.08) / 10) * 10);
-  const day = g.day;
+  // 自由经营没有尽头，目标涨到第 8 天为止
+  const day = Math.min(g.day, 8);
   const pool: Omit<DayGoal, 'reward' | 'progress' | 'done'>[] = [
     { kind: 'restock', target: 5 + day, label: `补货 ${5 + day} 次` },
     { kind: 'combo', target: 4 + Math.floor(day / 2), label: `连续补货 ×${4 + Math.floor(day / 2)}` },
@@ -208,7 +213,9 @@ export class Rush {
     this.clerk.y = start.y;
 
     const n = this.shelves.length;
-    this.total = n === 0 ? 5 : Math.max(8, Math.min(34, Math.round(g.preview.customers * 0.62)));
+    // 店越大，同时来的人越多；上限跟着货架数走，手机上人再多就看不清了
+    const most = Math.min(RUSH.crowdMax, RUSH.crowd + Math.max(0, n - RUSH.bigShop));
+    this.total = n === 0 ? 5 : Math.max(8, Math.min(most, Math.round(g.preview.customers * 0.62)));
     if (n > 0) this.plan(faces, totals);
     else for (let i = 0; i < this.total; i++) this.queue.push({ at: 1 + i * 2, stops: [], vip: false });
   }
@@ -216,7 +223,8 @@ export class Rush {
   /** 把“今天每件货架要卖几次”先排好，再分给每位顾客，保证全接住 = 预估营业额 */
   private plan(faces: Stop[][], totals: number[]) {
     const { rng } = this;
-    const visits = Math.round(this.total * 3);
+    // 货架多的大店，每位顾客多逛几处，不然大店反而比小店清闲
+    const visits = Math.round(this.total * (3 + Math.min(1.2, Math.max(0, this.shelves.length - RUSH.bigShop) * 0.09)));
     const w = totals.map((t) => Math.sqrt(t));
     const sum = w.reduce((a, b) => a + b, 0);
     const gross = totals.reduce((a, b) => a + b, 0);

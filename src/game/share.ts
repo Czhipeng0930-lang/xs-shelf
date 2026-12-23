@@ -1,9 +1,10 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { FIXTURE_IDS, MAX_LEVEL } from './catalog';
-import type { GameState } from './engine';
+import { starCount, type GameState } from './engine';
 import { tierOf } from './progress';
 import { PROMO_IDS } from './promo';
 import { dailyNumber } from './rng';
+import { stageDef, STAGES } from './stages';
 import type { Action, FixtureTypeId, GameMode, Level } from './types';
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -102,6 +103,8 @@ function unpackAction(p: Packed): Action | null {
 
 export interface SharePayload {
   mode: GameMode;
+  /** 第几关；自由经营为 0 */
+  stage: number;
   seed: number;
   actions: Action[];
 }
@@ -109,20 +112,21 @@ export interface SharePayload {
 export function encodeShare(p: SharePayload): string {
   const json = JSON.stringify(p.actions.map(packAction));
   const bytes = deflateSync(strToU8(json), { level: 9 });
-  return `${p.mode === 'daily' ? 'd' : p.mode === 'chapter' ? 'c' : 'e'}${p.seed}.${toBase64Url(bytes)}`;
+  return `${p.mode === 'daily' ? 'd' : p.mode === 'chapter' ? 'c' : 'e'}${p.stage}-${p.seed}.${toBase64Url(bytes)}`;
 }
 
 export function decodeShare(hash: string): SharePayload | null {
   try {
     const s = hash.replace(/^#/, '');
-    const m = /^([cde])(\d+)\.([A-Za-z0-9_-]*)$/.exec(s);
+    const m = /^([cde])(\d)-(\d+)\.([A-Za-z0-9_-]*)$/.exec(s);
     if (!m) return null;
     const mode: GameMode = m[1] === 'd' ? 'daily' : m[1] === 'c' ? 'chapter' : 'endless';
-    const seed = Number(m[2]);
-    if (!Number.isSafeInteger(seed)) return null;
+    const stage = Number(m[2]);
+    const seed = Number(m[3]);
+    if (!Number.isSafeInteger(seed) || stage > STAGES.length || (mode === 'endless') !== (stage === 0)) return null;
     const actions: Action[] = [];
-    if (m[3].length > 0) {
-      const raw: unknown = JSON.parse(strFromU8(inflateSync(fromBase64Url(m[3]))));
+    if (m[4].length > 0) {
+      const raw: unknown = JSON.parse(strFromU8(inflateSync(fromBase64Url(m[4]))));
       if (!Array.isArray(raw) || raw.length > 4000) return null;
       for (const item of raw) {
         const a = unpackAction(item as Packed);
@@ -130,7 +134,7 @@ export function decodeShare(hash: string): SharePayload | null {
         actions.push(a);
       }
     }
-    return { mode, seed, actions };
+    return { mode, stage, seed, actions };
   } catch {
     return null;
   }
@@ -165,14 +169,22 @@ export function emojiGrid(s: GameState): string {
 }
 
 export function shareTitle(s: GameState): string {
-  const money = s.totalRevenue.toLocaleString('zh-CN');
-  const tier = tierOf(s.storeLevel).name;
-  if (s.mode === 'daily') return `像素货架 每日挑战 #${dailyNumber(s.seed)}  第 ${s.day} 天 · ${tier} · 累计 ¥${money}`;
-  return `像素货架 经营模式  第 ${s.day} 天 · ${tier} · 累计 ¥${money}`;
+  const money = `¥${s.totalRevenue.toLocaleString('zh-CN')}`;
+  if (s.stage === 0) return `润达便利店 自由经营 第 ${s.day} 天 ${tierOf(s.storeLevel).name} 累计 ${money}`;
+  const got = starCount(s);
+  const stars = s.finished ? ' ' + '★'.repeat(got) + '☆'.repeat(3 - got) : '';
+  const day = s.finished ? '七天' : `第 ${s.day} 天`;
+  const where = s.mode === 'daily' ? `每日挑战 第 ${dailyNumber(s.seed)} 期` : `第 ${s.stage} 关 ${stageDef(s.stage).name}`;
+  return `润达便利店 ${where} ${day}赚了 ${money}${stars}`;
 }
 
-export const SHARE_FOOTER = '润达货架 RUNDA SHELF 出品';
+export const SHARE_FOOTER = '润达货架出品';
+/** 太长的链接很多聊天软件会截断，宁可不带 */
+const MAX_LINK = 6000;
 
-export function shareText(s: GameState, url: string): string {
-  return `${shareTitle(s)}\n${emojiGrid(s)}\n${url}\n${SHARE_FOOTER}`;
+/** base 为空时只发文字（试玩页的地址别人打不开） */
+export function shareText(s: GameState, base: string): string {
+  const code = encodeShare({ mode: s.mode, stage: s.stage, seed: s.seed, actions: s.actions });
+  const link = base && code.length <= MAX_LINK ? `\n来逛我的店：${base}#${code}` : '';
+  return `${shareTitle(s)}\n${emojiGrid(s)}${link}\n${SHARE_FOOTER}`;
 }

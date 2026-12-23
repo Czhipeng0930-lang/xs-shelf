@@ -295,9 +295,10 @@ describe('长线经营', () => {
 describe('分享链接', () => {
   it('编解码往返一致', () => {
     const end = autoPlay(newGame('daily', 20260924), 6);
-    const code = encodeShare({ mode: 'daily', seed: 20260924, actions: end.actions });
+    const code = encodeShare({ mode: 'daily', stage: end.stage, seed: 20260924, actions: end.actions });
     const back = decodeShare(`#${code}`)!;
     expect(back.mode).toBe('daily');
+    expect(back.stage).toBe(end.stage);
     expect(back.seed).toBe(20260924);
     expect(back.actions).toEqual(end.actions);
     expect(emojiGrid(end).split('\n')).toHaveLength(end.board.rows);
@@ -305,6 +306,7 @@ describe('分享链接', () => {
 
   it('坏链接返回 null', () => {
     expect(decodeShare('#zzz')).toBeNull();
-    expect(decodeShare('#d123.!!!')).toBeNull();
+    expect(decodeShare('#d1-123.!!!')).toBeNull();
+    expect(decodeShare('#e3-123.')).toBeNull();
   });
 });

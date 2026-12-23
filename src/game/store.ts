@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { FIXTURES, footprint } from './catalog';
 import {
+  GIFT_ID,
   canAfford,
   canOpen,
   canUpgrade,
@@ -19,12 +20,15 @@ import {
   type GameState,
 } from './engine';
 import { canPlace, flushWall, snapToWall } from './grid';
-import { getSave, patchSave, saveBest, saveRun } from './persistence';
+import { getSave, patchSave, saveBest, saveRun, type RunKey } from './persistence';
 import { dailySeed } from './rng';
 import { Rush, type DayGoal } from './rush';
+import type { SharePayload } from './share';
+import { STAGES, stageOpen } from './stages';
 import type { Dir, FixtureTypeId, GameMode, Level, PromoId, Rot } from './types';
 
-export type Screen = 'menu' | 'prep' | 'rush' | 'report' | 'finish';
+/** visit = 逛别人分享的店，只看不改，也不碰自己的存档 */
+export type Screen = 'menu' | 'prep' | 'rush' | 'report' | 'finish' | 'visit';
 
 /** 收银台常驻槽位的 uid */
 export const CHECKOUT_UID = 0;
@@ -72,8 +76,12 @@ interface Store {
   speed: 1 | 2;
   toast: string | null;
 
-  startGame: (mode: GameMode, seed?: number) => void;
-  resume: (mode: GameMode) => boolean;
+  /** 首页背后摆哪一关的样板店 */
+  menuStage: number;
+  setMenuStage: (stage: number) => void;
+  startGame: (mode: GameMode, stage?: number, seed?: number) => void;
+  resume: (key: RunKey) => boolean;
+  visit: (p: SharePayload) => void;
   pickCard: (uid: number) => void;
   rotate: () => void;
   moveDraftTo: (x: number, y: number) => void;
@@ -99,6 +107,22 @@ interface Store {
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 最好成绩记在哪一格：闯关按关，每日按期，自由经营一格 */
+export function bestKey(g: Pick<GameState, 'mode' | 'stage' | 'seed'>): string {
+  return g.mode === 'chapter' ? `chapter-${g.stage}` : g.mode === 'daily' ? `daily-${g.seed}` : 'endless';
+}
+
+export function starsOf(stage: number): number {
+  return getSave().best[`chapter-${stage}`]?.stars ?? 0;
+}
+
+/** 已经解锁的最后一关 */
+function furthestStage(): number {
+  let n = 1;
+  while (n < STAGES.length && stageOpen(n + 1, starsOf)) n++;
+  return n;
+}
 
 function persist(g: GameState | null) {
   if (g) saveRun({ mode: g.mode, stage: g.stage, seed: g.seed, actions: g.actions });
@@ -231,20 +255,29 @@ export const useStore = create<Store>((set, get) => ({
   autoCam: getSave().autoCam,
   speed: 1,
   toast: null,
+  menuStage: furthestStage(),
 
-  startGame(mode, seed) {
+  setMenuStage(menuStage) {
+    set({ menuStage });
+  },
+
+  startGame(mode, stage, seed) {
     const s = seed ?? (mode === 'daily' ? dailySeed() : (Math.random() * 0xffffffff) >>> 0);
-    const game = newGame(mode, s);
+    const game = newGame(mode, s, mode === 'chapter' ? stage : undefined);
     set({ ...CLEAN, game, screen: 'prep' });
     persist(game);
   },
 
-  resume(mode) {
-    const cur = getSave().runs[mode];
+  resume(key) {
+    const cur = getSave().runs[key];
     if (!cur) return false;
     const game = replay(cur.mode, cur.seed, cur.actions, cur.stage);
     set({ ...CLEAN, game, screen: game.finished ? 'finish' : 'prep' });
     return true;
+  },
+
+  visit(p) {
+    set({ ...CLEAN, game: replay(p.mode, p.seed, p.actions, p.stage), screen: 'visit' });
   },
 
   pickCard(uid) {
@@ -352,7 +385,7 @@ export const useStore = create<Store>((set, get) => ({
     const p = g.placements.find((q) => q.id === s.selectedId);
     const next = removeFixture(g, s.selectedId);
     if (!next || !p) return;
-    if (p.typeId !== 'checkout') s.showToast(`${FIXTURES[p.typeId].name}已拆，退回 ¥${next.coins - g.coins}`);
+    if (p.typeId !== 'checkout') s.showToast(p.id === GIFT_ID ? '送的货架拆掉了，不退钱' : `${FIXTURES[p.typeId].name}已拆，退回 ¥${next.coins - g.coins}`);
     set({ game: next, selectedId: null, draft: null, selectedUid: null });
     persist(next);
   },
@@ -417,7 +450,7 @@ export const useStore = create<Store>((set, get) => ({
       },
     });
     persist(next);
-    if (next.stage > 0) saveBest(`${next.mode}-${next.stage}`, next.totalRevenue, next.finished ? starCount(next) : 0);
+    saveBest(bestKey(next), next.totalRevenue, next.finished ? starCount(next) : 0);
   },
 
   nextDay() {

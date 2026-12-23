@@ -1021,6 +1021,107 @@ ol {
   color: var(--soft);
   font-size: 14px;
 }
+.chap > div {
+  min-width: 0;
+}
+.chap em {
+  flex: none;
+  margin-left: 10px;
+  padding: 2px 10px;
+  border-radius: 11px;
+  background: #ffefc4;
+  color: #7a4700;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 14px;
+}
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #f1e2c0;
+}
+.tabs button {
+  min-height: 40px;
+  border-radius: 12px;
+  font-weight: 800;
+  color: var(--soft);
+}
+.tabs .on {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 2px 5px rgba(94, 60, 20, 0.2);
+}
+.stages {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.stages button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 7px 2px 6px;
+  border-radius: 16px;
+  border: 3px solid transparent;
+  color: #fff;
+}
+.stages .st1 {
+  background: linear-gradient(#2f8f72, #1f6d5a);
+}
+.stages .st2 {
+  background: linear-gradient(#86b84a, #568f2c);
+}
+.stages .st3 {
+  background: linear-gradient(#4a80cc, #2d5ea3);
+}
+.stages .st4 {
+  background: linear-gradient(#b8364c, #7d1a2c);
+}
+.stages .on {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px #fff, 0 4px 10px rgba(94, 60, 20, 0.35);
+}
+.stages .lock {
+  background: #cfc3a8;
+  color: #6f6248;
+}
+.stages b {
+  font-size: 26px;
+  line-height: 1.1;
+}
+.stages span {
+  display: flex;
+  height: 20px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+.stages .star {
+  width: 19px;
+  height: 19px;
+}
+.goal-line .aim {
+  color: var(--soft);
+  font-size: 13px;
+}
+.copy {
+  z-index: 5;
+}
+.copy textarea {
+  width: 100%;
+  padding: 10px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font: 14px/1.35 inherit;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
 .small {
   font-size: 13px;
   color: var(--soft);

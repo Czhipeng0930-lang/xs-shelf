@@ -120,6 +120,41 @@ function detergent(id: LabelId, body: string): Good {
   };
 }
 
+/** 平放的冷冻包装：标签朝上，微微斜向顾客 */
+function pack(id: LabelId, side: string, w: number, d: number, h: number): Good {
+  return {
+    w, h, d, stack: 1,
+    draw(g, a, x, y, z) {
+      const uv = a.goods[id];
+      g.box(w, h, d, x, y, z, side, 0);
+      const t = y + h + 0.002;
+      g.quad([x - w / 2, t, z + d / 2], [x + w / 2, t, z + d / 2], [x + w / 2, t, z - d / 2], [x - w / 2, t, z - d / 2], '#ffffff', uv);
+    },
+  };
+}
+
+/** 大米袋：鼓鼓的，上口扎紧 */
+function sack(id: LabelId, body: string): Good {
+  return {
+    w: 0.3, h: 0.4, d: 0.17, stack: 1,
+    draw(g, a, x, y, z) {
+      g.box(0.29, 0.33, 0.16, x, y, z, body, 0.05, a.goods[id], 'b');
+      g.box(0.2, 0.05, 0.06, x, y + 0.32, z, '#d9482f', 0.015);
+    },
+  };
+}
+
+function jug(id: LabelId): Good {
+  return {
+    w: 0.2, h: 0.38, d: 0.16, stack: 1,
+    draw(g, a, x, y, z) {
+      g.box(0.19, 0.29, 0.15, x, y, z, '#f3b52a', 0.035, a.goods[id], 'b');
+      g.box(0.07, 0.05, 0.07, x - 0.04, y + 0.29, z, '#d9482f', 0.015);
+      g.box(0.035, 0.05, 0.035, x + 0.055, y + 0.285, z, '#e0a01c');
+    },
+  };
+}
+
 export const GOODS = {
   chips1: bag('chips1', '#c98a0e'),
   chips2: bag('chips2', '#1c6a4a'),
@@ -147,6 +182,12 @@ export const GOODS = {
   det3: detergent('det3', '#35b26a'),
   tis1: box('tis1', '#cfe8f6', 0.22, 0.12, 0.13, 2),
   tis2: box('tis2', '#fbd3de', 0.22, 0.12, 0.13, 2),
+  ice1: pack('ice1', '#3ea6d6', 0.24, 0.26, 0.07),
+  ice2: pack('ice2', '#b93a1e', 0.28, 0.26, 0.09),
+  ice3: pack('ice3', '#f07a9e', 0.21, 0.26, 0.12),
+  rice: sack('rice', '#fff6df'),
+  oil: jug('oil'),
+  water: box('water', '#c98f52', 0.36, 0.27, 0.26, 1),
 } satisfies Record<string, Good>;
 export type GoodId = keyof typeof GOODS;
 
@@ -155,4 +196,82 @@ export const SETS: GoodId[][] = [
   ['chips1', 'box2', 'chips3', 'cup1', 'box1', 'chips2', 'jam', 'box4', 'chips4', 'cup2', 'box3', 'nut'],
   ['juice', 'can1', 'tea', 'soda', 'milk1', 'grape', 'can3', 'milk2', 'can2'],
   ['det1', 'tis1', 'det2', 'det3', 'tis2'],
+];
+
+/** 仓储架的两套：粮油整箱 / 日用囤货 */
+export const BULK: GoodId[][] = [
+  ['rice', 'water', 'oil'],
+  ['water', 'tis1', 'det1', 'rice', 'tis2', 'det2'],
+];
+export const FROZEN: GoodId[][] = [
+  ['ice1', 'ice3', 'ice2'],
+  ['ice2', 'ice1', 'ice3'],
+];
+
+/** 一颗果蔬，中心在 (x, y, z) */
+type Produce = (g: Geo, x: number, y: number, z: number, k: number) => void;
+const orb =
+  (r: number, body: string, dot: string, ry = 0.94): Produce =>
+  (g, x, y, z) => {
+    g.ball(r, r * ry, r, x, y, z, body, 7, 5);
+    g.box(0.016, 0.03, 0.016, x, y + r * ry - 0.008, z, dot);
+  };
+export const PRODUCE: Record<'apple' | 'orange' | 'tomato' | 'pear' | 'melon' | 'cabbage' | 'carrot' | 'aubergine' | 'pepper' | 'pine', { r: number; draw: Produce }> = {
+  apple: { r: 0.088, draw: orb(0.088, '#e2342f', '#6b4423') },
+  orange: { r: 0.086, draw: orb(0.086, '#ff941f', '#4f9a3c') },
+  tomato: { r: 0.08, draw: orb(0.08, '#f0492e', '#3e8948', 0.84) },
+  pear: { r: 0.082, draw: orb(0.08, '#c5d63c', '#6b4423', 1.2) },
+  pepper: { r: 0.084, draw: orb(0.084, '#ffc91f', '#3e8948', 1.05) },
+  cabbage: {
+    r: 0.13,
+    draw: (g, x, y, z, k) => {
+      g.ball(0.125, 0.11, 0.125, x, y, z, '#a9d65c', 8, 5);
+      g.at(x, y, z, k, () => {
+        for (let i = 0; i < 3; i++) g.at(0, 0, 0, i * 2.1, () => g.ball(0.09, 0.1, 0.035, 0, 0.02, 0.095, '#6fb53f', 6, 4), 1, 0.25);
+      });
+    },
+  },
+  melon: {
+    r: 0.17,
+    draw: (g, x, y, z, k) => {
+      g.at(x, y, z, k, () => {
+        g.ball(0.165, 0.155, 0.165, 0, 0, 0, '#2f8a45', 10, 7);
+        for (let i = 0; i < 5; i++) g.at(0, 0, 0, (i / 5) * Math.PI * 2, () => g.ball(0.02, 0.152, 0.02, 0, 0, 0.152, '#1c5c30', 4, 5));
+      });
+    },
+  },
+  carrot: {
+    r: 0.07,
+    draw: (g, x, y, z, k) => {
+      g.at(x, y, z, k * 0.3, () => {
+        g.lathe([[0, -0.16, '#ff7d24'], [0.052, 0.09, '#ff7d24'], [0, 0.11, '#ff8f3f']], 0, 0, 0, 7);
+        for (let i = 0; i < 3; i++) g.box(0.018, 0.1, 0.018, (i - 1) * 0.022, 0.1, 0, '#55a83f');
+      }, 1, Math.PI / 2 - 0.35);
+    },
+  },
+  aubergine: {
+    r: 0.075,
+    draw: (g, x, y, z, k) => {
+      g.at(x, y, z, k * 0.3, () => {
+        g.ball(0.066, 0.13, 0.066, 0, 0, 0, '#6a3296', 7, 6);
+        g.box(0.06, 0.03, 0.06, 0, 0.11, 0, '#4f9a3c', 0.012);
+      }, 1, Math.PI / 2 - 0.35);
+    },
+  },
+  pine: {
+    r: 0.12,
+    draw: (g, x, y, z, k) => {
+      g.ball(0.105, 0.15, 0.105, x, y + 0.04, z, k > 3 ? '#e39a22' : '#f0ab2c', 8, 6);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        g.at(x, y + 0.17, z, a, () => g.ball(0.022, 0.1, 0.012, 0, 0.07, 0.03, i % 2 ? '#3f9444' : '#5cb352', 5, 4), 1, 0.35);
+      }
+    },
+  },
+};
+export type ProduceId = keyof typeof PRODUCE;
+/** 木架的两套：水果 / 蔬菜。前四样在外圈，后两样在中间高台 */
+export const FRESH: ProduceId[][] = [
+  ['apple', 'orange', 'pear', 'apple', 'melon', 'pine'],
+  ['tomato', 'carrot', 'pepper', 'aubergine', 'cabbage', 'cabbage'],
 ];

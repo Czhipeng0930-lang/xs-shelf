@@ -3,7 +3,7 @@ import { createRng, hashString, type Rng } from '../game/rng';
 import type { FixtureTypeId, Level } from '../game/types';
 import type { Atlas, HeadId } from './atlas';
 import { Geo } from './geo';
-import { GOODS, SETS, type GoodId } from './goods';
+import { BULK, FRESH, FROZEN, GOODS, PRODUCE, SETS, type GoodId, type ProduceId } from './goods';
 
 /**
  * 每件货架 = 架体 + 金属件 + 发光件 + 商品，四块几何体。
@@ -57,7 +57,7 @@ const STYLE: Record<Level, Style> = {
 const BIG = 1.3;
 
 /** 在一层板上从左到右排货，后排先放（先保留），前排最后放（先卖掉） */
-function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, depth: number, hmax: number, names: GoodId[], fill: number, flip: number) {
+function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, depth: number, hmax: number, names: GoodId[], fill: number, flip: number, big = BIG) {
   const { rng, a } = p;
   let ni = rng.int(names.length);
   let x = x0;
@@ -65,7 +65,7 @@ function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, dept
   while (x < x1 - 0.1 && guard++ < 60) {
     const raw = GOODS[names[ni++ % names.length]];
     // 手机上要一眼认得出是什么，商品按格子高度尽量放大
-    const sc = Math.min(BIG, hmax / raw.h);
+    const sc = Math.min(big, hmax / raw.h);
     if (sc < 0.9) continue;
     const good = { w: raw.w * sc, h: raw.h * sc, d: raw.d * sc, stack: raw.stack };
     const run = 2 + rng.int(2);
@@ -369,6 +369,225 @@ function chiller(p: Parts, L: Level): number {
   return H + 0.42;
 }
 
+/** 仓储架：三格长，粗横梁、整箱整袋的大货 */
+function warehouse(p: Parts, L: Level, variant: number): number {
+  const W = 2.92;
+  const D = 0.82;
+  const H = [1.5, 1.72, 1.8, 1.86][L - 1];
+  const post = ['#2f68b8', '#2f3332', '#17554a', GOLD][L - 1];
+  const beam = ['#f08326', '#2b2f2e', GOLD_SOFT, GOLD][L - 1];
+  const deck = ['#d8c3a0', '#d29a5b', '#1d5f52', '#a12a3c'][L - 1];
+  const pg = L === 4 ? p.m : p.b;
+  const bg = L >= 3 ? p.m : p.b;
+  for (const x of [-W / 2 + 0.05, 0, W / 2 - 0.05]) {
+    for (const z of [-D / 2 + 0.05, D / 2 - 0.05]) {
+      pg.box(0.085, H + 0.06, 0.085, x, 0, z, post, 0.015);
+      p.b.box(0.15, 0.03, 0.15, x, 0, z, L === 4 ? '#5c1120' : '#39424a');
+    }
+    // 侧面斜撑：一眼看得出是重型架
+    if (x !== 0) for (let i = 0; i < 3; i++) {
+      const y = 0.2 + i * ((H - 0.3) / 3);
+      p.b.at(x, y + 0.2, 0, 0, () => p.b.box(0.03, 0.82, 0.035, 0, -0.41, 0, L === 4 ? GOLD_DEEP : post), 1, i % 2 ? 0.95 : -0.95);
+    }
+  }
+  if (L >= 2) p.b.box(W - 0.1, H - 0.15, 0.025, 0, 0.12, -D / 2 + 0.03, L === 2 ? '#e6c79c' : L === 3 ? '#f3e2bd' : '#8d2133', 0, L === 2 ? p.a.wood : undefined);
+  const tiers = 3;
+  const gap = (H - 0.16) / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const y = 0.16 + i * gap;
+    if (L === 2) p.b.quad([-W / 2 + 0.06, y, D / 2 - 0.04], [W / 2 - 0.06, y, D / 2 - 0.04], [W / 2 - 0.06, y, -D / 2 + 0.05], [-W / 2 + 0.06, y, -D / 2 + 0.05], '#ffffff', p.a.wood);
+    else p.b.box(W - 0.12, 0.025, D - 0.1, 0, y - 0.025, 0, deck);
+    bg.box(W - 0.08, 0.1, 0.05, 0, y - 0.1, D / 2 - 0.03, beam, 0.012);
+    for (const s of [-1, 1]) p.b.box(1.1, 0.075, 0.03, s * 0.72, y - 0.088, D / 2 - 0.01, '#ffffff', 0, p.a.strip[L - 1], 'bk');
+    if (L >= 2 && i > 0) p.g.box(W - 0.2, 0.018, 0.022, 0, y - 0.125, D / 2 - 0.08, L === 4 ? '#ffd75e' : LAMP);
+    for (const s of [-1, 1]) {
+      const x0 = s < 0 ? -W / 2 + 0.11 : 0.06;
+      stock(p, x0, x0 + W / 2 - 0.17, y + 0.002, D / 2 - 0.07, D - 0.16, gap - 0.12, BULK[variant % 2], L === 1 ? 0.95 : 1, 0, 1.35);
+    }
+  }
+  if (L === 1) {
+    for (const z of [-D / 2 + 0.05, D / 2 - 0.05]) p.b.box(W - 0.08, 0.06, 0.05, 0, H - 0.02, z, beam, 0.01);
+    return H + 0.1;
+  }
+  if (L === 2) {
+    p.b.box(W + 0.02, 0.06, D * 0.7, 0, H + 0.04, -0.08, '#d29a5b', 0.015);
+    sign(p, 2, '量贩仓储', 2, H + 0.18, 0.1, 0.27);
+    return H + 0.5;
+  }
+  if (L === 3) {
+    p.b.box(W + 0.06, 0.07, D * 0.8, 0, H + 0.04, -0.05, '#0f4238', 0.02);
+    p.m.box(W + 0.09, 0.03, D * 0.8 + 0.03, 0, H + 0.06, -0.05, GOLD_SOFT);
+    p.g.box(W, 0.016, D * 0.78, 0, H + 0.025, -0.05, '#ffdc8c', 0, undefined, '');
+    sign(p, 3, '量贩仓储', 2, H + 0.2, 0.1, 0.27);
+    return H + 0.58;
+  }
+  p.b.box(W + 0.04, 0.07, D * 0.86, 0, H + 0.04, -0.03, VELVET, 0.02);
+  p.m.box(W + 0.09, 0.045, D * 0.86 + 0.05, 0, H + 0.055, -0.03, GOLD, 0.014);
+  p.g.box(W, 0.018, D * 0.84, 0, H + 0.022, -0.03, '#ffd75e', 0, undefined, '');
+  for (const x of [-W / 2 + 0.05, W / 2 - 0.05]) p.g.ball(0.07, 0.07, 0.07, x, H + 0.2, D / 2 - 0.08, '#fff0a8', 8, 6);
+  sign(p, 4, '量贩仓储', 2, H + 0.18, 0.1, 0.29);
+  crown(p.m, p.g, H + 0.87, 1.05, 0.1);
+  return H + 1.12;
+}
+
+/** 卧式冰柜：矮柜敞口，冻品标签朝上，从高处看一目了然 */
+function freezer(p: Parts, L: Level, variant: number): number {
+  const W = 1.92;
+  const D = 0.9;
+  const H = 0.62;
+  const body = ['#f4f7f7', '#2f3332', '#17554a', VELVET][L - 1];
+  const band = ['#3f9fd8', '#d29a5b', GOLD_SOFT, GOLD][L - 1];
+  const mg = L >= 3 ? p.m : p.b;
+  p.b.box(W - 0.1, 0.1, D - 0.1, 0, 0, 0, '#39424a');
+  // 四面柜壁，中间是空的
+  for (const s of [-1, 1]) {
+    p.b.box(W, H - 0.08, 0.09, 0, 0.08, s * (D / 2 - 0.045), body, 0.03, undefined, 'b');
+    p.b.box(0.09, H - 0.08, D - 0.1, s * (W / 2 - 0.045), 0.08, 0, body, 0.03, undefined, 'b');
+    mg.box(W + 0.02, 0.075, 0.012, 0, 0.26, s * (D / 2 + 0.002), band);
+    mg.box(W + 0.03, 0.05, 0.12, 0, H - 0.01, s * (D / 2 - 0.05), L === 1 ? '#c9d6da' : band, 0.018);
+    mg.box(0.12, 0.05, D - 0.1, s * (W / 2 - 0.05), H - 0.01, 0, L === 1 ? '#c9d6da' : band, 0.018);
+    p.g.box(W - 0.2, 0.03, 0.012, 0, H - 0.07, s * (D / 2 - 0.095), L === 4 ? '#fff2c2' : '#d9f4fb', 0, undefined, '');
+    for (let i = 0; i < 5; i++) p.b.box(0.24, 0.012, 0.01, -W / 2 + 0.3, 0.13 + i * 0.022, s * (D / 2), L === 1 ? '#aab5b8' : '#7e8a88');
+  }
+  // 柜底一层霜
+  p.b.box(W - 0.18, 0.02, D - 0.18, 0, 0.3, 0, '#e6f6fc');
+  p.b.box(0.03, 0.24, D - 0.18, 0, 0.32, 0, '#c4dce6');
+  const names = FROZEN[variant % 2];
+  const cols = 6;
+  const cw = (W - 0.24) / cols;
+  for (const s of [1, -1]) for (let i = 0; i < cols; i++) for (let k = 0; k < 3; k++) {
+    const id = names[(Math.floor(i / 2) + (s < 0 ? 1 : 0)) % names.length];
+    const good = GOODS[id];
+    const sc = Math.min(1.25, (cw - 0.02) / good.w);
+    const x = (i - (cols - 1) / 2) * cw + (i < cols / 2 ? -0.015 : 0.015);
+    const y = 0.33 + k * 0.095;
+    const draw = (g: Geo) => g.at(x, y, 0.185, 0, () => good.draw(g, p.a, 0, 0, 0), sc, 0.22);
+    p.goods.push({ order: k * 12 + p.rng.next() * 10, fn: (g) => (s < 0 ? g.at(0, 0, 0, Math.PI, () => draw(g)) : draw(g)) });
+  }
+  if (L === 1) return H + 0.12;
+  // 中间的龙门架只留细杆和招牌，不挡冻品
+  const top = [0, 1.02, 1.08, 1.12][L - 1];
+  for (const s of [-1, 1]) mg.box(0.045, top - H + 0.06, 0.045, s * (W / 2 - 0.09), H, 0, L === 2 ? '#2f3332' : band, 0.01);
+  if (L === 2) {
+    sign(p, 2, '冰爽冻品', W * 0.98, top, 0, 0.22);
+    return top + 0.34;
+  }
+  if (L === 3) {
+    mg.box(W - 0.1, 0.04, 0.05, 0, top - 0.02, 0, GOLD_SOFT, 0.01);
+    p.g.box(W - 0.24, 0.02, 0.06, 0, top - 0.045, 0, '#d9f4fb', 0, undefined, '');
+    sign(p, 3, '冰爽冻品', W, top + 0.05, 0, 0.22);
+    return top + 0.44;
+  }
+  p.m.box(W + 0.05, 0.04, D + 0.05, 0, 0.09, 0, GOLD, 0.012);
+  for (const x of [-W / 2 + 0.03, W / 2 - 0.03]) for (const z of [-D / 2 + 0.03, D / 2 - 0.03]) {
+    p.m.lathe([[0.05, 0, GOLD], [0.035, 0.06, GOLD], [0.035, H + 0.08, GOLD], [0.055, H + 0.12, GOLD], [0, H + 0.12, GOLD]], x, 0, z, 8);
+    p.g.ball(0.055, 0.055, 0.055, x, H + 0.17, z, '#fff0a8', 8, 6);
+  }
+  p.m.box(W - 0.1, 0.045, 0.06, 0, top - 0.02, 0, GOLD, 0.012);
+  p.g.box(W - 0.24, 0.02, 0.07, 0, top - 0.05, 0, '#ffe9a8', 0, undefined, '');
+  sign(p, 4, '冰爽冻品', W * 0.98, top + 0.06, 0, 0.24);
+  crown(p.m, p.g, top + 0.7, 0.9);
+  return top + 0.95;
+}
+
+/** 一只斜放的果蔬箱，朝 +z */
+function crate(p: Parts, L: Level, x: number, y: number, z: number, w: number, d: number, tilt: number, id: ProduceId, order: number, back: boolean) {
+  const wood = ['#c99a5f', '#d29a5b', '#17554a', VELVET][L - 1];
+  const rim = L === 3 ? GOLD_SOFT : GOLD;
+  const it = PRODUCE[id];
+  const place = (g: Geo, fn: () => void) => (back ? g.at(0, 0, 0, Math.PI, () => g.at(x, y, z, 0, fn, 1, tilt)) : g.at(x, y, z, 0, fn, 1, tilt));
+  place(p.b, () => {
+    p.b.box(w, 0.03, d, 0, 0, 0, '#8f6236');
+    for (const s of [-1, 1]) {
+      p.b.box(w, 0.13, 0.03, 0, 0, s * (d / 2 - 0.015), wood, 0.008);
+      p.b.box(0.03, 0.13, d - 0.04, s * (w / 2 - 0.015), 0, 0, wood, 0.008);
+    }
+    p.b.box(Math.min(0.5, w * 0.62), 0.085, 0.02, 0, 0.02, d / 2 + 0.008, L === 1 ? '#5a9a35' : '#fff6e0', 0, p.a.strip[L - 1], 'bk');
+  });
+  if (L >= 3) place(p.m, () => p.m.box(w + 0.015, 0.025, 0.04, 0, 0.125, d / 2 - 0.015, rim, 0.008));
+  const step = it.r * 1.86;
+  const nx = Math.max(1, Math.floor((w - 0.05) / step));
+  const nz = Math.max(1, Math.floor((d - 0.05) / step));
+  for (let layer = 0; layer < 2; layer++) {
+    const ax = nx - layer;
+    const az = nz - layer;
+    for (let i = 0; i < ax; i++) for (let j = 0; j < az; j++) {
+      const k = p.rng.next() * 6;
+      const px = (i - (ax - 1) / 2) * step + (p.rng.next() - 0.5) * 0.02;
+      const pz = (j - (az - 1) / 2) * step + (p.rng.next() - 0.5) * 0.02;
+      const py = 0.03 + it.r + layer * it.r * 1.25;
+      p.goods.push({ order: order + layer * 20 + p.rng.next() * 14, fn: (g) => place(g, () => it.draw(g, px, py, pz, k)) });
+    }
+  }
+}
+
+/** 生鲜木架：2×2 的阶梯果蔬台，四面都能拿 */
+function produce(p: Parts, L: Level, variant: number): number {
+  const S = 1.9;
+  const set = FRESH[variant % 2];
+  const body = ['#b98455', '#a5713f', '#17554a', VELVET][L - 1];
+  const dark = ['#8f6236', '#2f3332', '#0c332b', '#5c1120'][L - 1];
+  const trim = L === 3 ? GOLD_SOFT : GOLD;
+  p.b.box(S - 0.1, 0.1, S - 0.1, 0, 0, 0, dark, 0.02);
+  p.b.box(S - 0.16, 0.34, S - 0.16, 0, 0.1, 0, body, 0.02);
+  if (L <= 2) for (const s of [-1, 1]) for (let i = 0; i < 7; i++) {
+    p.b.box(0.02, 0.32, 0.015, (i - 3) * 0.25, 0.11, s * (S / 2 - 0.078), dark);
+    p.b.box(0.015, 0.32, 0.02, s * (S / 2 - 0.078), 0.11, (i - 3) * 0.25, dark);
+  }
+  p.b.box(S - 0.3, 0.42, 0.56, 0, 0.4, 0, body, 0.02);
+  if (L >= 3) {
+    p.m.box(S - 0.06, 0.035, S - 0.06, 0, 0.1, 0, trim, 0.012);
+    p.m.box(S - 0.1, 0.03, S - 0.1, 0, 0.4, 0, trim, 0.01);
+    p.g.box(S - 0.09, 0.016, S - 0.09, 0, 0.38, 0, L === 4 ? '#ffd75e' : '#ffdc8c', 0, undefined, '');
+  }
+  const w = S / 2 - 0.06;
+  for (const back of [false, true]) for (const s of [-1, 1]) {
+    const id = set[(back ? 2 : 0) + (s < 0 ? 0 : 1)];
+    crate(p, L, s * (S / 4 - 0.005), 0.46, 0.61, w, 0.6, 0.3, id, (s < 0 ? 4 : 0) + (back ? 0 : 3), back);
+  }
+  for (const s of [-1, 1]) crate(p, L, s * (S / 4 - 0.03), 0.82, 0, w - 0.06, 0.52, 0, set[s < 0 ? 4 : 5], 18, false);
+  if (L === 1) {
+    // 一根木桩插块小价牌
+    p.b.box(0.04, 0.62, 0.04, 0, 0.82, 0, '#8f6236');
+    p.b.box(0.62, 0.2, 0.04, 0, 1.36, 0, '#5a9a35', 0, p.a.fruitSign, 'b', p.a.fruitSign);
+    return 1.56;
+  }
+  const top = 1.5;
+  const pole = L === 2 ? p.b : p.m;
+  for (const s of [-1, 1]) pole.box(0.05, top - 0.8, 0.05, s * (S / 2 - 0.14), 0.82, 0, L === 2 ? '#2f3332' : trim, 0.012);
+  if (L === 2) {
+    // 暖光吊灯
+    for (const s of [-1, 1]) {
+      p.b.lathe([[0.02, 0.1, '#2f3332'], [0.12, 0, '#2f3332'], [0.11, 0, '#ffe9b0']], s * 0.42, top - 0.12, 0.02, 10);
+      p.g.ball(0.06, 0.045, 0.06, s * 0.42, top - 0.125, 0.02, LAMP, 8, 5);
+    }
+    sign(p, 2, '生鲜果蔬', S * 0.98, top, 0, 0.26);
+    return top + 0.4;
+  }
+  if (L === 3) {
+    p.g.box(S - 0.3, 0.02, 0.07, 0, top - 0.04, 0, '#ffdc8c', 0, undefined, '');
+    sign(p, 3, '生鲜果蔬', S, top, 0, 0.27);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      p.m.lathe([[0.04, 0, GOLD_SOFT], [0.028, 0.05, GOLD_SOFT], [0.028, 0.86, GOLD_SOFT]], x * (S / 2 - 0.03), 0, z * (S / 2 - 0.03), 7);
+      p.g.ball(0.07, 0.07, 0.07, x * (S / 2 - 0.03), 0.92, z * (S / 2 - 0.03), LAMP, 8, 6);
+    }
+    return top + 0.42;
+  }
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    p.m.lathe([[0.062, 0, GOLD], [0.062, 0.06, GOLD], [0.038, 0.1, GOLD], [0.038, 0.92, GOLD], [0.064, 0.98, GOLD], [0, 0.98, GOLD]], x * (S / 2 - 0.03), 0, z * (S / 2 - 0.03), 8);
+    p.g.ball(0.075, 0.075, 0.075, x * (S / 2 - 0.03), 1.05, z * (S / 2 - 0.03), '#fff0a8', 9, 7);
+  }
+  // 金链子把四角围起来，留够拿货的空
+  for (const s of [-1, 1]) {
+    p.m.box(S - 0.1, 0.022, 0.022, 0, 0.3, s * (S / 2 - 0.02), GOLD);
+    p.m.box(0.022, 0.022, S - 0.1, s * (S / 2 - 0.02), 0.3, 0, GOLD);
+  }
+  p.g.box(S - 0.3, 0.022, 0.08, 0, top - 0.04, 0, '#ffd75e', 0, undefined, '');
+  sign(p, 4, '生鲜果蔬', S * 0.98, top, 0, 0.3);
+  crown(p.m, p.g, top + 0.72, 1.05);
+  return top + 0.98;
+}
+
 function checkout(p: Parts): number {
   const W = 1.92;
   p.b.box(W, 0.62, 0.74, 0, 0, -0.04, '#1f8f63', 0.03);
@@ -407,6 +626,9 @@ export function fixtureModel(a: Atlas, typeId: FixtureTypeId, level: Level, vari
   else if (typeId === 'endcap') height = endcap(p, level, variant);
   else if (typeId === 'promo-display') height = promo(p, level, variant);
   else if (typeId === 'checkout') height = checkout(p);
+  else if (typeId === 'warehouse-rack') height = warehouse(p, level, variant);
+  else if (typeId === 'island-freezer') height = freezer(p, level, variant);
+  else if (typeId === 'wood-display') height = produce(p, level, variant);
   else height = chiller(p, level);
   const goods = new Geo();
   p.goods.sort((x, y) => x.order - y.order);

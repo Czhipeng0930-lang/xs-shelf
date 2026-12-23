@@ -6,7 +6,7 @@ import { costRate, MAX_PROMOS, PROMO_IDS } from './promo';
 import { CHECKOUT_CAPACITY, REROLLS_PER_DAY, STARTING_COINS, tierForRevenue, tierOf, unlockedTypes } from './progress';
 import { checkoutUsable, computeRevenue } from './revenue';
 import { createRng, forkRng, type Rng } from './rng';
-import { phaseOf, stageDef, starsFor } from './stages';
+import { dailyStage, phaseOf, stageDef, starsFor } from './stages';
 import type {
   Action,
   Board,
@@ -25,6 +25,9 @@ import type {
 export const SUBSIDY = 120;
 /** 每升一级触发一次功能牌三选一 */
 export const PROMO_CHOICES = 3;
+
+/** 开局送的那件货架 */
+export const GIFT_ID = 'gift';
 
 export interface HandCard {
   uid: number;
@@ -119,14 +122,24 @@ export function checkoutCount(s: Pick<GameState, 'placements'>) {
   return s.placements.filter((p) => p.typeId === 'checkout').length;
 }
 
-/** 第一台收银台免费，之后按原价 */
-export function checkoutCost(s: Pick<GameState, 'placements' | 'promos'>) {
-  return checkoutCount(s) === 0 ? 0 : Math.round(costOf('checkout', 1) * costRate(s.promos));
+/** 店越大，设备越贵 */
+function localPrice(s: Pick<GameState, 'stage' | 'storeLevel'>) {
+  return s.stage > 0 ? stageDef(s.stage).price : tierOf(s.storeLevel).price;
 }
 
-export function priceOf(s: Pick<GameState, 'placements' | 'promos'>, typeId: FixtureTypeId, level: Level) {
+/** 造价倍率：功能牌打折 × 店铺物价 */
+function priceRate(s: Pick<GameState, 'promos' | 'stage' | 'storeLevel'>) {
+  return costRate(s.promos) * localPrice(s);
+}
+
+/** 第一台收银台免费，之后按原价 */
+export function checkoutCost(s: Pick<GameState, 'placements' | 'promos' | 'stage' | 'storeLevel'>) {
+  return checkoutCount(s) === 0 ? 0 : Math.round(costOf('checkout', 1) * priceRate(s));
+}
+
+export function priceOf(s: Pick<GameState, 'placements' | 'promos' | 'stage' | 'storeLevel'>, typeId: FixtureTypeId, level: Level) {
   if (typeId === 'checkout') return checkoutCost(s);
-  return Math.round(costOf(typeId, level) * costRate(s.promos));
+  return Math.round(costOf(typeId, level) * priceRate(s));
 }
 
 function drawOne(s: GameState): HandCard {
@@ -161,7 +174,7 @@ function recompute(s: GameState) {
   s.preview = computeRevenue(s.board, s.placements, s.occ, { customers: rulesOf(s).customers, promos: s.promos, event: eventOf(s.seed, s.day) }, s.flow);
 }
 
-export function newGame(mode: GameMode, seed: number, stage = mode === 'endless' ? 0 : 1): GameState {
+export function newGame(mode: GameMode, seed: number, stage = mode === 'endless' ? 0 : mode === 'daily' ? dailyStage(seed) : 1): GameState {
   const rng = createRng((seed ^ modeSalt(mode)) >>> 0);
   const size = rulesOf({ stage, day: 1, storeLevel: 1 });
   const s: GameState = {
@@ -171,7 +184,7 @@ export function newGame(mode: GameMode, seed: number, stage = mode === 'endless'
     day: 1,
     finished: false,
     storeLevel: 1,
-    board: createBoard(rng, size.cols, size.rows, 1),
+    board: createBoard(rng, size.cols, size.rows, Math.max(1, stage)),
     placements: [],
     coins: stage > 0 ? stageDef(stage).startCoins : STARTING_COINS,
     totalRevenue: 0,
@@ -192,6 +205,8 @@ export function newGame(mode: GameMode, seed: number, stage = mode === 'endless'
     nextUid: 1,
     nextPid: 1,
   };
+  const gift = stage > 0 ? stageDef(stage).gift : undefined;
+  if (gift) s.placements.push({ id: GIFT_ID, variant: 0, ...gift });
   refill(s);
   recompute(s);
   return s;
@@ -222,9 +237,9 @@ export function canAfford(s: GameState, typeId: FixtureTypeId, level: Level): { 
 }
 
 /** 把已放货架升一级要花的分 */
-export function upgradePrice(s: Pick<GameState, 'promos'>, typeId: FixtureTypeId, fromLevel: Level) {
+export function upgradePrice(s: Pick<GameState, 'promos' | 'stage' | 'storeLevel'>, typeId: FixtureTypeId, fromLevel: Level) {
   if (typeId === 'checkout' || fromLevel >= MAX_LEVEL) return 0;
-  return Math.round(upgradeCost(typeId, fromLevel) * costRate(s.promos));
+  return Math.round(upgradeCost(typeId, fromLevel) * priceRate(s));
 }
 
 export function canUpgrade(s: GameState, id: string): { ok: boolean; reason?: string; price: number; next: Level | null } {
@@ -314,10 +329,10 @@ export function removeFixture(state: GameState, id: string): GameState | null {
   if (i === -1) return null;
   const p = state.placements[i];
   const s = clone(state);
-  const refund = p.typeId === 'checkout' ? 0 : refundOf(p.typeId, p.level);
+  const refund = p.typeId === 'checkout' || p.id === GIFT_ID ? 0 : Math.round(refundOf(p.typeId, p.level) * localPrice(s));
   s.coins += refund;
   s.placements.splice(i, 1);
-  if (p.typeId !== 'checkout' && s.placedToday > 0) s.placedToday--;
+  if (p.typeId !== 'checkout' && p.id !== GIFT_ID && s.placedToday > 0) s.placedToday--;
   s.actions.push({ kind: 'remove', id });
   recompute(s);
   s.lastGain = 0;
@@ -396,7 +411,7 @@ export function openStore(state: GameState, earned?: number): GameState | null {
   if (s.stage > 0) {
     const size = rulesOf(s);
     if (size.cols !== s.board.cols || size.rows !== s.board.rows) {
-      s.board = createBoard(s.rng, size.cols, size.rows, 1, s.board);
+      s.board = createBoard(s.rng, size.cols, size.rows, s.stage, s.board);
       s.justUpgraded = s.day;
     }
     if (stageDef(s.stage).promoDays.includes(s.day)) offerPromo(s);
