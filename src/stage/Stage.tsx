@@ -82,6 +82,8 @@ export function Stage() {
 
     // ---------- 局面 → 画面 ----------
     let shownSeed = '';
+    let panelOf = '';
+    let panelMax = 0;
     let rushSeen: Rush | null = null;
     const sync = () => {
       const s = useStore.getState();
@@ -271,8 +273,12 @@ export function Stage() {
         const box = canvas.getBoundingClientRect();
         const top = document.querySelector('[data-inset="top"]')?.getBoundingClientRect();
         const bot = document.querySelector('[data-inset="bottom"]')?.getBoundingClientRect();
-        // 底部面板高矮会变，按一个固定高度留白，镜头才不会跳
-        view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 150 : 128, bottom: s.screen === 'menu' ? (bot ? box.bottom - bot.top : 300) : bot ? Math.max(248, Math.min(280, box.bottom - bot.top)) : 248 });
+        // 底部面板高矮会变：同一屏里只往高了记，镜头才不会来回跳
+        const now = `${s.screen}${s.game?.day ?? 0}`;
+        if (now !== panelOf) panelMax = 0;
+        panelOf = now;
+        panelMax = Math.max(panelMax, bot ? box.bottom - bot.top : 0);
+        view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 150 : 128, bottom: s.screen === 'menu' ? (bot ? box.bottom - bot.top : 300) : Math.max(248, Math.min(316, panelMax)) });
       }
       view.frame(dt);
       overlay.update(view, dt);

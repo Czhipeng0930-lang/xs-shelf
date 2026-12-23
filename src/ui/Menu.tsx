@@ -135,11 +135,11 @@ export function Visit() {
   const toMenu = useStore((s) => s.toMenu);
   if (!game) return null;
   return (
-    <section className="panel" data-inset="bottom">
+    <section className="panel visit" data-inset="bottom">
       <div className="panel-head">
         <b>你在逛朋友的店</b>
       </div>
-      <p className="note">{shareTitle(game)}</p>
+      <p className="note">{shareTitle(game).replace('润达便利店 ', '')}</p>
       <button
         className="btn go big"
         onClick={() => {

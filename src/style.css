@@ -1247,3 +1247,8 @@ ol {
 .bub.edge {
   opacity: 0.94;
 }
+
+.visit .btn {
+  width: 100%;
+  margin-top: 10px;
+}
