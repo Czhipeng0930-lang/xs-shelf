@@ -71,8 +71,14 @@ export class Overlay {
   }
 
   update(view: ShopView, dt: number) {
+    const box = view.safe;
     for (const b of this.bubbles.values()) {
       const p = view.project(b.at);
+      // 货架在画面外时，气泡贴在边上，照样能点
+      const q = { x: Math.max(box.x0, Math.min(box.x1, p.x)), y: Math.max(box.y0, Math.min(box.y1, p.y)) };
+      b.el.classList.toggle('edge', Math.hypot(q.x - p.x, q.y - p.y) > 14);
+      p.x = q.x;
+      p.y = q.y;
       b.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%)`;
     }
     this.floats = this.floats.filter((f) => {

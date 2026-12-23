@@ -1,4 +1,5 @@
 import { AURA_RANGE, DIR_DX, DIR_DY, FIXTURES, LEVEL_AURA, LEVEL_NAME, baseRevenueOf, footprint, opposite } from './catalog';
+import { eventRate, type DayEvent } from './events';
 import { computeFlow, touchesMainPath } from './flow';
 import {
   backsToPower,
@@ -93,6 +94,8 @@ export interface RevenueOpts {
   /** 当天客流基数 */
   customers: number;
   promos: PromoId[];
+  /** 当天的行情 */
+  event?: DayEvent | null;
 }
 
 export function computeRevenue(
@@ -102,14 +105,14 @@ export function computeRevenue(
   opts: RevenueOpts,
   flowIn?: FlowInfo,
 ): RevenueSummary {
-  const { customers: baseCustomers, promos } = opts;
+  const { customers: baseCustomers, promos, event } = opts;
   const flow = flowIn ?? computeFlow(board, occ);
   const chains = chainSizes(placements);
   const checkouts = placements.filter((p) => p.typeId === 'checkout' && checkoutUsable(board, flow, p));
   const fixtures: FixtureRevenue[] = [];
   let deadFaces = 0;
 
-  const crowdBoost = promos.includes('loyal-crowd') ? 1.25 : 1;
+  const crowdBoost = (promos.includes('loyal-crowd') ? 1.25 : 1) * (event?.crowd ?? 1);
   const chainCap = promos.includes('chain-effect') ? 0.8 : 0.4;
 
   placements.forEach((p, i) => {
@@ -235,6 +238,12 @@ export function computeRevenue(
         bonuses.push({ label: '生鲜冷链相邻', value: 1.2 });
         mult *= 1.2;
       }
+    }
+
+    const hot = eventRate(event, p.typeId, p.variant);
+    if (event && hot > 1) {
+      bonuses.push({ label: event.name, value: hot });
+      mult *= hot;
     }
 
     // 旁边有旗舰 / 黄金货架：被带旺，只算最强的一件

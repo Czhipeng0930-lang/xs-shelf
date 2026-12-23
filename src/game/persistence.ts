@@ -13,17 +13,23 @@ export interface SaveData {
   v: 1;
   helpSeen: boolean;
   musicOn: boolean;
+  /** 自动镜头；没设过就跟着系统的“减弱动态效果” */
+  autoCam: boolean;
   /** 每种玩法各存一局，互不覆盖 */
   runs: Partial<Record<GameMode, SavedRun>>;
   /** 每一关的最好成绩 */
   best: Record<string, { revenue: number; stars: number }>;
 }
 
-const empty = (): SaveData => ({ v: 1, helpSeen: false, musicOn: true, runs: {}, best: {} });
+const empty = (): SaveData => ({ v: 1, helpSeen: false, musicOn: true, autoCam: defaultCam(), runs: {}, best: {} });
 
 function isRun(r: unknown): r is SavedRun {
   const q = r as SavedRun | null;
   return !!q && typeof q === 'object' && Array.isArray(q.actions) && typeof q.seed === 'number' && typeof q.stage === 'number';
+}
+
+function defaultCam() {
+  return typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function read(): SaveData {
@@ -34,7 +40,7 @@ function read(): SaveData {
     if (d.v !== 1) return empty();
     const runs: SaveData['runs'] = {};
     for (const m of ['chapter', 'daily', 'endless'] as GameMode[]) if (isRun(d.runs?.[m])) runs[m] = d.runs[m];
-    return { v: 1, helpSeen: d.helpSeen === true, musicOn: d.musicOn !== false, runs, best: d.best && typeof d.best === 'object' ? d.best : {} };
+    return { v: 1, helpSeen: d.helpSeen === true, musicOn: d.musicOn !== false, autoCam: typeof d.autoCam === 'boolean' ? d.autoCam : defaultCam(), runs, best: d.best && typeof d.best === 'object' ? d.best : {} };
   } catch {
     return empty();
   }
@@ -57,7 +63,7 @@ function write() {
 }
 
 /** 只改传进来的字段；菜单里开关音乐、看别人的店都不会碰到自己的进度 */
-export function patchSave(p: Partial<Pick<SaveData, 'helpSeen' | 'musicOn'>>) {
+export function patchSave(p: Partial<Pick<SaveData, 'helpSeen' | 'musicOn' | 'autoCam'>>) {
   cache = { ...getSave(), ...p };
   write();
 }

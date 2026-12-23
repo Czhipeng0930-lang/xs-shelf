@@ -34,7 +34,7 @@ export const STAGES: StageDef[] = [
     name: '街角便利店',
     days: 7,
     startCoins: 260,
-    stars: [8000, 18000, 32000],
+    stars: [9000, 21000, 36000],
     phases: [
       { day: 1, cols: 7, rows: 9, quota: 4, customers: 14, types: BASIC },
       { day: 3, cols: 7, rows: 9, quota: 4, customers: 20, types: COLD },

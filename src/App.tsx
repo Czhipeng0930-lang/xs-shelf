@@ -5,7 +5,7 @@ import { Stage } from './stage/Stage';
 import { SideTools, TopBar } from './ui/Hud';
 import { Finish, Help, Menu, PromoPick, Report } from './ui/Modals';
 import { Prep } from './ui/Prep';
-import { RushPanel, useRushTick } from './ui/RushPanel';
+import { EdgeGlow, RushPanel, useRushTick } from './ui/RushPanel';
 
 const showFps = typeof location !== 'undefined' && location.hash === '#fps';
 
@@ -22,6 +22,7 @@ export default function App() {
   return (
     <div className={`app s-${screen}`}>
       <Stage />
+      {screen === 'rush' && rush && <EdgeGlow r={rush} />}
       {playing && <TopBar live={screen === 'rush' && rush ? Math.round(rush.earned) : 0} />}
       {(screen === 'prep' || screen === 'rush') && <SideTools />}
       {screen === 'prep' && <Prep />}

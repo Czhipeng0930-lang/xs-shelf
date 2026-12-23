@@ -3,12 +3,12 @@ import { FONT, type MakeCanvas } from './atlas';
 
 const MAX = 420;
 
-const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'want', 'star', 'dot'] as const;
+const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'want', 'star', 'dot', 'snack', 'drink', 'daily', 'cold', 'fresh', 'save'] as const;
 export type IconId = (typeof ICONS)[number];
 
 function iconSheet(make: MakeCanvas) {
   const S = 128;
-  const cv = make(S * 4, S * 2);
+  const cv = make(S * 4, S * 4);
   const c = cv.getContext('2d')!;
   const cell = (id: IconId, fn: () => void) => {
     const i = ICONS.indexOf(id);
@@ -122,6 +122,69 @@ function iconSheet(make: MakeCanvas) {
     c.arc(0, 0, 34, 0, 7);
     c.fill();
   });
+  // 顾客想买什么：一眼认得出的五种小图
+  const rr = (x: number, y: number, w: number, h: number, r: number, col: string) => {
+    c.fillStyle = col;
+    c.beginPath();
+    c.roundRect(x, y, w, h, r);
+    c.fill();
+  };
+  cell('snack', () => {
+    bubble('#ffffff');
+    rr(-22, -36, 44, 56, 5, '#f5a623');
+    rr(-22, -36, 44, 9, 3, '#d9480f');
+    c.fillStyle = '#ffe9a8';
+    c.beginPath();
+    c.ellipse(0, -1, 14, 10, -0.4, 0, 7);
+    c.fill();
+  });
+  cell('drink', () => {
+    bubble('#ffffff');
+    rr(-7, -43, 14, 12, 3, '#e8590c');
+    rr(-15, -30, 30, 50, 9, '#ff922b');
+    rr(-15, -16, 30, 19, 0, '#fff4e0');
+    rr(-6, -13, 12, 12, 6, '#2b8a3e');
+  });
+  cell('daily', () => {
+    bubble('#ffffff');
+    rr(-9, -42, 18, 12, 3, '#1c7ed6');
+    rr(-20, -30, 40, 50, 8, '#4dabf7');
+    rr(-13, -18, 26, 24, 4, '#ffffff');
+    c.fillStyle = '#1c7ed6';
+    c.beginPath();
+    c.arc(0, -6, 7, 0, 7);
+    c.fill();
+  });
+  cell('cold', () => {
+    bubble('#ffffff');
+    rr(-17, -26, 34, 46, 3, '#e7f5ff');
+    rr(-17, -8, 34, 20, 0, '#339af0');
+    c.fillStyle = '#74c0fc';
+    c.beginPath();
+    c.moveTo(-17, -26);
+    c.lineTo(-8, -41);
+    c.lineTo(8, -41);
+    c.lineTo(17, -26);
+    c.fill();
+  });
+  cell('fresh', () => {
+    bubble('#ffffff');
+    c.fillStyle = '#e03131';
+    c.beginPath();
+    c.arc(-8, -4, 19, 0, 7);
+    c.arc(8, -4, 19, 0, 7);
+    c.fill();
+    rr(-3, -38, 6, 17, 3, '#7a4a21');
+    c.fillStyle = '#40a02b';
+    c.beginPath();
+    c.ellipse(11, -30, 12, 6, -0.5, 0, 7);
+    c.fill();
+  });
+  cell('save', () => {
+    bubble('#ffd43b');
+    c.fillStyle = '#c92a2a';
+    star(34, 15, 5);
+  });
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.generateMipmaps = false;
@@ -160,7 +223,7 @@ class Sprites {
         uniform sampler2D map; varying vec4 vC; varying vec2 vI; varying float vR;
         void main(){ vec2 q=gl_PointCoord-0.5; float s=sin(vR), c=cos(vR); q=vec2(c*q.x-s*q.y, s*q.x+c*q.y);
           if(abs(q.x)>0.5||abs(q.y)>0.5) discard; q+=0.5;
-          vec4 t=texture2D(map, vec2((vI.x+q.x)/4.0, 1.0-(vI.y+q.y)/2.0)); gl_FragColor=vec4(t.rgb*vC.rgb,t.a*vC.a);
+          vec4 t=texture2D(map, vec2((vI.x+q.x)/4.0, 1.0-(vI.y+q.y)/4.0)); gl_FragColor=vec4(t.rgb*vC.rgb,t.a*vC.a);
           if(gl_FragColor.a<0.01) discard;
           #include <colorspace_fragment>
         }`,

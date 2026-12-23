@@ -1,3 +1,4 @@
+import { eventOf } from '../game/events';
 import { useEffect, useState } from 'react';
 import { sfx } from '../audio/sfx';
 import { LEVELS, LEVEL_NAME } from '../game/catalog';
@@ -53,6 +54,7 @@ export function Report() {
   const day = game.lastReport?.day ?? game.day;
   const rate = r.expected > 0 ? r.revenue / r.expected : 1;
   const praise = r.lost === 0 && r.served > 0 ? '一位顾客都没空手走' : rate >= 1.2 ? '生意红火' : rate >= 0.8 ? '还不错' : '货架空了好几次';
+  const next1 = game.finished ? null : eventOf(game.seed, game.day);
   const news = game.finished ? null : whatsNew(game.day, game.stage);
   return (
     <div className="veil">
@@ -88,6 +90,13 @@ export function Report() {
           ))}
           <span>{next ? `${game.finished ? '差' : '再赚'} ${yuan(next - game.totalRevenue)} ${game.finished ? '就有' : '得'}第 ${got + 1} 颗星` : '三颗星都拿到了'}</span>
         </div>
+        {r.saves > 0 && <p className="news">救场 {r.saves} 次，顾客等到了货，多给了小费</p>}
+        {next1 && (
+          <p className="today">
+            <b>明天{next1.name}</b>
+            {next1.desc}
+          </p>
+        )}
         {news && !game.promoOffer && <p className="news">{news}</p>}
         <button className="btn go big" onClick={nextDay}>
           {game.finished ? '看这一关的成绩' : `去第 ${game.day} 天`}
@@ -163,7 +172,7 @@ export function Help() {
             <b>摆货架：</b>点卡片，拖到想放的地方。地砖越橙，路过的人越多。
           </li>
           <li>
-            <b>开门补货：</b>货架空了会冒气泡，点它就补满。一直不断货，收入会越加越多。
+            <b>开门补货：</b>货架空了会冒气泡，点它就补满。顾客正等着时补上算救场，有小费；连补 5 次送一箱货。
           </li>
           <li>
             <b>升级货架：</b>点店里的货架，花钱升级。每一级样子都不同，黄金货架会发光，还能放「金光大促」。
@@ -180,7 +189,7 @@ export function Help() {
             </div>
           ))}
         </div>
-        <p className="note">双指可以放大店面，单指在空地上拖动是移动画面，长按货架可以直接挪走。</p>
+        <p className="note">镜头会自己跟着跑，手指一拖就停，右边的「自动」可以关掉。双指缩放，长按货架可以挪走。</p>
         <div className="btns">
           {screen !== 'menu' && (
             <button className="btn icon" onClick={toMenu}>
@@ -266,7 +275,7 @@ export function Menu() {
             开始
           </button>
         )}
-        <p className="small">3D 新版试玩，先开放第 1 关。润达货架出品</p>
+        <p className="small">3D 新版试玩第 2 版，先开放第 1 关。润达货架出品</p>
       </div>
     </div>
   );

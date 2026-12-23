@@ -8,6 +8,7 @@ import { ShopView } from '../three/view';
 import { demoShop } from './demo';
 import { setView } from './bridge';
 import { Overlay } from './overlay';
+import { Rig, rushLook, type Look } from './rig';
 
 const LONG_PRESS_MS = 340;
 const SLOP = 9;
@@ -51,6 +52,19 @@ export function Stage() {
       queueMicrotask(() => setFailed(why || '未知原因'));
       return;
     }
+    const rig = new Rig();
+    rig.on = useStore.getState().autoCam;
+    /** 特写看完以后回到哪儿 */
+    let back: Look | null = null;
+    /** 不在营业时，镜头要不要慢慢回到全景 */
+    let homing = false;
+    const HOME: Look = { x: 0, z: 0, zoom: 1 };
+    const closeup = (look: Look, seconds: number, then: Look | null) => {
+      if (!rig.on) return;
+      if (!rig.busy) rig.reset(view.lookNow());
+      rig.focus(look, seconds);
+      back = then;
+    };
     const overlay = new Overlay(layer, (id) => tapShelf(id));
     let raf = 0;
     let last = performance.now();
@@ -81,6 +95,14 @@ export function Stage() {
       if (g) view.setGame(g);
       if (s.rush !== rushSeen) {
         rushSeen = s.rush;
+        homing = !s.rush;
+        back = null;
+        if (s.rush) {
+          rig.reset(view.lookNow());
+          const g2 = s.rush.clerk;
+          const at = view.cellWorld(g2.x, g2.y);
+          rig.focus({ x: at.x, z: at.z, zoom: 1.4 }, 1.1);
+        }
         view.setRush(s.rush);
         overlay.clearBubbles();
       }
@@ -95,6 +117,13 @@ export function Stage() {
     const unsub = useStore.subscribe((s, p) => {
       if (s.game !== p.game || s.draft !== p.draft || s.rot !== p.rot || s.screen !== p.screen || s.selectedId !== p.selectedId || s.rush !== p.rush) sync();
       if (s.musicOn !== p.musicOn) sfx.on = s.musicOn;
+      if (s.autoCam !== p.autoCam) {
+        rig.on = true;
+        rig.reset(view.lookNow());
+        rig.on = s.autoCam;
+        back = null;
+        homing = !s.autoCam;
+      }
       if (s.game && p.game && s.game.seed === p.game.seed && s.game !== p.game) {
         const up = s.game.placements.find((q) => {
           const o = p.game!.placements.find((r) => r.id === q.id);
@@ -103,7 +132,11 @@ export function Stage() {
         if (up) {
           sfx.upgrade(up.level);
           const at = view.worldOf(up.id);
-          if (at) overlay.float(`${LEVEL_NAME[up.level - 1]}！`, at, up.level === 4 ? 'gold big' : 'big', 1.5);
+          if (at) {
+            overlay.float(`${LEVEL_NAME[up.level - 1]}！`, at, up.level === 4 ? 'gold big' : 'big', 1.5);
+            const now = back ?? view.lookNow();
+            closeup({ x: at.x, z: at.z, zoom: up.level === 4 ? 2.1 : 1.75 }, up.level === 4 ? 2 : 1.35, now);
+          }
         } else if (s.game.placements.length > p.game.placements.length) sfx.place();
       }
     });
@@ -115,6 +148,7 @@ export function Stage() {
       if (!r) return;
       const s = r.shelf(id);
       if (!s) return;
+      rig.tap();
       if (s.charged) {
         r.goldRush(id);
         return;
@@ -141,12 +175,65 @@ export function Stage() {
         const at = view.worldOf(e.shelf);
         if (at && e.combo >= 2) overlay.float(`连补 ×${e.combo}`, at, e.combo >= 5 ? 'hot big' : 'hot', 0.9);
         navigator.vibrate?.(12);
+      } else if (e.kind === 'save') {
+        const at = view.worldOf(e.shelf);
+        if (at) {
+          at.y += 0.5;
+          overlay.float(e.count > 1 ? `救场 ×${e.count}！` : '救场！', at, 'save big', 1.1);
+          view.fx.burst(at.x, at.y, at.z, 16, ['#ffd43b', '#ff6b6b', '#ffffff'], 1, 'star');
+        }
+        sfx.save();
+      } else if (e.kind === 'streak') {
+        const at = view.worldOf(e.shelf);
+        if (at) {
+          at.y += 0.9;
+          overlay.float(e.combo >= 15 ? '停不下来！送 1 箱' : e.combo >= 10 ? '手速惊人！送 1 箱' : '真快！送 1 箱', at, 'gold big', 1.5);
+          view.fx.burst(at.x, at.y, at.z, 34, ['#ffd23f', '#fff6c8', '#ff8a3d'], 1.4, 'star');
+        }
+        view.bump(0.35);
+        sfx.star(2);
       } else if (e.kind === 'gold') {
         view.goldFx();
+        closeup({ x: 0, z: 0, zoom: 1.06 }, 2.2, null);
         sfx.gold();
         const at = view.worldOf(e.shelf);
         if (at) overlay.float('金光大促 收入×2', at, 'gold big', 1.8);
       } else if (e.kind === 'charged' || e.kind === 'goal' || e.kind === 'peak' || e.kind === 'closing') sfx.bell();
+    };
+
+    /** 营业中最该看哪儿。目标差得不多就不换，免得镜头来回晃 */
+    let want: Look = { ...HOME };
+    let wantT = 0;
+    const attention = (r: Rush, dt: number): Look => {
+      wantT -= dt;
+      if (wantT > 0) return want;
+      wantT = 0.35;
+      const g = useStore.getState().game!;
+      const next = rushLook(r, g.board, (id) => view.worldOf(id));
+      if (Math.hypot(next.x - want.x, next.z - want.z) > 0.55 || Math.abs(next.zoom - want.zoom) > 0.07) want = next;
+      return want;
+    };
+
+    const camera = (r: Rush | null, screen: string, dt: number) => {
+      view.drift = rig.on && !!r;
+      if (screen === 'menu') return;
+      if (!rig.busy && back) {
+        rig.focus(back, 0.9);
+        back = null;
+      }
+      const goal = homing ? HOME : r ? attention(r, dt) : null;
+      // 关掉自动镜头以后，还要把画面送回全景
+      const was = rig.on;
+      if (homing) rig.on = true;
+      const look = rig.update(dt, goal);
+      rig.on = was;
+      if (look) {
+        view.lookAt(look);
+        if (homing && !rig.busy && Math.abs(look.zoom - 1) < 0.004 && Math.hypot(look.x, look.z) < 0.06) {
+          homing = false;
+          view.resetView();
+        }
+      } else if (!rig.busy) rig.cur = view.lookNow();
     };
 
     const bubbles = (r: Rush) => {
@@ -154,7 +241,7 @@ export function Stage() {
         const need = r.needs(s);
         const kind = r.phase === 'done' ? null : s.charged ? 'gold' : need === 'empty' ? 'empty' : need === 'low' ? 'low' : null;
         const at = kind ? view.worldOf(s.id) : null;
-        if (at) at.y = Math.min(at.y, 1.75);
+        if (at) at.y = Math.min(at.y, 1.9);
         overlay.bubble(s.id, kind, kind === 'gold' ? `${SUN}<b>金光大促</b>` : kind === 'empty' ? `${BOX}<b>补货!</b>` : BOX, at);
       }
     };
@@ -177,6 +264,7 @@ export function Stage() {
         view.setTime(r.t < 6 ? 0.6 : r.t < RUSH.peakFrom - 2 ? 1 : r.t < RUSH.peakTo + 1 ? 2 : 3);
         if (r.phase === 'done') s.finishRush();
       }
+      camera(s.screen === 'rush' ? r : null, s.screen, dt);
       insetT -= dt;
       if (insetT <= 0) {
         insetT = 0.25;
@@ -226,6 +314,13 @@ export function Stage() {
       return { x: e.clientX - b.left, y: e.clientY - b.top };
     };
 
+    /** 玩家自己动了画面：自动镜头让开 */
+    const takeOver = () => {
+      rig.manual();
+      back = null;
+      homing = false;
+    };
+
     const down = (e: PointerEvent) => {
       sfx.unlock();
       const p = local(e);
@@ -233,6 +328,7 @@ export function Stage() {
       canvas.setPointerCapture(e.pointerId);
       const s = useStore.getState();
       if (pts.size === 2) {
+        takeOver();
         stopTimer();
         mode = 'pinch';
         const [a, b] = [...pts.values()];
@@ -244,6 +340,7 @@ export function Stage() {
       mode = 'tap';
       hit = view.pickFixture(p.x, p.y);
       if (s.screen === 'rush') {
+        rig.tap();
         if (hit) tapShelf(hit);
         return;
       }
@@ -282,6 +379,7 @@ export function Stage() {
       const p = local(e);
       pts.set(e.pointerId, { id: e.pointerId, ...p });
       if (mode === 'pinch' && pts.size >= 2) {
+        takeOver();
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
         view.zoomTo((pinch.zoom * d) / pinch.d, pinch, pinch, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -298,6 +396,7 @@ export function Stage() {
         mode = 'pan';
       }
       if (mode === 'pan') {
+        takeOver();
         view.pan.x += p.x - old.x;
         view.pan.y += p.y - old.y;
         view.clampPan();
@@ -324,6 +423,7 @@ export function Stage() {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      takeOver();
       const box = canvas.getBoundingClientRect();
       view.zoomTo(view.zoom * Math.exp(-e.deltaY * 0.0012), { zoom: view.zoom, px: view.pan.x, py: view.pan.y }, { x: e.clientX - box.left, y: e.clientY - box.top });
     };

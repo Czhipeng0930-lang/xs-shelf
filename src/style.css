@@ -1065,3 +1065,82 @@ ol {
   font-size: 12px;
   letter-spacing: -0.2px;
 }
+
+/* 当天行情 */
+.today {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 5px 10px 5px 5px;
+  border-radius: 12px;
+  background: #ffefc4;
+  color: #7a4700 !important;
+  font-size: 14px;
+  font-weight: 800;
+  text-align: left;
+}
+.today b {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 9px;
+  background: linear-gradient(#ff9a3c, #f26a1b);
+  color: #fff;
+}
+.card {
+  position: relative;
+}
+.card .hot {
+  position: absolute;
+  top: -8px;
+  right: -4px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: linear-gradient(#ff8350, #ea4a22);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  font-style: normal;
+  box-shadow: 0 2px 5px rgba(120, 40, 10, 0.35);
+}
+.tools button.on .ico {
+  color: #fff;
+  background: #1f8f63;
+}
+
+/* 营业时屏幕四边的光：高峰泛橙，连补五次以上泛火光，大促泛金 */
+.edge-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.edge-glow.peak {
+  opacity: 0.55;
+  box-shadow: inset 0 0 46px 6px rgba(255, 122, 46, 0.75);
+}
+.edge-glow.fire {
+  opacity: 0.9;
+  box-shadow: inset 0 0 54px 10px rgba(255, 150, 30, 0.9);
+  animation: glow 0.7s ease-in-out infinite alternate;
+}
+.edge-glow.gold {
+  opacity: 1;
+  box-shadow: inset 0 0 70px 16px rgba(255, 205, 50, 0.95);
+}
+@keyframes glow {
+  to {
+    opacity: 0.5;
+  }
+}
+.flo.save {
+  color: #fff;
+  -webkit-text-stroke-color: #c92a2a;
+}
+.bub.edge::after {
+  display: none;
+}
+.bub.edge {
+  opacity: 0.94;
+}

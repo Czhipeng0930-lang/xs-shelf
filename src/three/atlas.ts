@@ -53,7 +53,7 @@ const HEAD_STYLE = [
   { bg: '#ffffff', ink: '#5c6a66', edge: '#d6ddd9' },
   { bg: '#fff0cf', ink: '#e4572e', edge: '#fff0cf' },
   { bg: '#17554a', ink: '#ffe3a3', edge: '#dcb879' },
-  { bg: '#fff3c4', ink: '#a86400', edge: '#ffc832' },
+  { bg: '#7d1a2c', ink: '#ffd75e', edge: '#ffb51f' },
 ];
 
 type Ctx = CanvasRenderingContext2D;
@@ -228,10 +228,10 @@ export function makeAtlas(make: MakeCanvas): Atlas {
   // 价签条：每级一款
   const strip: Uv[] = [];
   const stripStyle = [
-    { bg: '#c3ccc8', tag: '#ffffff', ink: '#4a5552' },
+    { bg: '#2fa876', tag: '#fffdf2', ink: '#e4502e' },
     { bg: '#2b2f2e', tag: '#fff6e0', ink: '#d1421f' },
     { bg: '#e2b661', tag: '#12352d', ink: '#9dffb0' },
-    { bg: '#ffcb3d', tag: '#fffbe9', ink: '#a85b00' },
+    { bg: '#ffb51f', tag: '#7d1a2c', ink: '#ffe27a' },
   ];
   stripStyle.forEach((s, l) => {
     const y = 1700 + l * 48;

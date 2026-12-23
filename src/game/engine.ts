@@ -1,4 +1,5 @@
 import { FIXTURES, MAX_LEVEL, costOf, footprint, refundOf, upgradeCost } from './catalog';
+import { eventOf } from './events';
 import { computeFlow } from './flow';
 import { anyLegalSpot, buildOccupancy, canPlace, createBoard, type PlaceContext } from './grid';
 import { costRate, MAX_PROMOS, PROMO_IDS } from './promo';
@@ -157,7 +158,7 @@ function redrawHand(s: GameState) {
 function recompute(s: GameState) {
   s.occ = buildOccupancy(s.board, s.placements);
   s.flow = computeFlow(s.board, s.occ);
-  s.preview = computeRevenue(s.board, s.placements, s.occ, { customers: rulesOf(s).customers, promos: s.promos }, s.flow);
+  s.preview = computeRevenue(s.board, s.placements, s.occ, { customers: rulesOf(s).customers, promos: s.promos, event: eventOf(s.seed, s.day) }, s.flow);
 }
 
 export function newGame(mode: GameMode, seed: number, stage = mode === 'endless' ? 0 : 1): GameState {

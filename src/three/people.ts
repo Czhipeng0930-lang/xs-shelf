@@ -21,6 +21,8 @@ export interface Pose {
   /** 伸手拿货 0~1 */
   reach: number;
   hop: number;
+  /** 抱着一箱货 */
+  box?: boolean;
 }
 
 const HIP = 0.25;
@@ -98,6 +100,10 @@ export class PeopleMesh {
       for (const s of [-1, 1]) g.box(0.012, 0.17, 0.02, s * 0.11, -0.3, 0.06, '#c22c24');
       g.box(0.23, 0.014, 0.022, 0, -0.135, 0.06, '#c22c24');
     });
+    add('box', (g) => {
+      g.box(0.4, 0.3, 0.3, 0, -0.1, 0.27, '#cf9250', 0.015);
+      g.box(0.08, 0.306, 0.306, 0, -0.103, 0.27, '#f4dfb4');
+    });
     add('cap', (g) => {
       g.ball(0.232, 0.17, 0.222, 0, 0.06, -0.015, '#17755a', 14, 7, 0, 0.5);
       g.box(0.26, 0.02, 0.15, 0, 0.055, 0.2, '#0f5744', 0.008);
@@ -150,11 +156,15 @@ export class PeopleMesh {
       if (o.vip) this.put('crown');
       this.joint(0, HIP, 0, 0);
       this.put('body', shirt);
-      const reach = -1.5 * o.reach;
-      this.joint(-0.165, SHOULDER, 0, -sw + reach, -0.28);
+      const reach = o.box ? -1.25 : -1.5 * o.reach;
+      this.joint(-0.165, SHOULDER, 0, o.box ? reach : -sw + reach, o.box ? 0 : -0.28);
       this.put('armL', shirt);
-      this.joint(0.165, SHOULDER, 0, o.basket ? -0.45 : sw + reach, 0.28);
+      this.joint(0.165, SHOULDER, 0, o.basket ? -0.45 : o.box ? reach : sw + reach, o.box ? 0 : 0.28);
       this.put('armR', shirt);
+      if (o.box) {
+        this.joint(0, SHOULDER - 0.08, 0, 0);
+        this.put('box');
+      }
       if (o.basket) {
         this.joint(0.215, SHOULDER + 0.02, 0.06, 0, 0);
         this.put('basket');

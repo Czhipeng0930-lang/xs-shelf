@@ -1,4 +1,5 @@
 import { FIXTURES, LEVELS, LEVEL_NAME, LEVEL_PERK, LEVEL_REVENUE, LEVEL_STOCK, MAX_LEVEL } from '../game/catalog';
+import { eventOf, eventRate } from '../game/events';
 import { canOpen, canUpgrade, checkoutCount, checkoutCost, priceOf, quotaLeft, upgradeFixture, type GameState } from '../game/engine';
 import { goalsFor } from '../game/rush';
 import { CHECKOUT_UID, draftPreview, useStore } from '../game/store';
@@ -26,6 +27,7 @@ function Cards({ game }: { game: GameState }) {
   const pickCard = useStore((s) => s.pickCard);
   const rerollHand = useStore((s) => s.rerollHand);
   const startRush = useStore((s) => s.startRush);
+  const event = eventOf(game.seed, game.day);
   const quota = quotaLeft(game);
   const noDesk = checkoutCount(game) === 0;
   const goals = goalsFor(game);
@@ -59,6 +61,12 @@ function Cards({ game }: { game: GameState }) {
           换一批 {game.rerollsLeft}
         </button>
       </div>
+      {event && (
+        <p className="today">
+          <b>{event.name}</b>
+          {event.desc}
+        </p>
+      )}
       <div className="cards">
         {(noDesk || crowded) && (
           <button className="card must" onClick={() => pickCard(CHECKOUT_UID)}>
@@ -72,6 +80,7 @@ function Cards({ game }: { game: GameState }) {
           return (
             <button key={c.uid} className={`card ${game.coins < price || quota <= 0 ? 'off' : ''}`} onClick={() => pickCard(c.uid)}>
               <Thumb typeId={c.typeId} level={c.level} variant={c.variant} />
+              {eventRate(event, c.typeId, c.variant) > 1 && <em className="hot">今天好卖</em>}
               <b>{FIXTURES[c.typeId].name}</b>
               <i>{yuan(price)}</i>
             </button>

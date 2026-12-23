@@ -34,8 +34,10 @@ interface Parts {
   rng: Rng;
 }
 
-const GOLD = '#ffb51f';
-const GOLD_DEEP = '#dd8a0c';
+const GOLD = '#ffba1c';
+const GOLD_DEEP = '#c9760a';
+/** 黄金级的底色：深酒红衬着才显得出金 */
+const VELVET = '#7d1a2c';
 const GOLD_SOFT = '#dfa94a';
 const LAMP = '#ffe9b0';
 
@@ -46,11 +48,13 @@ interface Style {
   back: string;
 }
 const STYLE: Record<Level, Style> = {
-  1: { frame: '#cfd6d2', shelf: '#e3e8e5', base: '#9aa5a0', back: '#dfe4e1' },
+  1: { frame: '#d9ddd6', shelf: '#eef1ec', base: '#5d6b66', back: '#e6eae5' },
   2: { frame: '#2f3332', shelf: '#d29a5b', base: '#2b2f2e', back: '#e6c79c' },
   3: { frame: '#17554a', shelf: '#1d5f52', base: '#0c332b', back: '#f3e2bd' },
-  4: { frame: '#fff0c4', shelf: '#ffd873', base: '#fff3d0', back: '#ffc94a' },
+  4: { frame: '#ffb51f', shelf: '#a12a3c', base: '#5c1120', back: '#8d2133' },
 };
+
+const BIG = 1.3;
 
 /** 在一层板上从左到右排货，后排先放（先保留），前排最后放（先卖掉） */
 function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, depth: number, hmax: number, names: GoodId[], fill: number, flip: number) {
@@ -59,9 +63,12 @@ function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, dept
   let x = x0;
   let guard = 0;
   while (x < x1 - 0.1 && guard++ < 60) {
-    const good = GOODS[names[ni++ % names.length]];
-    if (good.h > hmax) continue;
-    const run = 2 + rng.int(3);
+    const raw = GOODS[names[ni++ % names.length]];
+    // 手机上要一眼认得出是什么，商品按格子高度尽量放大
+    const sc = Math.min(BIG, hmax / raw.h);
+    if (sc < 0.9) continue;
+    const good = { w: raw.w * sc, h: raw.h * sc, d: raw.d * sc, stack: raw.stack };
+    const run = 2 + rng.int(2);
     for (let k = 0; k < run; k++) {
       if (x + good.w > x1) {
         x = x1;
@@ -76,7 +83,8 @@ function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, dept
           const z = zFront - good.d / 2 - 0.012 - r * (good.d + 0.015);
           const yy = y + s * good.h;
           const order = (rows - 1 - r) * 10 + (1 - s) * 3 + rng.next() * 9;
-          const draw = (g: Geo) => (flip ? g.at(0, 0, 0, Math.PI, () => good.draw(g, a, cx, yy, z)) : good.draw(g, a, cx, yy, z));
+          const one = (g: Geo) => g.at(cx, yy, z, 0, () => raw.draw(g, a, 0, 0, 0), sc);
+          const draw = (g: Geo) => (flip ? g.at(0, 0, 0, Math.PI, () => one(g)) : one(g));
           p.goods.push({ order: s === 0 ? order : order + 4, fn: draw });
         }
       }
@@ -102,15 +110,15 @@ function shelfSide(p: Parts, W: number, H: number, zBack: number, dBase: number,
         p.b.quad([-W / 2 + 0.03, y, zf], [W / 2 - 0.03, y, zf], [W / 2 - 0.03, y, zBack], [-W / 2 + 0.03, y, zBack], '#ffffff', a.wood);
       } else p.b.quad([-W / 2 + 0.03, y, zf], [W / 2 - 0.03, y, zf], [W / 2 - 0.03, y, zBack], [-W / 2 + 0.03, y, zBack], s.shelf);
       // 价签条：正面贴图，上沿一条亮边
-      const h = L === 1 ? 0.06 : 0.085;
-      p.b.box(W - 0.05, h, 0.03, 0, y - h + 0.012, zf + 0.006, L === 1 ? '#c3ccc8' : L === 2 ? '#2b2f2e' : L === 3 ? '#e2b661' : '#ffcb3d', 0, a.strip[L - 1], 'k');
+      const h = L === 1 ? 0.075 : 0.085;
+      p.b.box(W - 0.05, h, 0.03, 0, y - h + 0.012, zf + 0.006, L === 1 ? '#2fa876' : L === 2 ? '#2b2f2e' : L === 3 ? '#e2b661' : '#ffb51f', 0, a.strip[L - 1], 'k');
       if (i > 0) for (const sx of [-1, 1]) p.b.box(0.02, 0.07, d * 0.9, sx * (W / 2 - 0.04), y - 0.08, zBack + d * 0.45, s.frame);
     });
     if (L >= 2 && i > 0) {
       go(p.g, () => p.g.box(W - 0.12, 0.018, 0.022, 0, y - 0.045, zf - 0.03, L === 4 ? '#ffd75e' : LAMP));
     }
     if (L === 4) go(p.m, () => p.m.box(W - 0.02, 0.022, 0.05, 0, y - 0.002, zf + 0.004, GOLD, 0.006));
-    stock(p, -W / 2 + 0.05, W / 2 - 0.05, y + 0.002, zf - 0.005, d - 0.04, gap - 0.055, names, L === 1 ? 0.86 : 1, flip);
+    stock(p, -W / 2 + 0.05, W / 2 - 0.05, y + 0.002, zf - 0.005, d - 0.04, gap - 0.05, names, L === 1 ? 0.94 : 1, flip);
   }
 }
 
@@ -151,7 +159,7 @@ function sign(p: Parts, L: Level, head: HeadId, W: number, y: number, z: number,
       const R = Math.max(0.25, W * 0.2);
       p.m.lathe([[0, -0.045, GOLD_DEEP], [R, -0.045, GOLD], [R, 0.045, GOLD], [0, 0.045, GOLD]], 0, 0, 0, 22);
     }, 1, Math.PI / 2);
-    p.b.box(W * 0.86, h, 0.125, 0, y + 0.03, z, '#fff3c4', 0, uv, 'b', uv);
+    p.b.box(W * 0.86, h, 0.125, 0, y + 0.03, z, VELVET, 0, uv, 'b', uv);
     p.g.box(W * 0.9, 0.022, 0.12, 0, y + h + 0.045, z, '#ffe27a');
     for (const s of [1, -1]) p.m.at(0, y + h + 0.17, z + s * 0.055, s < 0 ? Math.PI : 0, () => p.m.star(0.13, 0.058, 0.045, '#ffd34d'));
   }
@@ -167,8 +175,8 @@ function goldPosts(p: Parts, xs: number[], zs: number[], H: number) {
 function gondola(p: Parts, L: Level, variant: number, double: boolean): number {
   const W = 1.92;
   const s = STYLE[L];
-  const H = [1.12, 1.42, 1.52, 1.6][L - 1] + (double ? 0 : 0.24);
-  const tiers = (L === 1 ? 3 : 4) + (double ? 0 : L === 1 ? 0 : 1);
+  const H = [1.24, 1.58, 1.64, 1.7][L - 1] + (double ? 0 : [0, 0.3, 0.3, 0.3][L - 1]);
+  const tiers = (L === 1 ? 3 : 4) + (double || L === 1 ? 0 : 1);
   const names = SETS[variant % 3];
   const head: HeadId = (['休闲零食', '清凉饮料', '日用百货'] as const)[variant % 3];
   const db = double ? 0.41 : 0.62;
@@ -208,9 +216,9 @@ function gondola(p: Parts, L: Level, variant: number, double: boolean): number {
   } else if (L === 4) {
     const cd = double ? 0.66 : 0.5;
     const cz = double ? 0 : zc + 0.22;
-    p.b.box(W + 0.04, 0.05, depth + 0.02, 0, 0, mid, '#fffaf0', 0.02);
+    p.b.box(W + 0.04, 0.05, depth + 0.02, 0, 0, mid, '#5c1120', 0.02);
     p.m.box(W + 0.07, 0.035, depth + 0.05, 0, 0.05, mid, GOLD, 0.012);
-    p.b.box(W + 0.04, 0.06, cd, 0, H, cz, '#fff8e2', 0.02);
+    p.b.box(W + 0.04, 0.06, cd, 0, H, cz, VELVET, 0.02);
     p.m.box(W + 0.09, 0.04, cd + 0.05, 0, H + 0.012, cz, GOLD, 0.014);
     p.g.box(W, 0.018, cd - 0.03, 0, H - 0.016, cz, '#ffd75e', 0, undefined, '');
     const zs = double ? [db - 0.06, -db + 0.06] : [zc + db - 0.05];
@@ -225,9 +233,9 @@ function gondola(p: Parts, L: Level, variant: number, double: boolean): number {
 
 function endcap(p: Parts, L: Level, variant: number): number {
   const W = 0.86;
-  const H = [1.08, 1.34, 1.42, 1.5][L - 1];
+  const H = [1.16, 1.42, 1.5, 1.56][L - 1];
   const s = STYLE[L];
-  const side = L === 1 ? '#d7dcd9' : L === 2 ? '#d29a5b' : L === 3 ? '#17554a' : '#fff6dc';
+  const side = L === 1 ? '#d7dcd9' : L === 2 ? '#d29a5b' : L === 3 ? '#17554a' : VELVET;
   p.b.box(W, 0.12, 0.72, 0, 0, 0, s.base, 0.015);
   p.b.box(W - 0.04, H, 0.05, 0, 0.1, -0.31, side, 0, undefined, 'b');
   for (const x of [-W / 2 + 0.025, W / 2 - 0.025]) {
@@ -251,7 +259,7 @@ function endcap(p: Parts, L: Level, variant: number): number {
     return H + 0.55;
   }
   p.m.box(W + 0.05, 0.035, 0.77, 0, 0.05, 0, GOLD, 0.012);
-  p.b.box(W + 0.02, 0.06, 0.7, 0, H + 0.1, -0.03, '#fff8e2', 0.02);
+  p.b.box(W + 0.02, 0.06, 0.7, 0, H + 0.1, -0.03, VELVET, 0.02);
   p.m.box(W + 0.07, 0.04, 0.74, 0, H + 0.112, -0.03, GOLD, 0.014);
   goldPosts(p, [-W / 2 + 0.03, W / 2 - 0.03], [0.3], H + 0.14);
   sign(p, 4, head, W * 1.02, H + 0.22, 0.05, 0.19);
@@ -272,16 +280,16 @@ function promo(p: Parts, L: Level, variant: number): number {
     p.b.box(0.8, 0.03, 0.8, 0, 0.16, 0, '#fff0cf', 0.01);
     y = 0.19;
   } else {
-    const c1 = L === 3 ? '#17554a' : '#fff8e6';
+    const c1 = L === 3 ? '#17554a' : VELVET;
     const lathe = (g: Geo, pr: [number, number, string][]) => g.lathe(pr, 0, 0, 0, 20);
     lathe(p.b, [[0.45, 0, c1], [0.45, 0.16, c1], [0, 0.16, c1]]);
     lathe(p.m, [[0.462, 0.1, L === 3 ? GOLD_SOFT : GOLD], [0.462, 0.17, L === 3 ? GOLD_SOFT : GOLD], [0.4, 0.172, L === 3 ? GOLD_SOFT : GOLD]]);
     lathe(p.g, [[0.468, 0.03, '#ffdc7a'], [0.468, 0.055, '#ffdc7a']]);
     y = 0.172;
   }
-  const n0 = L === 1 ? 4 : 5;
+  const n0 = 5;
   const rows = L === 1 ? 3 : 5;
-  const step = 0.135;
+  const step = 0.16;
   for (let r = 0; r < rows; r++) {
     const n = n0 - r;
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -289,11 +297,11 @@ function promo(p: Parts, L: Level, variant: number): number {
       if (i > 0 && j > 0 && i < n - 1 && j < n - 1) continue;
       const x = (i - (n - 1) / 2) * step;
       const z = (j - (n - 1) / 2) * step;
-      const yy = y + r * good.h;
-      p.goods.push({ order: r * 20 + p.rng.next() * 12, fn: (g) => good.draw(g, p.a, x, yy, z) });
+      const yy = y + r * good.h * 1.18;
+      p.goods.push({ order: r * 20 + p.rng.next() * 12, fn: (g) => g.at(x, yy, z, 0, () => good.draw(g, p.a, 0, 0, 0), 1.18) });
     }
   }
-  const top = y + rows * good.h;
+  const top = y + rows * good.h * 1.18;
   if (L === 1) return top;
   const poleY = top + 0.02;
   const pole = L === 2 ? p.b : p.m;
@@ -316,7 +324,7 @@ function chiller(p: Parts, L: Level): number {
   const W = 1.92;
   const D = 0.84;
   const H = [1.62, 1.78, 1.84, 1.9][L - 1];
-  const body = ['#eef2f2', '#2f3332', '#17554a', '#fff8e6'][L - 1];
+  const body = ['#eef2f2', '#2f3332', '#17554a', VELVET][L - 1];
   const trim = ['#d3dbdc', '#d29a5b', GOLD_SOFT, GOLD][L - 1];
   const tg = L >= 3 ? p.m : p.b;
   p.b.box(W, H, 0.06, 0, 0, -D / 2 + 0.03, body, 0, undefined, 'b');
@@ -332,7 +340,7 @@ function chiller(p: Parts, L: Level): number {
     const y = 0.22 + i * gap;
     p.b.box(W - 0.14, 0.02, 0.62, 0, y - 0.02, -0.02, '#d7eaf0', 0, undefined, 'k');
     p.b.box(W - 0.14, 0.05, 0.02, 0, y - 0.045, 0.295, L === 1 ? '#8fc6d2' : trim, 0, undefined, 'bk');
-    stock(p, -W / 2 + 0.09, W / 2 - 0.09, y, 0.28, 0.5, gap - 0.04, names, L === 1 ? 0.86 : 1, 0);
+    stock(p, -W / 2 + 0.09, W / 2 - 0.09, y, 0.28, 0.5, gap - 0.04, names, L === 1 ? 0.94 : 1, 0);
   }
   // 门框：不画玻璃面，只留框和一条高光，手机上省一次透明绘制
   for (const sx of [-1, 1]) {

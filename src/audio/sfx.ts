@@ -57,6 +57,9 @@ class Sfx {
     this.tone(n, 0, 0.13, 'triangle', 0.55);
     this.tone(n * 1.5, 0.05, 0.16, 'triangle', 0.35);
   }
+  save() {
+    [659, 988, 1319].forEach((f, i) => this.tone(f, i * 0.05, 0.22, 'triangle', 0.45));
+  }
   lost() {
     this.tone(330, 0, 0.16, 'triangle', 0.35, 0.8);
     this.tone(247, 0.13, 0.26, 'triangle', 0.35, 0.75);

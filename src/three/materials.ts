@@ -10,7 +10,7 @@ export interface Materials {
 export function makeMaterials(a: Atlas): Materials {
   return {
     body: new THREE.MeshStandardMaterial({ map: a.tex, vertexColors: true, roughness: 0.6, metalness: 0, shadowSide: THREE.DoubleSide }),
-    metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.7, envMapIntensity: 1.0, emissive: '#c07000', emissiveIntensity: 0.3, shadowSide: THREE.DoubleSide }),
+    metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.62, envMapIntensity: 0.95, emissive: '#d07800', emissiveIntensity: 0.34, shadowSide: THREE.DoubleSide }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
   };
 }

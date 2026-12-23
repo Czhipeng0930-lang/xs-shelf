@@ -13,6 +13,11 @@ export function useRushTick(r: Rush | null) {
   }, [r]);
 }
 
+/** 屏幕四边的光，垫在按钮和面板下面 */
+export function EdgeGlow({ r }: { r: Rush }) {
+  return <div className={`edge-glow ${r.goldLeft > 0 ? 'gold' : r.combo >= 5 ? 'fire' : r.inPeak ? 'peak' : ''}`} />;
+}
+
 export function RushPanel({ r }: { r: Rush }) {
   const day = useStore((s) => s.game?.day ?? 1);
   const left = Math.max(0, Math.ceil(RUSH.open - r.t));

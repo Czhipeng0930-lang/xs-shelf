@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hasPower } from '../game/grid';
 import type { Board, Dir } from '../game/types';
-import type { Atlas, MakeCanvas } from './atlas';
+import { FONT, type Atlas, type MakeCanvas } from './atlas';
 import { Geo } from './geo';
 import type { Materials } from './materials';
 
@@ -31,7 +31,7 @@ export function blobTexture(make: MakeCanvas) {
 }
 
 function tree(g: Geo, x: number, z: number, s: number, tone = 0) {
-  const c = [['#79b83f', '#5fa335', '#8dcb4e'], ['#8bc34a', '#6aa93a', '#a1d65f']][tone % 2];
+  const c = [['#5fae3f', '#469236', '#7cc552'], ['#74ba45', '#549c37', '#93d25c']][tone % 2];
   g.at(x, 0, z, x * 7, () => {
     g.lathe([[0.16, 0, '#8a5a34'], [0.1, 0.9, '#8a5a34']], 0, 0, 0, 8);
     g.ball(0.82, 0.74, 0.82, 0, 1.55, 0, c[0], 12, 9);
@@ -50,7 +50,16 @@ function pot(g: Geo, x: number, z: number) {
   });
 }
 
-function building(g: Geo, x: number, z: number, ry: number, w: number, h: number, wall: string, awn: string, trim: string) {
+function building(g: Geo, l: Geo, x: number, z: number, ry: number, w: number, h: number, wall: string, awn: string, trim: string) {
+  l.at(x, 0, z, ry, () => {
+    l.quad([-w / 2 + 0.35, 0.4, 0.09], [w / 2 - 0.35, 0.4, 0.09], [w / 2 - 0.35, 1.65, 0.09], [-w / 2 + 0.35, 1.65, 0.09], '#ffffff');
+    for (let f = 0; f < 3; f++) for (let i = 0; i < Math.floor(w / 1.4); i++) {
+      const xx = (i - (Math.floor(w / 1.4) - 1) / 2) * 1.35;
+      const y = 2.98 + f * 1.35;
+      if (y + 0.8 > h || (i * 2 + f * 3) % 4 === 1) continue;
+      l.quad([xx - 0.3, y, 0.1], [xx + 0.3, y, 0.1], [xx + 0.3, y + 0.74, 0.1], [xx - 0.3, y + 0.74, 0.1], '#ffffff');
+    }
+  });
   g.at(x, 0, z, ry, () => {
     g.box(w, h, 3, 0, 0, -1.5, wall, 0.06);
     g.box(w + 0.2, 0.2, 3.2, 0, h, -1.5, trim, 0.05);
@@ -61,15 +70,15 @@ function building(g: Geo, x: number, z: number, ry: number, w: number, h: number
       const a = -w / 2 + 0.2 + (i * (w - 0.4)) / n;
       const b = a + (w - 0.4) / n;
       const c = i % 2 ? '#fffaf0' : awn;
-      g.quad([a, 1.75, 0.85], [b, 1.75, 0.85], [b, 2.2, 0.02], [a, 2.2, 0.02], c);
-      g.quad([a, 1.6, 0.85], [b, 1.6, 0.85], [b, 1.75, 0.85], [a, 1.75, 0.85], c);
+      g.quad([a, 1.6, 0.7], [b, 1.6, 0.7], [b, 1.95, 0.02], [a, 1.95, 0.02], c);
+      g.quad([a, 1.46, 0.7], [b, 1.46, 0.7], [b, 1.6, 0.7], [a, 1.6, 0.7], c);
     }
-    for (let f = 0; f < Math.floor((h - 2.6) / 1.5) + 1; f++) {
+    for (let f = 0; f < 3; f++) {
       const wn = Math.floor(w / 1.4);
       for (let i = 0; i < wn; i++) {
         const xx = (i - (wn - 1) / 2) * 1.35;
-        const y = 2.75 + f * 1.5;
-        if (y + 0.9 > h) continue;
+        const y = 2.95 + f * 1.35;
+        if (y + 0.8 > h) continue;
         g.box(0.74, 0.92, 0.06, xx, y - 0.04, 0.01, '#fffaf0', 0.02);
         g.box(0.6, 0.78, 0.08, xx, y + 0.03, 0.01, '#a9d8ea');
         g.box(0.78, 0.14, 0.22, xx, y - 0.18, 0.1, '#b5713c', 0.02);
@@ -79,17 +88,44 @@ function building(g: Geo, x: number, z: number, ry: number, w: number, h: number
   });
 }
 
+const SHOPS = [
+  { t: '面包房', bg: '#d9622b', ink: '#fff4dc' },
+  { t: '书屋', bg: '#3c64b8', ink: '#ffffff' },
+  { t: '茶饮', bg: '#23946c', ink: '#fffbe6' },
+  { t: '花店', bg: '#e2607c', ink: '#fff6f8' },
+];
+
+function bench(g: Geo, x: number, z: number, ry: number) {
+  g.at(x, 0, z, ry, () => {
+    for (let i = 0; i < 3; i++) g.box(1.3, 0.035, 0.1, 0, 0.26, -0.13 + i * 0.12, '#b5713c', 0.01);
+    for (let i = 0; i < 2; i++) g.box(1.3, 0.1, 0.03, 0, 0.36 + i * 0.13, -0.2, '#b5713c', 0.01);
+    for (const s of [-1, 1]) g.box(0.05, 0.58, 0.34, s * 0.55, 0, -0.04, '#2f4640', 0.01);
+  });
+}
+
+function van(g: Geo, x: number, z: number, ry: number) {
+  g.at(x, 0, z, ry, () => {
+    g.box(2.1, 1.25, 1.1, -0.35, 0.22, 0, '#fff7e4', 0.08);
+    g.box(2.12, 0.3, 1.12, -0.35, 0.55, 0, '#1f8f63', 0.02);
+    g.box(0.85, 0.95, 1.06, 1.1, 0.22, 0, '#1f8f63', 0.12);
+    g.box(0.5, 0.4, 1.08, 1.2, 0.68, 0, '#a9d8ea', 0.05);
+    for (const wx of [-1, 1.05]) for (const wz of [-0.52, 0.52]) g.at(wx, 0.2, wz, 0, () => g.lathe([[0, -0.07, '#2b2f33'], [0.22, -0.07, '#2b2f33'], [0.22, 0.07, '#2b2f33'], [0, 0.07, '#c9ced2']], 0, 0, 0, 12), 1, Math.PI / 2);
+  });
+}
+
 /** 店外街景：楼、树、草地、马路。一次合并，两三次绘制 */
 export class Street {
   group = new THREE.Group();
+  private sides: THREE.Group[] = [];
+  private night: THREE.MeshBasicMaterial;
   constructor(m: Materials, make: MakeCanvas) {
     const paving = canvasTex(make, 512, 512, (c) => {
-      c.fillStyle = '#e9ddc6';
+      c.fillStyle = '#b3afa4';
       c.fillRect(0, 0, 512, 512);
-      const cs = ['#e4d6bb', '#ecdfc8', '#e0d0b3', '#eee3cf'];
+      const cs = ['#cfccc2', '#d7d4ca', '#c8c5ba', '#dcd9d0', '#d2cdc0'];
       for (let r = 0; r < 8; r++) for (let i = -1; i < 4; i++) {
-        c.fillStyle = cs[(r * 3 + i * 5 + 40) % 4];
-        c.fillRect(i * 128 + (r % 2) * 64 + 3, r * 64 + 3, 122, 58);
+        c.fillStyle = cs[(r * 3 + i * 7 + 40) % 5];
+        c.fillRect(i * 128 + (r % 2) * 64 + 2.5, r * 64 + 2.5, 123, 59);
       }
     }, true);
     paving.repeat.set(17, 17);
@@ -98,36 +134,117 @@ export class Street {
     ground.receiveShadow = true;
     this.group.add(ground);
 
-    const g = new Geo();
-    const slab = (x: number, z: number, w: number, d: number, y: number, c: string) =>
+    // 四边各自一组，店面变大时整组往外挪
+    const names = canvasTex(make, 512, 512, (c) => {
+      SHOPS.forEach((q, i) => {
+        c.fillStyle = q.bg;
+        c.fillRect(0, i * 128, 512, 128);
+        c.fillStyle = q.ink;
+        c.font = `900 92px ${FONT}`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        [...q.t].forEach((ch, k, all) => c.fillText(ch, 256 + (k - (all.length - 1) / 2) * 120, i * 128 + 68));
+      });
+    });
+    const signMat = new THREE.MeshStandardMaterial({ map: names, roughness: 0.7 });
+    this.night = new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    const side = (z: number, x: number, ry: number, paint: (g: Geo, l: Geo, sign: (x: number, y: number, z: number, w: number, i: number) => void) => void) => {
+      const g = new Geo();
+      const l = new Geo();
+      const sg = new THREE.Group();
+      paint(g, l, (sx, sy, sz, w, i) => {
+        const q = new THREE.PlaneGeometry(w, 0.62);
+        const uv = q.attributes.uv as THREE.BufferAttribute;
+        for (let k = 0; k < 4; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / 4);
+        const m = new THREE.Mesh(q, signMat);
+        m.position.set(sx, sy, sz);
+        sg.add(m);
+      });
+      const mesh = new THREE.Mesh(g.build(), m.body);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      sg.add(mesh);
+      if (l.tris > 0) sg.add(new THREE.Mesh(l.build(), this.night));
+      sg.rotation.y = ry;
+      sg.userData.out = { x, z };
+      this.group.add(sg);
+      return sg;
+    };
+    const slab = (g: Geo, x: number, z: number, w: number, d: number, y: number, c: string) =>
       g.quad([x - w / 2, y, z + d / 2], [x + w / 2, y, z + d / 2], [x + w / 2, y, z - d / 2], [x - w / 2, y, z - d / 2], c);
-    slab(0, 13.2, 68, 5, -0.075, '#6d7480');
-    for (let i = -9; i < 9; i++) if (i < 1 || i > 4) slab(i * 3.4, 13.2, 1.5, 0.16, -0.065, '#f3ead2');
-    for (let i = 0; i < 6; i++) slab(4.6 + i * 0.95, 13.2, 0.5, 4.2, -0.065, '#f7f1e0');
-    for (const [x, z, w, d] of [[-9.8, 1, 5.4, 13], [10.4, -2.4, 5, 9.5], [-3, -9.6, 5, 2.4], [5.2, -9.4, 3.4, 2]]) {
-      g.box(w + 0.3, 0.08, d + 0.3, x, -0.09, z, '#f6ecd4', 0.03);
-      g.box(w, 0.1, d, x, -0.07, z, '#a5cf62', 0.03);
+    const lawn = (g: Geo, x: number, z: number, w: number, d: number) => {
+      g.box(w + 0.26, 0.1, d + 0.26, x, -0.09, z, '#f3eee0', 0.03);
+      g.box(w, 0.12, d, x, -0.07, z, '#93c952', 0.04);
+      for (let i = 0; i < Math.floor(w * d * 0.5); i++) {
+        const fx = x + (((i * 0.618) % 1) - 0.5) * (w - 0.5);
+        const fz = z + (((i * 0.414 + 0.2) % 1) - 0.5) * (d - 0.4);
+        if (i % 3 === 0) g.ball(0.2, 0.15, 0.2, fx, 0.1, fz, i % 2 ? '#6fae3c' : '#7dbb45', 7, 5);
+        else g.ball(0.045, 0.045, 0.045, fx, 0.07, fz, ['#fff3f6', '#ffd24a', '#ff93ab'][i % 3], 5, 4);
+      }
+    };
+    // 背面：一排小店贴着人行道，正好垫在店铺后面
+    this.sides.push(side(-1, 0, 0, (g, l, sign) => {
+      building(g, l, -7.6, -3.6, 0, 5.6, 5.4, '#ffd685', '#ef7a34', '#fff0cf');
+      sign(-7.6, 2.18, -3.52, 4.6, 0);
+      building(g, l, -1.4, -3.9, 0, 6, 6.6, '#a9bdec', '#4d74c8', '#eef2ff');
+      sign(-1.4, 2.18, -3.82, 5, 1);
+      building(g, l, 4.8, -3.6, 0, 5.6, 5.2, '#ffbfcc', '#2f9e78', '#fff0f0');
+      sign(4.8, 2.18, -3.52, 4.6, 2);
+      building(g, l, 10.8, -3.9, 0, 5.6, 6.2, '#bfe2b8', '#e8604c', '#f5ffef');
+      sign(10.8, 2.18, -3.82, 4.6, 3);
+      [[-4.7, -1.5, 0.8], [1.8, -1.6, 0.85], [7.8, -1.5, 0.8], [-10.8, -1.3, 0.9]].forEach(([x, z, s], i) => {
+        g.box(0.9, 0.06, 0.9, x, -0.08, z, '#8a5f3c', 0.02);
+        tree(g, x, z, s, i);
+      });
+    }));
+    // 左右：草坪和树
+    this.sides.push(side(0, -1, 0, (g) => {
+      lawn(g, -2.5, 0.4, 2.9, 8.6);
+      [[-2.3, -3, 1], [-3, 0.6, 1.1], [-2.2, 3.6, 0.85]].forEach(([x, z, s], i) => tree(g, x, z, s, i));
+      bench(g, -0.72, 1.6, Math.PI / 2);
+    }));
+    this.sides.push(side(0, 1, 0, (g) => {
+      lawn(g, 2.5, -0.6, 2.9, 8.2);
+      [[2.4, -3.6, 1.05], [3.1, -0.2, 0.95], [2.3, 2.6, 0.9]].forEach(([x, z, s], i) => tree(g, x, z, s, i + 1));
+      bench(g, 0.72, -1.4, -Math.PI / 2);
+    }));
+    this.sides.push(side(0, -1, 0, (g, l) => {
+      building(g, l, -7.6, -2, Math.PI / 2, 6.4, 5.4, '#e3c3ec', '#e8604c', '#fff2ff');
+      building(g, l, -7.8, 4.8, Math.PI / 2, 6.4, 5, '#ffe19a', '#2f9e78', '#fffbe6');
+    }));
+    this.sides.push(side(0, 1, 0, (g, l) => {
+      building(g, l, 7.6, -2, -Math.PI / 2, 6.4, 5.6, '#ffdca0', '#8a5cc9', '#fff6e0');
+      building(g, l, 7.8, 4.8, -Math.PI / 2, 6.4, 5, '#aedde4', '#f0893a', '#f0ffff');
+    }));
+    // 前面：人行道、路灯、马路和斑马线
+    this.sides.push(side(1, 0, 0, (g, l) => {
+      g.box(68, 0.1, 0.22, 0, -0.1, 3.05, '#f1ede2', 0.03);
+      slab(g, 0, 6.2, 68, 6.1, -0.075, '#5f6875');
+      for (let i = -9; i < 9; i++) if (i < 0 || i > 2) slab(g, i * 3.2, 6.1, 1.5, 0.15, -0.065, '#f3ead2');
+      for (let i = 0; i < 6; i++) slab(g, 2.2 + i * 0.95, 6.1, 0.5, 4.8, -0.065, '#f7f1e0');
+      for (const x of [-4.8, 5.2]) {
+        g.lathe([[0.1, 0, '#1f4a40'], [0.055, 0.2, '#1f4a40'], [0.045, 2.3, '#1f4a40']], x, 0, 2.5, 8);
+        g.ball(0.2, 0.17, 0.2, x, 2.42, 2.5, '#fff3c4', 10, 7);
+        g.ball(0.23, 0.13, 0.23, x, 2.52, 2.5, '#1f4a40', 10, 5, 0, 0.5);
+        l.ball(0.34, 0.3, 0.34, x, 2.4, 2.5, '#ffffff', 10, 7);
+      }
+      // 停着的小货车：给店里送货的
+      van(g, -4.6, 5, 0);
+    }));
+    this.place(7, 9);
+  }
+
+  /** 店面多大，街道就让开多远 */
+  place(cols: number, rows: number) {
+    for (const s of this.sides) {
+      const o = s.userData.out as { x: number; z: number };
+      s.position.set(o.x * (cols / 2 + 1.1), 0, o.z * (rows / 2 + (o.z < 0 ? 0.6 : 0.5)));
     }
-    building(g, -8.2, -13, 0, 6.4, 6.4, '#ffd98a', '#f0893a', '#fff0cf');
-    building(g, -1.2, -13.6, 0, 6.8, 7.6, '#aebfe8', '#5478c4', '#eef2ff');
-    building(g, 6.2, -13, 0, 6.4, 6, '#ffc4cf', '#2f9e78', '#fff0f0');
-    building(g, 13.4, -13.4, 0, 6.6, 7.2, '#c9e6c0', '#e8604c', '#f5ffef');
-    building(g, -15.6, -13.8, 0, 6.6, 7, '#f7c7a0', '#4a90e2', '#fff2e2');
-    building(g, 17.5, -3, -Math.PI / 2, 7, 6, '#ffe0a8', '#8a5cc9', '#fff6e0');
-    building(g, 17.8, 5, -Math.PI / 2, 7, 5, '#b9e0e6', '#f0893a', '#f0ffff');
-    building(g, -17.5, -3, Math.PI / 2, 7, 5.6, '#e6c8ee', '#e8604c', '#fff2ff');
-    building(g, -17.8, 5, Math.PI / 2, 7, 5.2, '#ffe6a0', '#2f9e78', '#fffbe6');
-    [[-3.6, -8.7, 0.95], [5.4, -8.8, 1.05], [-8.7, -3.6, 1.15], [-9.6, 2.2, 1], [-8.6, 6, 0.8], [10, -5, 1.1], [9.2, 0.6, 0.9], [-12, -8, 1], [11.5, -8.6, 1]].forEach(([x, z, s], i) => tree(g, x, z, s, i));
-    // 路灯
-    for (const x of [-7.4, 8.4]) {
-      g.lathe([[0.09, 0, '#2f4640'], [0.05, 0.2, '#2f4640'], [0.045, 2.6, '#2f4640']], x, 0, 9.6, 8);
-      g.ball(0.2, 0.16, 0.2, x, 2.7, 9.6, '#fff3c4', 10, 7);
-      g.box(0.36, 0.05, 0.36, x, 2.84, 9.6, '#2f4640', 0.015);
-    }
-    const mesh = new THREE.Mesh(g.build(), m.body);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
+  }
+
+  /** 天黑以后橱窗和路灯亮起来 */
+  setNight(k: number) {
+    this.night.opacity = k * 0.85;
   }
 }
 
@@ -192,10 +309,13 @@ export class Shop {
         for (const [s0, s1] of seg) {
           const w = s1 - s0;
           const x = (s0 + s1) / 2;
-          g.box(w, h, T, x, 0, -T / 2, high ? '#fbeacb' : '#fff3da', 0);
+          g.box(w, h, T, x, 0, -T / 2, high ? '#fdf3df' : '#fff8ea', 0);
           g.box(w + 0.02, 0.1, T + 0.07, x, h, -T / 2, '#17554a', 0.025);
           g.box(w, 0.12, 0.03, x, 0, 0.012, '#17554a');
-          if (high) g.box(w, 0.42, 0.02, x, 0.12, 0.008, '#f1d9ae');
+          if (high) {
+            g.box(w, 0.78, 0.02, x, 0.12, 0.008, '#1f6d5a');
+            g.box(w, 0.045, 0.035, x, 0.9, 0.012, '#e9b765');
+          }
         }
         if (high) {
           for (let i = 0; i < Math.floor(len / 3); i++) {
@@ -280,11 +400,13 @@ export class Shop {
 
 export function floorTexture(make: MakeCanvas) {
   return canvasTex(make, 256, 256, (c) => {
-    c.fillStyle = '#e3cda3';
+    c.fillStyle = '#d9cbb0';
     c.fillRect(0, 0, 256, 256);
-    [['#fbf0d9', 0, 0], ['#f7e9cd', 128, 0], ['#f7e9cd', 0, 128], ['#fcf3df', 128, 128]].forEach(([col, x, y]) => {
+    [['#fbf5e8', 0, 0], ['#f3ead8', 128, 0], ['#f4ecdb', 0, 128], ['#fcf7ec', 128, 128]].forEach(([col, x, y]) => {
       c.fillStyle = col as string;
       c.fillRect((x as number) + 1.5, (y as number) + 1.5, 125, 125);
+      c.fillStyle = 'rgba(255,255,255,.5)';
+      c.fillRect((x as number) + 1.5, (y as number) + 1.5, 125, 3);
     });
   }, true);
 }

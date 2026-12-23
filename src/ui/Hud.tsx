@@ -88,6 +88,8 @@ export function SideTools() {
   const screen = useStore((s) => s.screen);
   const speed = useStore((s) => s.speed);
   const toggleSpeed = useStore((s) => s.toggleSpeed);
+  const autoCam = useStore((s) => s.autoCam);
+  const toggleCam = useStore((s) => s.toggleCam);
   return (
     <nav className="tools">
       <button
@@ -99,6 +101,18 @@ export function SideTools() {
       >
         <Icon id="turn" />
         <span>转视角</span>
+      </button>
+      <button
+        className={autoCam ? 'on' : ''}
+        onClick={() => {
+          sfx.tap();
+          toggleCam();
+        }}
+        aria-label={autoCam ? '关掉自动镜头' : '打开自动镜头'}
+        aria-pressed={autoCam}
+      >
+        <Icon id="cam" />
+        <span>自动{autoCam ? '开' : '关'}</span>
       </button>
       {screen === 'rush' && (
         <button onClick={toggleSpeed} aria-label="切换速度">

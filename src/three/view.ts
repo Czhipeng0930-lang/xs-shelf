@@ -45,14 +45,17 @@ interface Node {
   dead: boolean;
 }
 
+/** 店外同时有几个路人 */
+const STROLL = 5;
+
 const ROT = (r: Rot) => -(Math.PI / 2) * r;
 
 /** 一天里的光：早上 → 中午 → 傍晚 → 入夜 */
 const SKY = [
-  { sun: '#ffeccb', k: 2.9, hemi: '#fff4e8', low: '#d9b184', h: 1.75, env: 0.36, glow: 0 },
-  { sun: '#fff3dc', k: 3.0, hemi: '#fffcf6', low: '#dcb98e', h: 1.8, env: 0.38, glow: 0 },
-  { sun: '#ffad66', k: 2.7, hemi: '#ffd9c2', low: '#cf8f6c', h: 1.6, env: 0.32, glow: 0.05 },
-  { sun: '#8ea4f4', k: 1.1, hemi: '#a9b4ff', low: '#c99a6a', h: 1.55, env: 0.26, glow: 0.3 },
+  { sun: '#fff1dc', k: 2.9, hemi: '#f3f6ff', low: '#cfc6b6', h: 1.35, env: 0.3, glow: 0 },
+  { sun: '#fffaf0', k: 3.1, hemi: '#f6f9ff', low: '#d2cabb', h: 1.4, env: 0.32, glow: 0 },
+  { sun: '#ffc68c', k: 2.8, hemi: '#f4e6ee', low: '#c0a48e', h: 1.25, env: 0.28, glow: 0.04 },
+  { sun: '#8398f2', k: 0.9, hemi: '#8e98ea', low: '#8d7a86', h: 1.2, env: 0.22, glow: 0.42 },
 ];
 
 export class ShopView {
@@ -65,6 +68,8 @@ export class ShopView {
   pan = new THREE.Vector2();
   /** 首页展示时镜头轻轻摇 */
   sway = false;
+  /** 自动镜头开着时，营业中左右轻轻晃一点，立体感更强 */
+  drift = false;
   drawCalls = 0;
   triangles = 0;
 
@@ -80,6 +85,7 @@ export class ShopView {
   private atlas: Atlas;
   private mats: Materials;
   private floorTex: THREE.Texture;
+  private street: Street;
   private shop: Shop | null = null;
   private people: PeopleMesh;
   private halos: Halos;
@@ -103,6 +109,7 @@ export class ShopView {
   private boxes: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; id: string }[] = [];
   private boxGeo: THREE.BufferGeometry;
   private shake = 0;
+  private driftK = 0;
   private gold = 0;
   private twinkleT = 0;
   private thumbs = new Map<string, string>();
@@ -142,7 +149,8 @@ export class ShopView {
     c.near = 1;
     c.far = 40;
     this.hemi = new THREE.HemisphereLight('#fff', '#d8b78c', 1);
-    this.scene.add(this.sun, this.hemi, new Street(this.mats, make).group);
+    this.street = new Street(this.mats, make);
+    this.scene.add(this.sun, this.hemi, this.street.group);
 
     this.people = new PeopleMesh(this.mats.body, blobTexture(make));
     this.fx = new Fx(make);
@@ -269,6 +277,43 @@ export class ShopView {
     this.pan.set(Math.max(-lx, Math.min(lx, this.pan.x)), Math.max(-ly, Math.min(ly, this.pan.y)));
   }
 
+  /** 没被面板挡住的那块画面的中心 */
+  private free() {
+    return { x: this.W / 2, y: (this.insets.top + this.H - this.insets.bottom) / 2 };
+  }
+
+  /** 把店里的一点放到画面中间 */
+  lookAt(l: { x: number; z: number; zoom: number }) {
+    const f = this.free();
+    const p = this.project(new THREE.Vector3(l.x, 0.6, l.z));
+    // 先换算回 1 倍、没平移时的位置，再按新的倍率放
+    const qx = (p.x - this.W / 2 - this.pan.x) / this.zoom;
+    const qy = (p.y - this.H / 2 - this.pan.y) / this.zoom;
+    const z = l.zoom;
+    const cx = (f.x - this.W / 2) * (1 - z);
+    const cy = (f.y - this.H / 2) * (1 - z);
+    const lx = Math.max(0, z - 1) * this.W * 0.5;
+    const ly = Math.max(0, z - 1) * (this.H - this.insets.top - this.insets.bottom) * 0.5;
+    this.zoom = z;
+    this.pan.set(
+      Math.max(cx - lx, Math.min(cx + lx, f.x - this.W / 2 - z * qx)),
+      Math.max(cy - ly, Math.min(cy + ly, f.y - this.H / 2 - z * qy)),
+    );
+  }
+
+  /** 现在画面中间对着店里哪儿 */
+  lookNow(): { x: number; z: number; zoom: number } {
+    const f = this.free();
+    this.aim(f.x, f.y);
+    const hit = this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.6), new THREE.Vector3());
+    return { x: hit?.x ?? 0, z: hit?.z ?? 0, zoom: this.zoom };
+  }
+
+  /** 气泡别跑出这个框 */
+  get safe() {
+    return { x0: 40, x1: this.W - 76, y0: this.insets.top + 48, y1: this.H - this.insets.bottom - 4 };
+  }
+
   resetView() {
     this.zoom = 1;
     this.pan.set(0, 0);
@@ -324,6 +369,7 @@ export class ShopView {
       this.shop = new Shop(g.board, this.mats, this.atlas, this.floorTex);
       this.shop.group.userData.flat = 'floor';
       this.scene.add(this.shop.group);
+      this.street.place(g.board.cols, g.board.rows);
       this.halos.clip(g.board.cols, g.board.rows);
       this.fitDirty = true;
     }
@@ -470,6 +516,7 @@ export class ShopView {
       this.sun.color.lerp(new THREE.Color('#ffc94a'), this.gold * 0.7);
       this.hemi.color.lerp(new THREE.Color('#ffd98a'), this.gold * 0.6);
     }
+    this.street.setNight(Math.max(0, p - 1.6) / 1.4);
     this.shop?.setGlow(a.glow + (b.glow - a.glow) * f);
     this.scene.environmentIntensity = a.env + (b.env - a.env) * f;
   }
@@ -494,6 +541,11 @@ export class ShopView {
     if (level === 4) this.shake = 0.7;
   }
 
+  /** 画面轻轻一震 */
+  bump(k: number) {
+    this.shake = Math.max(this.shake, k);
+  }
+
   goldFx() {
     this.gold = 1;
     const b = this.game!.board;
@@ -514,6 +566,10 @@ export class ShopView {
   }
 
   private staffSpot() {
+    if (this.rush) {
+      const c = this.rush.clerk;
+      return this.cellWorld(c.x, c.y, 0.7);
+    }
     const p = this.game!.placements.find((q) => q.typeId === 'checkout');
     if (!p) return this.cellWorld(this.game!.board.doorX, this.game!.board.rows - 1, 0.7);
     const c = this.center(p);
@@ -587,7 +643,9 @@ export class ShopView {
     } else this.yaw = this.yawTo;
     if (this.fitDirty) this.fit();
     const keep = this.yaw;
-    if (this.sway) this.yaw += Math.sin(this.t * 0.35) * 0.09;
+    this.driftK += ((this.drift ? 1 : 0) - this.driftK) * Math.min(1, dt * 1.2);
+    if (this.sway) this.yaw += Math.sin(this.t * 0.3) * 0.2;
+    else if (this.driftK > 0.01) this.yaw += Math.sin(this.t * 0.32) * 0.13 * this.driftK;
     this.placeCamera();
     this.yaw = keep;
     this.shop?.faceCamera(this.yaw);
@@ -611,7 +669,7 @@ export class ShopView {
         if (s) n.fill = s.stock / s.cap;
       }
       if (Math.abs(n.shown - n.fill) > 0.004) {
-        n.shown += (n.fill - n.shown) * Math.min(1, dt * 12);
+        n.shown += (n.fill - n.shown) * Math.min(1, dt * (n.fill > n.shown ? 8 : 14));
         if (n.goods) n.goods.geometry.setDrawRange(0, Math.floor((n.model.goodsCount * n.shown) / 3) * 3);
       }
       if (n.pop > 0) {
@@ -675,7 +733,7 @@ export class ShopView {
 
   private animateBoxes(dt: number) {
     this.boxes = this.boxes.filter((b) => {
-      b.t += dt / 0.34;
+      b.t += dt / 0.3;
       const k = Math.min(1, b.t);
       b.mesh.position.lerpVectors(b.from, b.to, k);
       b.mesh.position.y += Math.sin(k * Math.PI) * 1.5;
@@ -686,7 +744,7 @@ export class ShopView {
       const n = this.nodes.get(b.id);
       if (n) {
         n.wobble = 1;
-        this.fx.burst(b.to.x, b.to.y, b.to.z, 12, ['#ffffff', '#ffe08a', '#8dffb5'], 0.8);
+        this.fx.burst(b.to.x, b.to.y, b.to.z, 14 + Math.min(16, (this.rush?.combo ?? 0) * 2), (this.rush?.combo ?? 0) >= 5 ? ['#ffd23f', '#fff6c8', '#ff8a3d'] : ['#ffffff', '#ffe08a', '#8dffb5'], 0.8 + Math.min(0.5, (this.rush?.combo ?? 0) * 0.05));
       }
       return false;
     });
@@ -698,6 +756,19 @@ export class ShopView {
     this.fx.icons.begin();
     if (g) {
       const { cols, rows } = g.board;
+      // 街上路过的人，让店外也有动静
+      for (let i = 0; i < STROLL; i++) {
+        const dir = i % 2 ? 1 : -1;
+        const span = 24;
+        const u = ((this.t * (0.75 + (i % 3) * 0.12) + i * 7.3) % span) - span / 2;
+        const z = rows / 2 + 1.5 + (i % 3) * 0.55;
+        poses.push({ x: u * dir, z, face: (dir * Math.PI) / 2, walk: this.t * 0.8 + i, moving: true, look: { skin: i % 4, shirt: (i * 3 + 1) % 8, pants: i % 4, hair: (i * 2) % 5, style: i % 3 }, vip: false, basket: false, staff: false, reach: 0, hop: 0 });
+      }
+      if (this.rush) {
+        const c = this.rush.clerk;
+        const run = c.path.length > 0;
+        poses.push({ x: c.x + 0.5 - cols / 2, z: c.y + 0.5 - rows / 2, face: c.face, walk: this.t * (run ? 1.5 : 1), moving: run, look: { skin: 0, shirt: 0, pants: 0, hair: 0, style: 0 }, vip: false, basket: false, staff: true, reach: !run && c.carry > 0 ? 1 : 0, hop: 0, box: run });
+      }
       if (g.placements.some((p) => p.typeId === 'checkout')) {
         for (const p of g.placements) {
           if (p.typeId !== 'checkout') continue;
@@ -707,6 +778,7 @@ export class ShopView {
           poses.push({ x: c.x - Math.sin(a) * 0.58, z: c.z - Math.cos(a) * 0.58, face: a, walk: this.t, moving: false, look: { skin: 1, shirt: 0, pants: 0, hair: 0, style: 0 }, vip: false, basket: false, staff: true, reach: busy, hop: busy * 0.05 });
         }
       }
+      let wants = 0;
       for (const p of this.rush?.people ?? []) {
         const w = (this.walkT.get(p.id) ?? p.id) + (p.moving ? dt : dt * 0.6);
         this.walkT.set(p.id, w);
@@ -719,7 +791,10 @@ export class ShopView {
         if (p.mood === 'happy') this.fx.icons.add('heart', x, top + bob, z, 0.62, '#ffffff');
         else if (p.mood === 'wait') this.fx.icons.add('wait', x, top + bob * 2, z, 0.72, '#ffffff');
         else if (p.mood === 'sad') this.fx.icons.add('sad', x, top + bob, z, 0.72, '#ffffff');
-        else if (p.mood === 'pay') this.fx.icons.add('coin', x, top + bob, z, 0.5, '#ffffff');
+        else if (p.mood === 'want' && p.target >= 0 && p.path.length <= 4 && wants < 6) {
+          wants++;
+          this.fx.icons.add(this.rush!.shelves[p.target].goods, x, top + bob, z, 0.58, '#ffffff');
+        } else if (p.mood === 'pay') this.fx.icons.add('coin', x, top + bob, z, 0.5, '#ffffff');
       }
     }
     this.fx.icons.end();

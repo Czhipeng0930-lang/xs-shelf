@@ -1,5 +1,6 @@
 import { DIR_DX, DIR_DY, LEVEL_STOCK } from './catalog';
 import type { GameState } from './engine';
+import { eventOf, goodsOf, type Goods } from './events';
 import { doorCells, idx, inBounds, sideCells, worldFaces } from './grid';
 import { createRng, type Rng } from './rng';
 import type { Dir, FixtureTypeId, Level } from './types';
@@ -32,12 +33,19 @@ export const RUSH = {
   goldRate: 2,
   vipRate: 3,
   walk: 2.9,
+  /** 顾客正等着的时候补上货，这一单多赚多少 */
+  saveTip: 0.6,
+  /** 每连补这么多次，白送一箱货 */
+  streakEvery: 5,
+  /** 理货员跑得多快（只影响画面） */
+  clerk: 8,
 } as const;
 
 export interface ShelfStock {
   id: string;
   typeId: FixtureTypeId;
   level: Level;
+  goods: Goods;
   cap: number;
   stock: number;
   /** 每卖一件进账多少（已含布局加成） */
@@ -82,6 +90,9 @@ export type RushEvent =
   | { kind: 'pay'; amount: number; x: number; y: number; vip: boolean }
   | { kind: 'lost'; shelf: string; x: number; y: number }
   | { kind: 'restock'; shelf: string; combo: number }
+  /** 顾客等着的时候补上了，救回来几位 */
+  | { kind: 'save'; shelf: string; count: number }
+  | { kind: 'streak'; shelf: string; combo: number }
   | { kind: 'charged'; shelf: string }
   | { kind: 'gold'; shelf: string }
   | { kind: 'peak' }
@@ -134,11 +145,16 @@ export class Rush {
   /** 全店共用的金光进度：黄金货架每卖一件 +1 */
   goldCharge = 0;
   goldNeed: number = RUSH.goldCharge;
+  /** 救场次数：顾客正等着时补上货 */
+  saves = 0;
+  /** 理货员：跟着补货跑，给画面用 */
+  clerk = { x: 0, y: 0, face: Math.PI, path: [] as Cell[], carry: 0 };
   events: RushEvent[] = [];
   /** 当天总共会来多少人 */
   readonly total: number;
 
   private rng: Rng;
+  private spots: Cell[] = [];
   private queue: { at: number; stops: Stop[]; vip: boolean }[] = [];
   private byId = new Map<string, number>();
   private pay: Cell[] = [];
@@ -174,8 +190,9 @@ export class Rush {
       if (stops.length === 0) continue;
       const cap = LEVEL_STOCK[p.level - 1];
       this.byId.set(p.id, this.shelves.length);
-      this.shelves.push({ id: p.id, typeId: p.typeId, level: p.level, cap, stock: cap, value: 0, charged: false, sold: 0 });
+      this.shelves.push({ id: p.id, typeId: p.typeId, level: p.level, goods: goodsOf(p.typeId, p.variant), cap, stock: cap, value: 0, charged: false, sold: 0 });
       faces.push(stops);
+      this.spots.push(stops[0].cell);
       totals.push(f.total);
     }
     for (const p of g.placements) {
@@ -186,6 +203,9 @@ export class Rush {
       }
     }
     this.payBusy = this.pay.map(() => 0);
+    const start = this.pay[0] ?? this.doors[0];
+    this.clerk.x = start.x;
+    this.clerk.y = start.y;
 
     const n = this.shelves.length;
     this.total = n === 0 ? 5 : Math.max(8, Math.min(34, Math.round(g.preview.customers * 0.62)));
@@ -213,7 +233,7 @@ export class Rush {
     // 头几位只逛一两件就去结账，开门几秒就能听到收钱声
     for (let i = 0; i < 2 && this.total > 6; i++) while (people[i].length > 1 + i) people[this.total - 1 - i].push(people[i].pop()!);
 
-    const vips = this.g.day >= 5 ? 2 : this.g.day >= 2 ? 1 : 0;
+    const vips = (this.g.day >= 5 ? 2 : this.g.day >= 2 ? 1 : 0) + (eventOf(this.g.seed, this.g.day)?.vips ?? 0);
     const peak = Math.round(this.total * 0.45);
     const calm = this.total - peak;
     const times: number[] = [];
@@ -231,7 +251,7 @@ export class Rush {
     const best = this.shelves.map((_, i) => i).sort((a, b) => this.shelves[b].level - this.shelves[a].level || this.shelves[b].value - this.shelves[a].value);
     for (let i = 0; i < vips; i++) {
       const stops = best.slice(0, 2).map((s) => rng.pick(faces[s]));
-      this.queue.push({ at: RUSH.peakFrom + 1 + i * 6, stops, vip: true });
+      this.queue.push({ at: RUSH.peakFrom + 1 + i * Math.min(6, 12 / vips), stops, vip: true });
     }
     this.queue.sort((a, b) => a.at - b.at);
   }
@@ -276,6 +296,23 @@ export class Rush {
       this.bestCombo = Math.max(this.bestCombo, this.combo);
     }
     this.events.push({ kind: 'restock', shelf: id, combo: timely ? this.combo : 0 });
+    const i = this.byId.get(id)!;
+    this.clerk.path = this.route({ x: Math.round(this.clerk.x), y: Math.round(this.clerk.y) }, this.spots[i]);
+    this.clerk.carry = 0.8;
+    // 有人正等着这件货：算救场，这一单多给点
+    let saved = 0;
+    for (const p of this.people) if (p.at?.shelf === i && p.mood === 'wait') {
+      saved++;
+      p.basket += s.value * RUSH.saveTip * this.rate * (p.vip ? RUSH.vipRate : 1);
+    }
+    if (saved > 0) {
+      this.saves += saved;
+      this.events.push({ kind: 'save', shelf: id, count: saved });
+    }
+    if (timely && this.combo % RUSH.streakEvery === 0) {
+      this.boxes = Math.min(this.boxMax, this.boxes + 1);
+      this.events.push({ kind: 'streak', shelf: id, combo: this.combo });
+    }
     this.checkGoals();
     return 'ok';
   }
@@ -326,6 +363,7 @@ export class Rush {
       this.events.push({ kind: 'closing' });
     }
     while (this.queue.length > 0 && this.queue[0].at <= this.t) this.spawn(this.queue.shift()!);
+    this.runClerk(dt);
     for (const p of this.people) this.step(p, dt);
     this.people = this.people.filter((p) => p.state !== 'done');
     // 打烊后留 14 秒让店里的人结账，超时直接收工，绝不卡住
@@ -361,8 +399,17 @@ export class Rush {
     });
   }
 
+  private runClerk(dt: number) {
+    const c = this.clerk;
+    c.carry = c.path.length > 0 ? 0.8 : Math.max(0, c.carry - dt);
+    this.follow(c, RUSH.clerk * dt);
+  }
+
   private walk(p: Shopper, dt: number) {
-    let left = RUSH.walk * (p.vip ? 0.85 : 1) * (this.phase === 'closing' ? 1.35 : 1) * dt;
+    this.follow(p, RUSH.walk * (p.vip ? 0.85 : 1) * (this.phase === 'closing' ? 1.35 : 1) * dt);
+  }
+
+  private follow(p: { x: number; y: number; face: number; path: Cell[] }, left: number) {
     while (left > 0 && p.path.length > 0) {
       const t = p.path[0];
       const dx = t.x - p.x;

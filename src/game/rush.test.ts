@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canOpen, checkoutCount, newGame, openStore, pickPromo, place, replay, totalDays, upgradeFixture, MAX_EARN_RATE, SUBSIDY, type GameState } from './engine';
+import { EVENTS, eventOf, eventRate } from './events';
 import { Rush } from './rush';
 import type { FixtureTypeId, Level, Rot } from './types';
 
@@ -172,5 +173,70 @@ describe('存档', () => {
     useStore.getState().startGame('daily', 20261223);
     expect(getSave().runs.chapter?.seed).toBe(5);
     expect(getSave().runs.daily?.seed).toBe(20261223);
+  });
+});
+
+describe('行情和救场', () => {
+  it('第一天没有行情，之后六天不重样，同一局每次都一样', () => {
+    expect(eventOf(9, 1)).toBeNull();
+    const ids = [2, 3, 4, 5, 6, 7].map((d) => eventOf(9, d)!.id);
+    expect(new Set(ids).size).toBe(6);
+    expect([2, 3, 4, 5, 6, 7].map((d) => eventOf(9, d)!.id)).toEqual(ids);
+  });
+
+  it('大热天只抬高饮料和冷柜，零食不变', () => {
+    const heat = EVENTS.find((e) => e.id === 'heat')!;
+    expect(eventRate(heat, 'double-gondola', 1)).toBe(1.5);
+    expect(eventRate(heat, 'upright-chiller', 0)).toBe(1.5);
+    expect(eventRate(heat, 'double-gondola', 0)).toBe(1);
+    expect(eventRate(null, 'upright-chiller', 0)).toBe(1);
+  });
+
+  /** 一直不补货，等到有人在空货架前等着 */
+  function untilWaiting() {
+    const r = new Rush(shop(SMALL));
+    while (r.phase !== 'done') {
+      r.update(1 / 30);
+      const p = r.people.find((q) => q.mood === 'wait' && q.at);
+      if (p) return { r, p, shelf: r.shelves[p.at!.shelf] };
+    }
+    throw new Error('没有人等货');
+  }
+
+  it('顾客正等着时补上货算救场，这一单多赚；没人等就不算', () => {
+    const { r, p, shelf } = untilWaiting();
+    r.drain();
+    const before = p.basket;
+    expect(r.restock(shelf.id)).toBe('ok');
+    expect(p.basket).toBeGreaterThan(before);
+    expect(r.saves).toBeGreaterThan(0);
+    expect(r.drain().some((e) => e.kind === 'save')).toBe(true);
+    const fresh = new Rush(shop(SMALL));
+    fresh.shelves[0].stock = 0;
+    fresh.restock(fresh.shelves[0].id);
+    expect(fresh.saves).toBe(0);
+  });
+
+  it('每连补五次送一箱货，不会超过上限', () => {
+    const r = new Rush(shop(SMALL));
+    const s = r.shelves[0];
+    for (let i = 1; i <= 5; i++) {
+      s.stock = 0;
+      r.boxes = 3;
+      r.restock(s.id);
+      expect(r.boxes).toBe(i === 5 ? 3 : 2);
+    }
+    expect(r.boxes).toBeLessThanOrEqual(r.boxMax);
+  });
+
+  it('理货员会跑到补货的货架旁边', () => {
+    const r = new Rush(shop(SMALL));
+    const s = r.shelves[0];
+    s.stock = 0;
+    r.restock(s.id);
+    for (let i = 0; i < 120; i++) r.update(1 / 30);
+    expect(r.clerk.path).toHaveLength(0);
+    const p = shop(SMALL).placements.find((q) => q.id === s.id)!;
+    expect(Math.abs(r.clerk.x - p.x) + Math.abs(r.clerk.y - p.y)).toBeLessThanOrEqual(3);
   });
 });

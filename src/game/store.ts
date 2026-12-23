@@ -47,6 +47,7 @@ export interface RushResult {
   lostValue: number;
   bestCombo: number;
   restocks: number;
+  saves: number;
   goals: DayGoal[];
   bonus: number;
 }
@@ -66,6 +67,8 @@ interface Store {
   pinnedWall: Dir | null;
   helpOpen: boolean;
   musicOn: boolean;
+  /** 镜头自己跟着跑 */
+  autoCam: boolean;
   speed: 1 | 2;
   toast: string | null;
 
@@ -91,6 +94,7 @@ interface Store {
   setHelp: (open: boolean) => void;
   toggleMusic: () => void;
   toggleSpeed: () => void;
+  toggleCam: () => void;
   showToast: (msg: string) => void;
 }
 
@@ -224,6 +228,7 @@ export const useStore = create<Store>((set, get) => ({
   ...CLEAN,
   helpOpen: false,
   musicOn: getSave().musicOn,
+  autoCam: getSave().autoCam,
   speed: 1,
   toast: null,
 
@@ -406,6 +411,7 @@ export const useStore = create<Store>((set, get) => ({
         lostValue: Math.round(r.lostValue),
         bestCombo: r.bestCombo,
         restocks: r.restocks,
+        saves: r.saves,
         goals: r.goals,
         bonus: r.goals.reduce((a, q) => a + (q.done ? q.reward : 0), 0),
       },
@@ -432,6 +438,13 @@ export const useStore = create<Store>((set, get) => ({
     const musicOn = !get().musicOn;
     set({ musicOn });
     patchSave({ musicOn });
+  },
+
+  toggleCam() {
+    const autoCam = !get().autoCam;
+    set({ autoCam });
+    patchSave({ autoCam });
+    get().showToast(autoCam ? '镜头会自己跟着跑，手指一拖就停' : '镜头不再自己动，双指可以缩放');
   },
 
   toggleSpeed() {
