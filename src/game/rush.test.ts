@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { canOpen, checkoutCount, newGame, openStore, pickPromo, place, replay, totalDays, upgradeFixture, MAX_EARN_RATE, type GameState } from './engine';
+import { canOpen, checkoutCount, newGame, openStore, pickPromo, place, replay, totalDays, upgradeFixture, MAX_EARN_RATE, SUBSIDY, type GameState } from './engine';
 import { Rush } from './rush';
 import type { FixtureTypeId, Level, Rot } from './types';
 
@@ -117,13 +117,13 @@ describe('七天一关', () => {
     s = place(s, c.typeId, 1, 1, 3, 0)!;
     const expected = s.preview.total;
     s = openStore(s, expected + 37)!;
-    expect(s.lastReport!.revenue).toBe(Math.max(90, expected + 37));
+    expect(s.lastReport!.revenue).toBe(Math.max(SUBSIDY, expected + 37));
     const again = replay(s.mode, s.seed, s.actions, s.stage);
     expect(again.coins).toBe(s.coins);
     expect(again.totalRevenue).toBe(s.totalRevenue);
     s = pickPromo(s, s.promoOffer![0])!;
     const cheat = openStore(s, 1e9)!;
-    expect(cheat.lastReport!.revenue).toBeLessThanOrEqual(Math.max(90, s.preview.total * MAX_EARN_RATE));
+    expect(cheat.lastReport!.revenue).toBeLessThanOrEqual(Math.max(SUBSIDY, s.preview.total * MAX_EARN_RATE));
   });
 
   it('收银台正面被堵住就不能开业', () => {

@@ -39,16 +39,16 @@ function Cards({ game }: { game: GameState }) {
   const tip = noDesk
     ? '先放收银台，第一台免费'
     : placed === 0
-      ? '点一张卡，把货架拖到人多的橙色地砖旁'
+      ? '点一张卡，拖到橙色地砖旁边'
       : game.preview.deadFaces > 0
         ? '有货架被挡住了，点它挪一挪'
         : crowded
           ? '收银台忙不过来，再加一台'
-          : canUp
-            ? '钱够了，点店里的货架可以升级'
-            : quota <= 0
-              ? '今天摆满了，开门赚钱吧'
-              : `今天还能摆 ${quota} 件`;
+          : quota > 0 && game.coins >= cheapest
+            ? `今天还能摆 ${quota} 件`
+            : canUp
+              ? '钱够了，点店里的货架可以升级'
+              : '摆好了，开门赚钱吧';
 
   return (
     <>
@@ -116,7 +116,7 @@ function Placing() {
           {!pv.ok ? (
             <em className="bad">{pv.reason}</em>
           ) : desk ? (
-            <em>顾客从正面结账，前面要留空</em>
+            <em className="plain">顾客在正面结账，要留空</em>
           ) : (
             <em className={pv.gain > 0 ? 'good' : pv.gain < 0 ? 'bad' : ''}>
               {pv.kind === 'move' && pv.gain === 0 ? '收入不变' : `每天${pv.gain >= 0 ? '多赚' : '少赚'} ${yuan(Math.abs(pv.gain))}`}

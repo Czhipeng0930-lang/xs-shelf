@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { WebGLRenderer } from 'three';
 import { sfx } from '../audio/sfx';
 import { LEVEL_NAME } from '../game/catalog';
 import { RUSH, type Rush, type RushEvent } from '../game/rush';
@@ -13,6 +14,12 @@ const SLOP = 9;
 
 const BOX = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 10 16 4l13 6v13l-13 6-13-6z" fill="#d79a55"/><path d="m3 10 13 6 13-6-13-6z" fill="#edb876"/><path d="M16 16v13l13-6V10z" fill="#c08040"/><path d="m9 7 13 6v5l-3 1v-5L6 8.5z" fill="#fff0cf"/></svg>';
 const SUN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 4 8.6 9.400 1.200-6.900 6.500 1.800 9.3L16 23l-8.300 4.600 1.800-9.3-6.900-6.500 9.400-1.200z" fill="#fff" stroke="#b86a00" stroke-width="1.5"/></svg>';
+
+/** 测试环境没有显卡时，main 会先装上平面画法 */
+let flatRenderer: ((c: HTMLCanvasElement) => WebGLRenderer) | undefined;
+export function setFlatRenderer(f: typeof flatRenderer) {
+  flatRenderer = f;
+}
 
 const makeCanvas = (w: number, h: number) => {
   const c = document.createElement('canvas');
@@ -31,16 +38,17 @@ interface Pointer {
 export function Stage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
     const layer = layerRef.current!;
     let view: ShopView;
     try {
-      view = new ShopView(canvas, makeCanvas);
-    } catch {
-      queueMicrotask(() => setFailed(true));
+      view = new ShopView(canvas, makeCanvas, flatRenderer?.(canvas));
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      queueMicrotask(() => setFailed(why || '未知原因'));
       return;
     }
     const overlay = new Overlay(layer, (id) => tapShelf(id));
@@ -176,7 +184,7 @@ export function Stage() {
         const top = document.querySelector('[data-inset="top"]')?.getBoundingClientRect();
         const bot = document.querySelector('[data-inset="bottom"]')?.getBoundingClientRect();
         // 底部面板高矮会变，按一个固定高度留白，镜头才不会跳
-        view.setInsets({ top: top ? top.bottom - box.top + 6 : 30, bottom: bot ? Math.max(214, Math.min(260, box.bottom - bot.top)) + 4 : 40 });
+        view.setInsets({ top: top ? top.bottom - box.top + 6 : s.screen === 'menu' ? 130 : 128, bottom: s.screen === 'menu' ? 200 : bot ? Math.max(248, Math.min(280, box.bottom - bot.top)) : 248 });
       }
       view.frame(dt);
       overlay.update(view, dt);
@@ -329,8 +337,22 @@ export function Stage() {
     };
     const lostCtx = (e: Event) => {
       e.preventDefault();
-      setFailed(true);
+      setFailed('画面中断');
     };
+    // 电脑上：方向键挪、R 旋转、回车放下、Esc 取消
+    const key = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      if (s.screen !== 'prep' || !s.draft) return;
+      const step: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+      const d = step[e.key];
+      if (d) {
+        e.preventDefault();
+        s.setDraftOrigin(s.draft.x + d[0], s.draft.y + d[1]);
+      } else if (e.key === 'r' || e.key === 'R') s.rotate();
+      else if (e.key === 'Enter' && e.target === document.body) s.confirmDraft();
+      else if (e.key === 'Escape') s.cancelDraft();
+    };
+    window.addEventListener('keydown', key);
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
@@ -345,6 +367,7 @@ export function Stage() {
       unsub();
       ro.disconnect();
       setView(null);
+      window.removeEventListener('keydown', key);
       canvas.removeEventListener('pointerdown', down);
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
@@ -358,12 +381,13 @@ export function Stage() {
 
   return (
     <div className="stage">
-      <canvas ref={canvasRef} />
+      <canvas ref={canvasRef} role="img" aria-label="店面" />
       <div className="layer" ref={layerRef} />
-      {failed && (
-        <div className="fail">
+      {failed !== null && (
+        <div className="nogl">
           <b>3D 画面没能打开</b>
           <span>关掉其他网页再刷新试试，或换系统自带的浏览器。</span>
+          <small>原因：{failed}</small>
           <button className="btn go" onClick={() => location.reload()}>
             刷新
           </button>

@@ -21,7 +21,7 @@ import type {
 } from './types';
 
 /** 一天没赚到钱时的街道补贴，防止彻底卡死 */
-export const SUBSIDY = 90;
+export const SUBSIDY = 120;
 /** 每升一级触发一次功能牌三选一 */
 export const PROMO_CHOICES = 3;
 

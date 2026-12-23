@@ -33,13 +33,15 @@ export function useRoll(to: number, ms = 500) {
 /** 顶部：店名、钱、七天进度和三颗星 */
 export function TopBar({ live }: { live: number }) {
   const game = useStore((s) => s.game);
+  const setHelp = useStore((s) => s.setHelp);
   const coins = useRoll(game ? game.coins + live : 0, 350);
   if (!game) return null;
   const stage = stageDef(game.stage || 1);
   const days = totalDays(game);
   const total = game.totalRevenue + live;
   const max = stage.stars[2];
-  const pct = Math.min(100, (total / max) * 100);
+  // 收入越往后涨得越快，进度条按平方根画，前几天也看得见往前走
+  const scale = (n: number) => Math.min(100, Math.sqrt(n / max) * 100);
   const next = stage.stars.find((n) => total < n);
   return (
     <header className="top" data-inset="top">
@@ -51,6 +53,9 @@ export function TopBar({ live }: { live: number }) {
             <i>{game.mode === 'daily' ? '每日挑战' : `第 ${stage.id} 关`}</i>
           </span>
         </div>
+        <button className="pill gear" onClick={() => setHelp(true)} aria-label="菜单和玩法">
+          <Icon id="menu" />
+        </button>
         <div className="pill cash">
           <Coin />
           <b>{coins.toLocaleString('zh-CN')}</b>
@@ -67,9 +72,9 @@ export function TopBar({ live }: { live: number }) {
           <span className="sum">{next ? `${yuan(total)} / ${yuan(next)}` : `${yuan(total)} 三星达成`}</span>
         </div>
         <div className="bar">
-          <i style={{ width: `${pct}%` }} />
+          <i style={{ width: `${scale(total)}%` }} />
           {stage.stars.map((n) => (
-            <span key={n} style={{ left: `${(n / max) * 100}%` }}>
+            <span key={n} style={{ left: `${scale(n)}%` }}>
               <Star on={total >= n} />
             </span>
           ))}
@@ -82,11 +87,7 @@ export function TopBar({ live }: { live: number }) {
 export function SideTools() {
   const screen = useStore((s) => s.screen);
   const speed = useStore((s) => s.speed);
-  const musicOn = useStore((s) => s.musicOn);
   const toggleSpeed = useStore((s) => s.toggleSpeed);
-  const toggleMusic = useStore((s) => s.toggleMusic);
-  const setHelp = useStore((s) => s.setHelp);
-  const toMenu = useStore((s) => s.toMenu);
   return (
     <nav className="tools">
       <button
@@ -99,25 +100,12 @@ export function SideTools() {
         <Icon id="turn" />
         <span>转视角</span>
       </button>
-      {screen === 'rush' ? (
+      {screen === 'rush' && (
         <button onClick={toggleSpeed} aria-label="切换速度">
           <b>×{speed}</b>
           <span>速度</span>
         </button>
-      ) : (
-        <button onClick={toMenu} aria-label="回首页">
-          <Icon id="home" />
-          <span>首页</span>
-        </button>
       )}
-      <button onClick={toggleMusic} aria-label="声音开关">
-        <Icon id={musicOn ? 'sound' : 'mute'} />
-        <span>声音</span>
-      </button>
-      <button onClick={() => setHelp(true)} aria-label="玩法">
-        <b>?</b>
-        <span>玩法</span>
-      </button>
     </nav>
   );
 }

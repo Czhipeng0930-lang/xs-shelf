@@ -7,7 +7,7 @@ import { PROMOS } from '../game/promo';
 import { stageDef } from '../game/stages';
 import { useStore } from '../game/store';
 import { useRoll, yuan } from './Hud';
-import { Star } from './icons';
+import { Icon, Star } from './icons';
 import { whatsNew } from './news';
 import { Thumb } from './Thumb';
 
@@ -148,6 +148,10 @@ export function Finish() {
 
 export function Help() {
   const open = useStore((s) => s.helpOpen);
+  const screen = useStore((s) => s.screen);
+  const musicOn = useStore((s) => s.musicOn);
+  const toggleMusic = useStore((s) => s.toggleMusic);
+  const toMenu = useStore((s) => s.toMenu);
   const setHelp = useStore((s) => s.setHelp);
   if (!open) return null;
   return (
@@ -177,9 +181,21 @@ export function Help() {
           ))}
         </div>
         <p className="note">双指可以放大店面，单指在空地上拖动是移动画面，长按货架可以直接挪走。</p>
-        <button className="btn go big" onClick={() => setHelp(false)}>
-          知道了
-        </button>
+        <div className="btns">
+          {screen !== 'menu' && (
+            <button className="btn icon" onClick={toMenu}>
+              <Icon id="home" />
+              首页
+            </button>
+          )}
+          <button className="btn icon" onClick={toggleMusic}>
+            <Icon id={musicOn ? 'sound' : 'mute'} />
+            声音{musicOn ? '开' : '关'}
+          </button>
+          <button className="btn go wide" onClick={() => setHelp(false)}>
+            {screen === 'menu' ? '知道了' : '接着玩'}
+          </button>
+        </div>
       </div>
     </div>
   );

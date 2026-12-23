@@ -31,7 +31,7 @@ export const RUSH = {
   goldTime: 6,
   goldRate: 2,
   vipRate: 3,
-  walk: 2.3,
+  walk: 2.9,
 } as const;
 
 export interface ShelfStock {
@@ -210,6 +210,8 @@ export class Rush {
     rng.shuffle(bag);
     const people: Stop[][] = Array.from({ length: this.total }, () => []);
     bag.forEach((stop, i) => people[i % this.total].push(stop));
+    // 头几位只逛一两件就去结账，开门几秒就能听到收钱声
+    for (let i = 0; i < 2 && this.total > 6; i++) while (people[i].length > 1 + i) people[this.total - 1 - i].push(people[i].pop()!);
 
     const vips = this.g.day >= 5 ? 2 : this.g.day >= 2 ? 1 : 0;
     const peak = Math.round(this.total * 0.45);
@@ -410,7 +412,7 @@ export class Rush {
       p.items++;
       p.basket += s.value * this.rate * (p.vip ? RUSH.vipRate : 1);
       p.mood = 'happy';
-      p.timer = 0.75;
+      p.timer = 0.6;
       p.at = null;
       p.waited = 0;
       this.events.push({ kind: 'sale', shelf: s.id, x: p.x, y: p.y });

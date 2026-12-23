@@ -113,8 +113,10 @@ export class ShopView {
   constructor(
     canvas: HTMLCanvasElement,
     private make: MakeCanvas,
+    /** 测试用的平面画法，平时不传 */
+    flat?: THREE.WebGLRenderer,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = flat ?? new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const r = this.renderer;
     r.toneMapping = THREE.NeutralToneMapping;
     r.toneMappingExposure = 1;
@@ -125,7 +127,7 @@ export class ShopView {
     this.atlas = makeAtlas(make);
     this.mats = makeMaterials(this.atlas);
     this.floorTex = floorTexture(make);
-    this.scene.environment = this.mats.metal.envMap = makeEnvironment(r);
+    if (!flat) this.scene.environment = this.mats.metal.envMap = makeEnvironment(r);
 
     this.sun = new THREE.DirectionalLight('#fff', 2.5);
     this.sun.position.set(-7, 12, 5.5);
@@ -285,6 +287,7 @@ export class ShopView {
     const c = this.center(p);
     group.position.set(c.x, 0, c.z);
     group.rotation.y = ROT(p.rot);
+    group.userData.flat = ['', '#dfe5e2', '#d29a5b', '#2f7a68', '#ffc62e'][p.level];
     this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true;
     return { p, group, model, goods, fill: 1, shown: 1, pop, popFull: Math.max(pop, 0.001), next: null, wobble: 0, dead: false };
@@ -300,6 +303,7 @@ export class ShopView {
         this.shop.dispose();
       }
       this.shop = new Shop(g.board, this.mats, this.atlas, this.floorTex);
+      this.shop.group.userData.flat = 'floor';
       this.scene.add(this.shop.group);
       this.halos.clip(g.board.cols, g.board.rows);
       this.fitDirty = true;
@@ -408,6 +412,7 @@ export class ShopView {
         this.ghost = this.meshes(fixtureModel(this.atlas, s.typeId, s.level, s.variant), false).group;
         this.ghost.traverse((o) => (o.castShadow = false));
         const c = this.center(s);
+        this.ghost.userData.flat = '#8de0b4';
         this.ghost.position.set(c.x, 0.5, c.z);
         this.ghost.rotation.y = ROT(s.rot);
         this.scene.add(this.ghost);
@@ -563,7 +568,7 @@ export class ShopView {
     } else this.yaw = this.yawTo;
     if (this.fitDirty) this.fit();
     const keep = this.yaw;
-    if (this.sway) this.yaw += Math.sin(this.t * 0.35) * 0.16;
+    if (this.sway) this.yaw += Math.sin(this.t * 0.35) * 0.09;
     this.placeCamera();
     this.yaw = keep;
     this.shop?.faceCamera(this.yaw);
@@ -699,6 +704,7 @@ export class ShopView {
       }
     }
     this.fx.icons.end();
+    this.scene.userData.poses = poses;
     this.people.update(poses.slice(0, MAX_PEOPLE));
   }
 
@@ -752,7 +758,7 @@ export class ShopView {
       scene.add(halos.group);
     }
     const cam = new THREE.PerspectiveCamera(20, 1.1, 0.1, 60);
-    const r = Math.max(model.height * 0.62, Math.hypot(f.w, f.h) * 0.52) * (level === 4 ? 1.12 : 1.02);
+    const r = Math.max(model.height * 0.62, Math.hypot(f.w, f.h) * 0.52) * (level === 4 ? 0.94 : 1.02);
     const d = r / Math.tan((10 * Math.PI) / 180) / 0.98;
     const a = typeId === 'checkout' ? 0.5 : -0.55;
     cam.position.set(Math.sin(a) * d * 0.92, model.height * 0.46 + d * 0.38, Math.cos(a) * d * 0.92);

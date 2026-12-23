@@ -381,6 +381,10 @@ export const useStore = create<Store>((set, get) => ({
       if (checkoutCount(g) === 0) s.pickCard(CHECKOUT_UID);
       return false;
     }
+    if (g.placements.length === checkoutCount(g) && g.hand.some((c) => canAfford(g, c.typeId, c.level).ok)) {
+      s.showToast('店里还没有货架，先摆一两件');
+      return false;
+    }
     set({ rush: new Rush(g), screen: 'rush', draft: null, selectedId: null, selectedUid: null });
     return true;
   },

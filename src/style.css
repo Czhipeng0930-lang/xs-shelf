@@ -80,7 +80,7 @@ ol {
   overflow: hidden;
   pointer-events: none;
 }
-.fail {
+.nogl {
   position: absolute;
   inset: 0;
   display: grid;
@@ -133,6 +133,18 @@ ol {
 .who i {
   font-size: 13px;
   color: var(--soft);
+}
+.gear {
+  width: 46px;
+  justify-content: center;
+  padding: 0;
+  margin-left: auto;
+  margin-right: 8px;
+  pointer-events: auto;
+}
+.gear .ico {
+  width: 24px;
+  height: 24px;
 }
 .cash {
   padding: 0 18px 0 7px;
@@ -462,6 +474,11 @@ ol {
   font-size: 19px;
   line-height: 1.25;
 }
+.placing em.plain {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--soft);
+}
 .placing em.good {
   color: #e4502f;
 }
@@ -658,13 +675,13 @@ ol {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px;
-  padding: 4px 6px 0;
+  gap: 3px;
+  padding: 5px 0 0;
 }
 .crates i {
   position: relative;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 5px;
   background: #e8d8b4;
   overflow: hidden;
