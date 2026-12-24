@@ -23,6 +23,31 @@ add('dump',()=>{const s=S(),q=s.battle;say({sc:s.screen,mode:s.mode,lv:s.level,p
 let bot=0;add('bot on/off',()=>{if(bot){clearInterval(bot);bot=0;say('bot off');return}say('bot on');bot=setInterval(()=>{const s=S(),q=s.battle;if(!q||s.screen!='battle'||s.paused)return;if(q.phase=='perk'){if(!window.keep)q.pick(0);return}W().__bots.act(q,'skilled',Math.random())},500)});
 add('keep perk',()=>{window.keep=!window.keep;say('keep '+window.keep)});
 add('skip to wave',()=>{const n=+args()[0];const q=S().battle;let i=0;while(q.wave<n&&!q.over&&i++<40000){if(q.phase=='perk'){q.pick(0);continue}q.update(.033);if(i%15==0)W().__bots.act(q,'skilled',Math.random())}q.drain()});
+
+const card=i=>{const r=f.contentDocument.querySelector(`[data-card="${i}"]`).getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2}};
+const tapAt=async p=>{const el=f.contentDocument.elementFromPoint(p.x,p.y);P('pointerdown',p.x,p.y,el);await wait(40);P('pointerup',p.x,p.y,el);await wait(60)};
+const B=()=>S().battle;
+const set=(i,k,t)=>{B().bays[i]=k?{id:9000+Math.floor(Math.random()*9e4),kind:k,tier:t,paid:40,cool:0,stun:0,hot:0,sold:0,hits:0}:null};
+add('AUTO',async()=>{const R=[];const ok=(n,c)=>R.push((c?'ok ':'BAD ')+n);
+ S().start('level',5);await wait(300);B().coins=900;
+ await tapAt(card(0));ok('tap card buys',B().bays.some(Boolean));const n0=B().bays.findIndex(Boolean);
+ const e=B().bays.findIndex((x,i)=>!x&&B().rented[i]&&i!=n0);let p=at(e);let c=card(1);const o=B().offers[1];
+ await drag(c.x,c.y,p.x,p.y+lift);await wait(60);ok('drag card to bay '+e,B().bays[e]?.kind===o.kind);
+ set(0,'snack',2);set(1,'snack',2);await wait(80);let a=at(0),q=at(1);await drag(a.x,a.y,q.x,q.y+lift);await wait(60);ok('merge by drag',B().bays[1]?.tier===3&&!B().bays[0]);
+ set(0,'drink',1);await wait(80);a=at(0);q=at(1);await drag(a.x,a.y,q.x,q.y+lift);await wait(60);ok('swap by drag',B().bays[1]?.kind==='drink'&&B().bays[0]?.kind==='snack');
+ a=at(1);const c0=B().coins;await drag(a.x,a.y,200,740,1);await wait(60);ok('bin shows',!!S().holding&&!!f.contentDocument.querySelector('.bin.on'));P('pointerup',200,740);await wait(60);ok('sold +'+(B().coins-c0),!B().bays[1]&&B().coins>c0&&!S().holding);
+ a=at(2);await tapAt(a);ok('rent bay 2',B().rented[2]);
+ a=at(0);await tapAt(a);ok('shout',B().bays[0].hot>0&&B().shoutT>0);
+ a=at(0);await drag(a.x,a.y,380,150);await wait(50);ok('drop on nothing keeps',!!B().bays[0]);
+ f.contentDocument.querySelector('[data-call]').click();await wait(100);ok('call wave',B().wave===1);
+ f.contentDocument.querySelector('[aria-label="暂停"]').click();await wait(80);const t=B().t;await wait(300);ok('pause stops',B().t===t);S().setPaused(false);
+ B().fever=99;await wait(150);f.contentDocument.querySelector('[data-sale]').click();await wait(50);ok('sale',B().feverT>0);
+ S().toggleSpeed();const t2=B().t;await wait(600);R.push('x2 rate '+((B().t-t2)/.6).toFixed(2));S().toggleSpeed();
+ say(R.join('\n'))});
+add('look',()=>{f.contentWindow.location.hash});
+add('perk now',()=>{const b=B();b.guests.length=0;b.wave=2;b.phase='wave';b.queue=[];b.waveT=9;b.update(.01)});
+add('win now',()=>{const b=B();b.guests.length=0;b.wave=b.def.waves;b.phase='wave';b.queue=[];b.hearts=4;b.leaks={fast:1};b.sold={snack:300,drink:120};b.bestTier=4;b.update(.01)});
+add('lose now',()=>{const b=B();b.wave=b.def.waves-1;b.hearts=1;b.phase='wave';b.leaks={cart:2,normal:1};b.sold={snack:300,drink:120};b.guests.push({id:1,kind:'cart',want:9,full:10,dist:99,x:1,y:1,face:0,armor:0,speed:1,slow:0,slowT:0,taste:0,coins:1,trick:9,bump:0});b.update(.01)});
 add('wipe',()=>{W().localStorage.clear();W().location.reload()});
 add('save',()=>{W().localStorage.setItem('xs-shelf-merge-v1',JSON.stringify({v:1,music:false,seen:[],stars:{1:3,2:3,3:2,4:1,5:2,6:3},tickets:140,ranks:{snack:2},deck:['snack','drink','promo','chill'],endless:9,daily:{seed:0,wave:0},runs:9}));W().location.reload()});
 </script>
