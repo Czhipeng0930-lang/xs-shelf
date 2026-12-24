@@ -1,23 +1,28 @@
-<!DOCTYPE html><meta charset=utf-8><title>phone</title><style>body{margin:0;background:#888;font:14px sans-serif}iframe{border:0;display:block;margin:0 auto}#b{position:fixed;left:8px;top:8px;width:170px}button{display:block;margin:6px 0;width:160px;padding:8px}</style>
-<div id=b></div><iframe id=f width=390 height=844 src="index.html#flat"></iframe>
+<!DOCTYPE html><meta charset=utf-8><title>phone</title><style>body{margin:0;background:#888;font:14px sans-serif}iframe{border:0;display:block;margin:0 auto}#b{position:fixed;left:8px;top:8px;width:200px}button{margin:3px 0;padding:7px}pre{white-space:pre-wrap;font-size:12px;background:#fff}</style>
+<div id=b><input id=inp style="width:180px" placeholder="args"></div><iframe id=f width=390 height=844 src="index.html#flat"></iframe>
 <script>
-const W=()=>f.contentWindow,S=()=>W().__store,E=()=>W().__engine;
-function best(s,t){let b=null;for(const r of[0,1,2,3])for(let y=0;y<s.board.rows;y++)for(let x=0;x<s.board.cols;x++){const n=E().place(s,t,1,x,y,r);if(n&&(!b||n.preview.total>b.preview.total))b=n}return b}
-function prep(s){const e=E();if(s.promoOffer)s=e.pickPromo(s,s.promoOffer[0]);if(!e.checkoutCount(s))s=best(s,'checkout');
- for(let g=0;g<12&&e.quotaLeft(s)>0;g++){let bb=null;for(const c of s.hand){const n=best(s,c.typeId);if(n&&(!bb||n.preview.total>bb.preview.total))bb=n}if(!bb||bb.preview.total<=s.preview.total+8)break;s=bb}
- for(let g=0;g<40;g++){let bu=null,br=0;for(const p of s.placements){const u=e.canUpgrade(s,p.id);if(!u.ok)continue;const n=e.upgradeFixture(s,p.id),r=(n.preview.total-s.preview.total)/u.price;if(r>br){br=r;bu=n}}if(!bu)break;s=bu}return s}
-const sel=()=>+(stg.value||1);function to(day,ready){let s=sel()?E().newGame('chapter',154,sel()):E().newGame('endless',154);while(s.day<day&&!s.finished){s=prep(s);s=E().openStore(s,Math.round(s.preview.total*1.4))}if(ready)s=prep(s);S().setState({game:s,screen:'prep',result:null,rush:null,helpOpen:false,draft:null,selectedId:null,selectedUid:null})}
-const add=(t,fn)=>{const x=document.createElement('button');x.textContent=t;x.onclick=()=>{try{fn()}catch(e){document.title='ERR '+e.message}};b.append(x)};
-const stg=document.createElement('input');stg.placeholder='stage';stg.style.width='60px';b.append(stg);add('day2 promo',()=>to(2));add('day3 raw',()=>to(3));add('day5 ready',()=>to(5,1));add('day7 ready',()=>to(7,1));add('day7 raw',()=>to(7));
-add('unlock',()=>{const k='xs-shelf-3d-v1',d=JSON.parse(W().localStorage.getItem(k)||'{"v":1}');d.best={'chapter-1':{revenue:22000,stars:2},'chapter-2':{revenue:12000,stars:1},'chapter-3':{revenue:60000,stars:3}};W().localStorage.setItem(k,JSON.stringify(d));f.contentWindow.location.reload()});add('wipe',()=>{W().localStorage.clear();f.contentWindow.location.reload()});add('day20 ready',()=>to(20,1));add('visit',()=>{f.src='about:blank';setTimeout(()=>f.src='index.html#flatc2-154.dVNbDsMwCLvLvvkIISHtWareYff_Go-E0m3VpMwWLTYOPY4CGyAU_Z0grAhrwInVYCQMoacazxrD691eAjpwYfkn0NNfqXL6K1UYyelsmNSq-ZNiZbar2i5AB-y0x4McTdSRtqJgLBNVY2wCf1rSArzAcJGKZTP3l5SeLiUebGiXUsZSy2yEVCgEsHgU7C5Ffb9yRNgBQ7LJBDnjVdN4RCJNPmbtJtCfQcx7H1zBtgCWQDittjEslSvkEqaUyWVMUxp5DfuaSouajkbKH6UtmhtIZr5sGYobxZgeV76t56vxLVg7kbdnaK5ps_KXMHR_fgK69ON264pqo3KeHw',200)});add('dump',()=>{const s=S().getState();b.append(JSON.stringify({sc:s.screen,day:s.game?.day,coins:s.game?.coins,fin:s.game?.finished,tot:s.game?.totalRevenue,p:s.game?.placements.map(p=>p.typeId+p.level).join()}))});
-
-const C=()=>{const c=f.contentDocument.querySelector('canvas');c.setPointerCapture=()=>{};return c};
-const P=(t,x,y,id=1)=>C().dispatchEvent(new (W().PointerEvent)(t,{pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true,pointerType:'touch',isPrimary:id==1,button:0}));
+const W=()=>f.contentWindow,S=()=>W().__store.getState(),V=()=>W().__view();
+const out=document.createElement('pre');b.append(out);const say=x=>{out.textContent=typeof x=='string'?x:JSON.stringify(x)};
+const add=(t,fn)=>{const x=document.createElement('button');x.textContent=t;x.onclick=async()=>{try{await fn()}catch(e){say('ERR '+e.message)}};b.insertBefore(x,out)};
+const args=()=>inp.value.split(',');
+const C=()=>f.contentDocument.querySelector('canvas');
+const P=(t,x,y,el)=>(el||f.contentDocument.elementFromPoint(x,y)||C()).dispatchEvent(new (W().PointerEvent)(t,{pointerId:1,clientX:x,clientY:y,bubbles:true,cancelable:true,pointerType:'touch',isPrimary:true,button:0}));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function drag(x,y,X,Y,hold){P('pointerdown',x,y);await wait(hold||30);for(let i=1;i<=12;i++){P('pointermove',x+(X-x)*i/12,y+(Y-y)*i/12);await wait(16)}P('pointerup',X,Y)}
-const inp=document.createElement('input');inp.placeholder='x,y[,X,Y]';inp.style.width='150px';b.append(inp);
-const v=()=>inp.value.split(',').map(Number);
-add('tap',()=>{const[x,y]=v();P('pointerdown',x,y);P('pointerup',x,y)});add('drag',()=>drag(...v()));add('longdrag',()=>drag(...v(),700));
-add('pinch',async()=>{P('pointerdown',170,300,1);P('pointerdown',220,300,2);for(let i=1;i<=10;i++){P('pointermove',170-8*i,300,1);P('pointermove',220+8*i,300,2);await wait(16)}P('pointerup',90,300,1);P('pointerup',300,300,2)});
-let bot=0;add('rush bot',()=>{clearInterval(bot);bot=setInterval(()=>{const r=S().getState().rush;if(!r)return;for(const h of r.shelves)if(h.charged){r.goldRush(h.id);return}const c=r.shelves.filter(h=>r.needs(h)!=='ok').sort((a,b)=>a.stock-b.stock)[0];c&&r.restock(c.id)},600)});
+async function drag(x,y,X,Y,stay){const el=f.contentDocument.elementFromPoint(x,y);P('pointerdown',x,y,el);await wait(40);for(let i=1;i<=10;i++){P('pointermove',x+(X-x)*i/10,y+(Y-y)*i/10,el);await wait(16)}if(stay)return;P('pointerup',X,Y,el)}
+const at=i=>V().project(V().bayWorld(i,.4));
+const lift=46;
+add('level',()=>S().start('level',+args()[0]||1));add('daily',()=>S().start('daily'));add('endless',()=>S().start('endless'));
+add('card tap',async()=>{const r=f.contentDocument.querySelector(`[data-card="${args()[0]}"]`).getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;const el=f.contentDocument.elementFromPoint(x,y);P('pointerdown',x,y,el);await wait(50);P('pointerup',x,y,el)});
+add('card->bay',async()=>{const[i,j]=args().map(Number);const r=f.contentDocument.querySelector(`[data-card="${i}"]`).getBoundingClientRect();const p=at(j);await drag(r.left+r.width/2,r.top+40,p.x,p.y+lift)});
+add('bay->bay',async()=>{const[i,j]=args().map(Number);const a=at(i),q=at(j);await drag(a.x,a.y,q.x,q.y+lift)});
+add('hold bay->bay',async()=>{const[i,j]=args().map(Number);const a=at(i),q=at(j);await drag(a.x,a.y,q.x,q.y+lift,1)});
+add('hold bay->bin',async()=>{const a=at(+args()[0]);await drag(a.x,a.y,200,740,1)});add('release',()=>P('pointerup',200,740));
+add('tap bay',async()=>{const a=at(+args()[0]);P('pointerdown',a.x,a.y);await wait(40);P('pointerup',a.x,a.y)});
+add('coins',()=>{S().battle.coins+=+args()[0]||500});add('hurt',()=>{S().battle.hearts=Math.max(1,S().battle.hearts-(+args()[0]||1))});
+add('dump',()=>{const s=S(),q=s.battle;say({sc:s.screen,mode:s.mode,lv:s.level,ph:q?.phase,w:q?.wave,h:q?.hearts,c:q?.coins,t:q&&+q.t.toFixed(1),g:q?.guests.length,bays:q?.bays.map(x=>x?x.kind[0]+x.kind[1]+x.tier:'-').join(' '),off:q?.offers.map(o=>o.kind+o.tier).join(),res:s.result,hold:s.holding,toast:s.toast})});
+let bot=0;add('bot on/off',()=>{if(bot){clearInterval(bot);bot=0;say('bot off');return}say('bot on');bot=setInterval(()=>{const s=S(),q=s.battle;if(!q||s.screen!='battle'||s.paused)return;if(q.phase=='perk'){if(!window.keep)q.pick(0);return}W().__bots.act(q,'skilled',Math.random())},500)});
+add('keep perk',()=>{window.keep=!window.keep;say('keep '+window.keep)});
+add('skip to wave',()=>{const n=+args()[0];const q=S().battle;let i=0;while(q.wave<n&&!q.over&&i++<40000){if(q.phase=='perk'){q.pick(0);continue}q.update(.033);if(i%15==0)W().__bots.act(q,'skilled',Math.random())}q.drain()});
+add('wipe',()=>{W().localStorage.clear();W().location.reload()});
+add('save',()=>{W().localStorage.setItem('xs-shelf-merge-v1',JSON.stringify({v:1,music:false,seen:[],stars:{1:3,2:3,3:2,4:1,5:2,6:3},tickets:140,ranks:{snack:2},deck:['snack','drink','promo','chill'],endless:9,daily:{seed:0,wave:0},runs:9}));W().location.reload()});
 </script>
