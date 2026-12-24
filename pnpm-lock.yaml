@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      fflate:
-        specifier: ^0.8.2
-        version: 0.8.3
       react:
         specifier: ^19.1.0
         version: 19.3.0

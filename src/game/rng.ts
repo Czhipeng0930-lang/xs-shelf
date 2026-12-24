@@ -30,13 +30,6 @@ export function createRng(seed: number): Rng {
   return rng;
 }
 
-/** 复制一个独立的随机数生成器（状态相同、互不影响） */
-export function forkRng(src: Rng): Rng {
-  const r = createRng(0);
-  r.state = src.state;
-  return r;
-}
-
 export function hashString(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
@@ -49,12 +42,4 @@ export function hashString(s: string): number {
 /** 每日挑战种子：YYYYMMDD（本地时区） */
 export function dailySeed(date = new Date()): number {
   return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
-}
-
-export function dailyNumber(seed: number): number {
-  const y = Math.floor(seed / 10000);
-  const m = Math.floor((seed % 10000) / 100);
-  const d = seed % 100;
-  const epoch = Date.UTC(2026, 0, 1);
-  return Math.floor((Date.UTC(y, m - 1, d) - epoch) / 86400000) + 1;
 }

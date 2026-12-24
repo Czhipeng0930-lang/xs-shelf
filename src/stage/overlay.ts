@@ -1,12 +1,6 @@
 import type * as THREE from 'three';
 import type { ShopView } from '../three/view';
 
-interface Bubble {
-  el: HTMLButtonElement;
-  kind: string;
-  at: THREE.Vector3;
-}
-
 interface Float {
   el: HTMLDivElement;
   at: THREE.Vector3;
@@ -14,79 +8,69 @@ interface Float {
   max: number;
 }
 
-/** 跟着 3D 位置走的网页元素：补货按钮、飘起来的钱数。位置每帧直接改，不走 React */
+/** 跟着 3D 位置走的网页元素：飘起来的钱数、货位租金牌、新手的小手。位置每帧直接改，不走 React */
 export class Overlay {
-  private bubbles = new Map<string, Bubble>();
   private floats: Float[] = [];
   private pool: HTMLDivElement[] = [];
+  private tags = new Map<string, { el: HTMLDivElement; at: THREE.Vector3; key: string }>();
+  private hand: HTMLDivElement | null = null;
 
-  private tagEl: HTMLDivElement | null = null;
-  private tagAt: THREE.Vector3 | null = null;
-  private tagHtml = '';
+  constructor(private root: HTMLElement) {}
 
-  constructor(
-    private root: HTMLElement,
-    private onTap: (id: string) => void,
-  ) {}
-
-  /** 同一件货架只留一个气泡；kind 变了才换内容 */
-  bubble(id: string, kind: string | null, html: string, at: THREE.Vector3 | null) {
-    const b = this.bubbles.get(id);
-    if (!kind || !at) {
-      if (b) {
-        b.el.remove();
-        this.bubbles.delete(id);
-      }
-      return;
-    }
-    if (b) {
-      b.at.copy(at);
-      if (b.kind !== kind) {
-        b.kind = kind;
-        b.el.className = `bub ${kind}`;
-        b.el.innerHTML = html;
-      }
-      return;
-    }
-    const el = document.createElement('button');
-    el.className = `bub ${kind}`;
-    el.innerHTML = html;
-    el.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      this.onTap(id);
-    });
-    this.root.append(el);
-    this.bubbles.set(id, { el, kind, at: at.clone() });
-  }
-
-  /** 摆货架时跟着走的说明牌：一眼看到多赚多少 */
-  tag(html: string | null, cls: string, at: THREE.Vector3 | null) {
+  /** 同一个 id 只留一块牌子；html 是 null 就撤掉 */
+  tag(id: string, html: string | null, at?: THREE.Vector3, cls = '') {
+    const old = this.tags.get(id);
     if (!html || !at) {
-      this.tagEl?.remove();
-      this.tagEl = null;
-      this.tagHtml = '';
+      old?.el.remove();
+      this.tags.delete(id);
       return;
     }
-    if (!this.tagEl) {
-      this.tagEl = document.createElement('div');
-      this.root.append(this.tagEl);
-    }
-    this.tagAt = at;
     const key = cls + html;
-    if (key === this.tagHtml) return;
-    this.tagHtml = key;
-    this.tagEl.className = `gain ${cls}`;
-    this.tagEl.innerHTML = html;
+    if (old && old.key === key) {
+      old.at = at;
+      return;
+    }
+    const el = old?.el ?? document.createElement('div');
+    el.className = `tag ${cls}`;
+    el.innerHTML = html;
+    if (!old) this.root.append(el);
+    this.tags.set(id, { el, at, key });
   }
 
-  clearBubbles() {
-    for (const b of this.bubbles.values()) b.el.remove();
-    this.bubbles.clear();
+  clear() {
+    for (const t of this.tags.values()) t.el.remove();
+    this.tags.clear();
+    for (const f of this.floats) f.el.remove();
+    this.floats = [];
+    this.point(null);
+  }
+
+  /** 新手引导的小手：从 a 划到 b；a、b 一样就是原地点 */
+  point(p: { a: { x: number; y: number }; b: { x: number; y: number } } | null, t = 0) {
+    if (!p) {
+      this.hand?.remove();
+      this.hand = null;
+      return;
+    }
+    if (!this.hand) {
+      this.hand = document.createElement('div');
+      this.hand.className = 'hand';
+      this.hand.innerHTML = '<svg viewBox="0 0 48 48"><path d="M17 23V9a4 4 0 0 1 8 0v11l12 3a5 5 0 0 1 4 6l-2 9a7 7 0 0 1-7 6H22a8 8 0 0 1-6-3L7 30a4 4 0 0 1 6-5z" fill="#fffaf0" stroke="#17463c" stroke-width="3" stroke-linejoin="round"/></svg>';
+      this.root.append(this.hand);
+    }
+    const same = Math.hypot(p.a.x - p.b.x, p.a.y - p.b.y) < 4;
+    const u = (t % 1.5) / 1.5;
+    const k = same ? 0 : Math.max(0, Math.min(1, (u - 0.18) / 0.56));
+    const e = k * k * (3 - 2 * k);
+    const x = p.a.x + (p.b.x - p.a.x) * e;
+    const y = p.a.y + (p.b.y - p.a.y) * e;
+    const press = same ? 1 + Math.sin(t * 7) * 0.09 : u < 0.12 ? 1.15 - u : 1;
+    this.hand.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${press.toFixed(3)})`;
+    this.hand.style.opacity = same ? '1' : String(u > 0.86 ? (1 - u) / 0.14 : 1);
   }
 
   float(text: string, at: THREE.Vector3, cls = '', max = 1.1) {
-    if (this.floats.length > 18) return;
+    if (this.floats.length > 16) return;
     const el = this.pool.pop() ?? document.createElement('div');
     el.className = `flo ${cls}`;
     el.textContent = text;
@@ -96,21 +80,9 @@ export class Overlay {
 
   update(view: ShopView, dt: number) {
     const box = view.safe;
-    if (this.tagEl && this.tagAt) {
-      const p = view.project(this.tagAt);
-      const half = this.tagEl.offsetWidth / 2 + 8;
-      const x = Math.max(half, Math.min(view.width - half, p.x));
-      const y = Math.max(box.y0 + 12, Math.min(box.y1, p.y));
-      this.tagEl.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
-    }
-    for (const b of this.bubbles.values()) {
-      const p = view.project(b.at);
-      // 货架在画面外时，气泡贴在边上，照样能点
-      const q = { x: Math.max(box.x0, Math.min(box.x1, p.x)), y: Math.max(box.y0, Math.min(box.y1, p.y)) };
-      b.el.classList.toggle('edge', Math.hypot(q.x - p.x, q.y - p.y) > 14);
-      p.x = q.x;
-      p.y = q.y;
-      b.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%)`;
+    for (const t of this.tags.values()) {
+      const p = view.project(t.at);
+      t.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`;
     }
     this.floats = this.floats.filter((f) => {
       f.t += dt;
@@ -122,7 +94,8 @@ export class Overlay {
       }
       const p = view.project(f.at);
       const pop = k < 0.15 ? 0.6 + (k / 0.15) * 0.5 : 1.1 - Math.min(0.1, (k - 0.15) * 0.5);
-      f.el.style.transform = `translate(${p.x.toFixed(1)}px,${(p.y - k * 46).toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`;
+      const x = Math.max(box.x0, Math.min(box.x1, p.x));
+      f.el.style.transform = `translate(${x.toFixed(1)}px,${(Math.max(box.y0, p.y) - k * 46).toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`;
       f.el.style.opacity = String(k < 0.65 ? 1 : 1 - (k - 0.65) / 0.35);
       return true;
     });

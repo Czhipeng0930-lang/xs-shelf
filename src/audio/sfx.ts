@@ -50,15 +50,25 @@ class Sfx {
     this.tone(988, 0, 0.07, 'square', 0.12);
     this.tone(1319, 0.06, big ? 0.3 : 0.16, 'square', 0.13);
   }
-  /** 连击越高，音越高 */
-  restock(combo: number) {
-    const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
-    const n = 392 * Math.pow(2, scale[Math.min(combo, 10)] / 12);
-    this.tone(n, 0, 0.13, 'triangle', 0.55);
-    this.tone(n * 1.5, 0.05, 0.16, 'triangle', 0.35);
+  private lastHit = 0;
+  /** 货递到手上：很轻的一声，密了就少响几下 */
+  hit(heavy: boolean) {
+    const now = this.ctx?.currentTime ?? 0;
+    if (now - this.lastHit < (heavy ? 0.05 : 0.07)) return;
+    this.lastHit = now;
+    if (heavy) this.tone(150, 0, 0.12, 'sine', 0.42, 0.6);
+    else this.tone(620 + Math.random() * 240, 0, 0.05, 'triangle', 0.13, 1.3);
   }
-  save() {
-    [659, 988, 1319].forEach((f, i) => this.tone(f, i * 0.05, 0.22, 'triangle', 0.45));
+  shout() {
+    this.tone(440, 0, 0.09, 'square', 0.16, 1.4);
+    this.tone(660, 0.1, 0.16, 'square', 0.16, 1.15);
+  }
+  /** 大老板进门 */
+  alarm() {
+    [196, 196, 147].forEach((f, i) => this.tone(f, i * 0.22, 0.3, 'sawtooth', 0.22, 0.92));
+  }
+  over() {
+    [392, 330, 262, 196].forEach((f, i) => this.tone(f, i * 0.17, 0.34, 'triangle', 0.42, 0.95));
   }
   lost() {
     this.tone(330, 0, 0.16, 'triangle', 0.35, 0.8);
@@ -74,14 +84,6 @@ class Sfx {
   }
   star(i: number) {
     [659, 784, 1047].slice(0, i + 1).forEach((f, k) => this.tone(f, k * 0.09, 0.4, 'triangle', 0.45));
-  }
-  /** 推车大客户进门 */
-  cart() {
-    [523, 659, 523, 784].forEach((f, i) => this.tone(f, i * 0.1, 0.16, 'triangle', 0.42));
-  }
-  shutter() {
-    this.tone(1800, 0, 0.03, 'square', 0.2);
-    this.tone(900, 0.07, 0.05, 'square', 0.2);
   }
   bell() {
     this.tone(1175, 0, 0.5, 'sine', 0.4);

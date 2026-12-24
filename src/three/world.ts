@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { hasPower } from '../game/grid';
 import type { Board, Dir } from '../game/types';
-import type { Theme } from '../game/stages';
+import type { Theme } from '../game/levels';
 import { FONT, drawShopSign, type MakeCanvas } from './atlas';
 import { Geo } from './geo';
 import type { Materials } from './materials';
@@ -421,6 +420,7 @@ export class Shop {
     const raise = (dir: Dir) => {
       const len = dir % 2 === 0 ? cols : rows;
       const gaps: [number, number][] = dir === 2 ? [[door0 - X, door1 - X]] : [];
+      if (dir === 0) gaps.push([-(board.entryX + 1 - X), -(board.entryX - X)]);
       const seg: [number, number][] = [];
       let from = -len / 2 - T;
       for (const [g0, g1] of gaps) {
@@ -451,18 +451,14 @@ export class Shop {
             g.box(0.05, 0.64, 0.045, x, 1.2, 0.008, '#fffaf0');
           }
         }
-        // 电源墙：黄色带 + 插座，冷柜背靠这里
-        for (let k = 0; k < len; k++) {
-          const along = dir === 0 ? k : dir === 1 ? k : dir === 2 ? len - 1 - k : len - 1 - k;
-          const cx = dir === 1 ? cols - 1 : dir === 3 ? 0 : along;
-          const cy = dir === 0 ? 0 : dir === 2 ? rows - 1 : along;
-          if (!hasPower(board, cx, cy, dir)) continue;
-          const x = k - len / 2 + 0.5;
-          const y = high ? 0.6 : 0.13;
-          g.box(1, high ? 0.36 : 0.13, 0.03, x, y, 0.014, '#ffd45e');
+        // 后墙的进门口：绿色门框，顾客从这儿来
+        if (dir === 0) {
+          const x = board.entryX + 0.5 - X;
+          const top = high ? h : 0.36;
+          for (const s of [-1, 1]) g.box(0.09, top, T + 0.08, x + s * 0.5, 0, -T / 2, '#27a567', 0.02);
           if (high) {
-            g.box(0.24, 0.2, 0.03, x, y + 0.08, 0.03, '#fffbe8', 0.01);
-            for (const s of [-1, 1]) g.box(0.025, 0.07, 0.01, x + s * 0.045, y + 0.145, 0.05, '#5a4a2a');
+            g.box(1.1, 0.42, T + 0.1, x, h - 0.4, -T / 2, '#27a567', 0.03);
+            for (let i = 0; i < 3; i++) g.box(0.13, 0.05, 0.03, x - 0.2 + i * 0.2, h - 0.22, 0.03, '#eafff2', 0.01);
           }
         }
         const mesh = new THREE.Mesh(g.build(), m.body);

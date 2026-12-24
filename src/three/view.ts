@@ -1,31 +1,20 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { footprint } from '../game/catalog';
-import type { GameState } from '../game/engine';
-import { idx } from '../game/grid';
-import type { Rush } from '../game/rush';
-import { themeOf } from '../game/stages';
-import type { FixtureTypeId, Level, Placement, Rot } from '../game/types';
+import type { Battle, Guest } from '../game/battle';
+import { KINDS, looksOf, type KindId, type Tier } from '../game/kinds';
+import type { LevelDef } from '../game/levels';
+import { bayCenter } from '../game/maps';
+import type { FixtureTypeId, Level } from '../game/types';
 import { makeAtlas, type Atlas, type MakeCanvas } from './atlas';
+import { Bars } from './bars';
 import { Fx, Halos } from './fx';
 import { fixtureModel, type FixtureModel } from './fixtures';
-import { Geo, shareGeometry } from './geo';
+import { Geo } from './geo';
+import { GOODS, PRODUCE, type GoodId } from './goods';
+import { Lane } from './lane';
 import { FloorMarks } from './marks';
 import { makeEnvironment, makeMaterials, type Materials } from './materials';
 import { MAX_PEOPLE, PeopleMesh, type Pose } from './people';
 import { Shop, Street, blobTexture, floorTexture } from './world';
-
-export interface GhostSpec {
-  typeId: FixtureTypeId;
-  level: Level;
-  variant: number;
-  x: number;
-  y: number;
-  rot: Rot;
-  ok: boolean;
-  /** 正在挪动的那件先藏起来 */
-  movingId?: string;
-}
 
 export interface Insets {
   top: number;
@@ -33,27 +22,34 @@ export interface Insets {
 }
 
 interface Node {
-  p: Placement;
+  /** 货架编号 + 等级：变了就是换了一件 */
+  id: number;
+  bay: number;
+  kind: KindId;
+  tier: Tier;
   group: THREE.Group;
   model: FixtureModel;
-  goods: THREE.Mesh | null;
-  /** 架体、金属、发光三块，营业时并到一起画 */
-  parts: (THREE.Mesh | null)[];
-  fill: number;
-  shown: number;
-  /** 弹跳动画剩余时间 */
   pop: number;
   popFull: number;
-  /** 升级动画：到一半时换模型 */
-  next: Placement | null;
-  wobble: number;
-  dead: boolean;
+  kick: number;
+  x: number;
+  z: number;
 }
 
+/** 模型占地，算光晕和小图取景用 */
+const SIZE: Record<FixtureTypeId, { w: number; h: number }> = {
+  'double-gondola': { w: 2, h: 1 }, 'single-wall': { w: 2, h: 1 }, endcap: { w: 1, h: 1 }, 'promo-display': { w: 1, h: 1 }, 'warehouse-rack': { w: 3, h: 1 },
+  'upright-chiller': { w: 2, h: 1 }, 'island-freezer': { w: 2, h: 1 }, 'wood-display': { w: 2, h: 2 }, checkout: { w: 2, h: 1 },
+};
+/** 都塞进 2×1 的货位里 */
+const FIT: Partial<Record<FixtureTypeId, [number, number, number]>> = { 'warehouse-rack': [0.66, 0.84, 0.95], 'wood-display': [0.68, 0.74, 0.6], endcap: [1.18, 1.06, 1.12], 'promo-display': [1.12, 1, 1.02] };
+/** 每种货架往外递什么 */
+const THROW: Record<KindId, { good: GoodId; size: number }> = {
+  snack: { good: 'chips1', size: 1.5 }, drink: { good: 'soda', size: 1.2 }, promo: { good: 'can1', size: 1.5 }, chill: { good: 'milk1', size: 1.2 },
+  bulk: { good: 'rice', size: 1.7 }, daily: { good: 'tis1', size: 1.4 }, fresh: { good: 'jam', size: 1.7 }, ice: { good: 'ice1', size: 1.5 },
+};
 /** 店外同时有几个路人 */
-const STROLL = 5;
-
-const ROT = (r: Rot) => -(Math.PI / 2) * r;
+const STROLL = 3;
 
 /** 一天里的光：早上 → 中午 → 傍晚 → 入夜 */
 const SKY = [
@@ -63,23 +59,35 @@ const SKY = [
   { sun: '#8398f2', k: 0.9, hemi: '#a09fe2', low: '#a5847c', h: 1.34, env: 0.22, glow: 0.42 },
 ];
 
+export interface Hold {
+  /** 从哪个货位拿起来的；从卡片拖出来的是 -1 */
+  from: number;
+  kind: KindId;
+  tier: Tier;
+  /** 手指底下的货位 */
+  over: number | null;
+  /** 世界坐标 */
+  x: number;
+  z: number;
+}
+
+/** 一间店的 3D 画面。只读 Battle，不改它 */
 export class ShopView {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(24, 1, 1, 120);
   readonly fx: Fx;
-  yaw = 0.2;
+  yaw = 0.13;
   zoom = 1;
   pan = new THREE.Vector2();
   /** 首页展示时镜头轻轻摇 */
   sway = false;
-  /** 自动镜头开着时，营业中左右轻轻晃一点，立体感更强 */
-  drift = false;
   drawCalls = 0;
   triangles = 0;
+  /** 正拖着的那件 */
+  hold: Hold | null = null;
 
-  private yawTo = 0.2;
-  private pitch = 0.88;
+  private pitch = 1.02;
   private W = 1;
   private H = 1;
   private dpr = 1;
@@ -95,38 +103,29 @@ export class ShopView {
   private people: PeopleMesh;
   private halos: Halos;
   private marks: FloorMarks;
-  /** 营业时货架不会动，全店架体并成三次绘制 */
-  private baked: THREE.Mesh[] = [];
-  /** 0 全开，1 省一点，2 最省 */
-  private lite = 0;
-  private decor = 0;
-  private nodes = new Map<string, Node>();
-  private game: GameState | null = null;
-  private rush: Rush | null = null;
+  private bars = new Bars();
+  private lane = new Lane();
+  private throwers: Record<string, THREE.InstancedMesh> = {};
+  private nodes = new Map<number, Node>();
+  private battle: Battle | null = null;
+  private def: LevelDef | null = null;
   private ghost: THREE.Group | null = null;
   private ghostKey = '';
-  private ghostSpec: GhostSpec | null = null;
-  private pad: THREE.Mesh;
-  private ring: THREE.Mesh;
-  private heat: THREE.InstancedMesh;
-  private steps: THREE.InstancedMesh;
-  private selected: string | null = null;
+  private lite = 0;
+  private decor = 0;
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private phase = 0;
   private phaseTo = 0;
   private t = 0;
-  private walkT = new Map<number, number>();
-  private boxes: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; id: string }[] = [];
-  private boxGeo: THREE.BufferGeometry;
   private shake = 0;
-  private driftK = 0;
   private gold = 0;
   private twinkleT = 0;
   private thumbs = new Map<string, string>();
   private ray = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private showHeat = true;
+  /** 店员正在哪件货架旁边吆喝 */
+  private clerk = { x: 0, z: 0, bay: -1, t: 0 };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -155,8 +154,8 @@ export class ShopView {
     this.sun.shadow.normalBias = 0.025;
     this.sun.shadow.radius = 3;
     const c = this.sun.shadow.camera;
-    c.left = c.bottom = -13;
-    c.right = c.top = 13;
+    c.left = c.bottom = -12;
+    c.right = c.top = 12;
     c.near = 1;
     c.far = 40;
     this.hemi = new THREE.HemisphereLight('#fff', '#d8b78c', 1);
@@ -167,26 +166,19 @@ export class ShopView {
     this.fx = new Fx(make);
     this.halos = new Halos(make);
     this.marks = new FloorMarks(make);
-    this.scene.add(this.people.group, this.fx.group, this.halos.group, this.marks.group);
-
-    this.pad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#35d07f', transparent: true, opacity: 0.75, depthWrite: false }));
-    this.pad.renderOrder = 4;
-    this.pad.visible = false;
-    this.ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false }));
-    this.ring.renderOrder = 3;
-    this.ring.visible = false;
-    this.heat = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false }), 24 * 16);
-    this.heat.renderOrder = 1;
-    this.heat.frustumCulled = false;
-    this.steps = new THREE.InstancedMesh(new THREE.CircleGeometry(0.075, 10).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff8a3d', transparent: true, opacity: 0.85, depthWrite: false }), 24 * 16 * 2);
-    this.steps.renderOrder = 2;
-    this.steps.frustumCulled = false;
-    this.scene.add(this.pad, this.ring, this.heat, this.steps);
-
-    const b = new Geo();
-    b.box(0.46, 0.34, 0.36, 0, -0.17, 0, '#d39a5c', 0.02, undefined, '');
-    b.box(0.09, 0.346, 0.366, 0, -0.173, 0, '#f0dcb0', 0, undefined, '');
-    this.boxGeo = b.build();
+    this.scene.add(this.people.group, this.fx.group, this.halos.group, this.marks.group, this.bars.group, this.lane.group);
+    for (const [k, o] of Object.entries(THROW)) {
+      const g = new Geo();
+      const good = GOODS[o.good];
+      if (k === 'fresh') g.at(0, 0, 0, 0, () => PRODUCE.apple.draw(g, 0, 0, 0, 0), o.size);
+      else g.at(0, (-good.h * o.size) / 2, 0, 0, () => good.draw(g, this.atlas, 0, 0, 0), o.size);
+      const m = new THREE.InstancedMesh(g.build(), this.mats.body, 48);
+      m.count = 0;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.throwers[k] = m;
+      this.scene.add(m);
+    }
     this.applySky(0);
   }
 
@@ -207,12 +199,6 @@ export class ShopView {
     this.fitDirty = true;
   }
 
-  /** 转 90 度，顺便回到能看见全店的大小 */
-  turn() {
-    this.resetView();
-    this.yawTo += Math.PI / 2;
-  }
-
   get width() {
     return this.W;
   }
@@ -223,12 +209,12 @@ export class ShopView {
   }
 
   private fit() {
-    const board = this.game?.board;
+    const board = this.def?.map.board;
     const X = (board?.cols ?? 8) / 2 + 0.35;
     const Z = (board?.rows ?? 8) / 2 + 0.35;
     const cam = this.camera;
     cam.aspect = this.W / this.H;
-    const freeW = this.W - 6;
+    const freeW = this.W - 14;
     const freeH = Math.max(120, this.H - this.insets.top - this.insets.bottom);
     const pts: THREE.Vector3[] = [];
     for (const x of [-X, X]) for (const z of [-Z, Z]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, 1, z));
@@ -277,22 +263,6 @@ export class ShopView {
     cam.updateMatrixWorld();
   }
 
-  /** 从 from 的状态缩放到 zoom，手指下的那一点（起点 a，现在在 b）保持不动 */
-  zoomTo(zoom: number, from: { zoom: number; px: number; py: number }, a: { x: number; y: number }, b = a) {
-    const z = Math.max(0.9, Math.min(3, zoom));
-    const k = z / from.zoom;
-    this.zoom = z;
-    this.pan.set(b.x - this.W / 2 - (a.x - this.W / 2 - from.px) * k, b.y - this.H / 2 - (a.y - this.H / 2 - from.py) * k);
-    this.clampPan();
-  }
-
-  clampPan() {
-    const out = Math.max(0, this.zoom - 1);
-    const lx = 40 + out * this.W * 0.55;
-    const ly = 40 + out * this.H * 0.4;
-    this.pan.set(Math.max(-lx, Math.min(lx, this.pan.x)), Math.max(-ly, Math.min(ly, this.pan.y)));
-  }
-
   /** 没被面板挡住的那块画面的中心 */
   private free() {
     return { x: this.W / 2, y: (this.insets.top + this.H - this.insets.bottom) / 2 };
@@ -300,6 +270,10 @@ export class ShopView {
 
   /** 把店里的一点放到画面中间 */
   lookAt(l: { x: number; z: number; zoom: number }) {
+    // 第一帧镜头还没摆好，这时投影出来不是数，会一直黑屏
+    if (this.fitDirty) this.fit();
+    if (!Number.isFinite(this.pan.x + this.pan.y + this.zoom)) this.resetView();
+    this.placeCamera();
     const f = this.free();
     const p = this.project(new THREE.Vector3(l.x, 0.6, l.z));
     // 先换算回 1 倍、没平移时的位置，再按新的倍率放
@@ -317,17 +291,9 @@ export class ShopView {
     );
   }
 
-  /** 现在画面中间对着店里哪儿 */
-  lookNow(): { x: number; z: number; zoom: number } {
-    const f = this.free();
-    this.aim(f.x, f.y);
-    const hit = this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.6), new THREE.Vector3());
-    return { x: hit?.x ?? 0, z: hit?.z ?? 0, zoom: this.zoom };
-  }
-
-  /** 气泡别跑出这个框 */
+  /** 浮字、说明牌别跑出这个框 */
   get safe() {
-    return { x0: 40, x1: this.W - 76, y0: this.insets.top + 48, y1: this.H - this.insets.bottom - 4 };
+    return { x0: 34, x1: this.W - 34, y0: this.insets.top + 30, y1: this.H - this.insets.bottom - 4 };
   }
 
   resetView() {
@@ -337,13 +303,56 @@ export class ShopView {
 
   // ---------- 局面同步 ----------
 
-  private center(p: Pick<Placement, 'typeId' | 'x' | 'y' | 'rot'>) {
-    const b = this.game!.board;
-    const f = footprint(p.typeId, p.rot);
-    return { x: p.x + f.w / 2 - b.cols / 2, z: p.y + f.h / 2 - b.rows / 2 };
+  setBattle(b: Battle | null) {
+    if (this.battle === b) return;
+    this.battle = b;
+    for (const n of this.nodes.values()) this.scene.remove(n.group);
+    this.nodes.clear();
+    this.clerk.bay = -1;
+    this.hold = null;
+    if (!b) return;
+    const same = this.def && this.def.map === b.def.map && this.def.theme === b.def.theme;
+    this.def = b.def;
+    if (!same) {
+      if (this.shop) {
+        this.scene.remove(this.shop.group);
+        this.shop.dispose();
+      }
+      const { board } = b.def.map;
+      this.shop = new Shop(board, this.mats, this.make, this.floorTex, b.def.theme);
+      this.shop.group.userData.flat = 'floor';
+      this.shop.setDecor(this.decor);
+      this.scene.add(this.shop.group);
+      this.street.place(board.cols, board.rows);
+      this.halos.clip(board.cols, board.rows);
+      this.lane.setMap(b.def.map);
+      this.fitDirty = true;
+    }
+    this.syncBays(false);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
-  private meshes(model: FixtureModel, shareGoods: boolean) {
+  bayWorld(bay: number, h = 0): THREE.Vector3 {
+    const { map } = this.def!;
+    const c = bayCenter(map.bays[bay]);
+    return new THREE.Vector3(c.x - map.board.cols / 2, h, c.y - map.board.rows / 2);
+  }
+
+  cellWorld(x: number, y: number, h = 0) {
+    const { board } = this.def!.map;
+    return new THREE.Vector3(x - board.cols / 2, h, y - board.rows / 2);
+  }
+
+  topOf(bay: number): THREE.Vector3 {
+    const n = this.nodes.get(bay);
+    return this.bayWorld(bay, n ? n.model.height * this.fitOf(n.kind)[1] : 0.4);
+  }
+
+  private fitOf(kind: KindId): [number, number, number] {
+    return FIT[KINDS[kind].model] ?? [1, 1, 1];
+  }
+
+  private meshes(model: FixtureModel) {
     const group = new THREE.Group();
     const add = (geo: THREE.BufferGeometry | null, mat: THREE.Material, shadow: boolean) => {
       if (!geo) return null;
@@ -353,128 +362,61 @@ export class ShopView {
       group.add(m);
       return m;
     };
-    const parts = [add(model.body, this.mats.body, true), add(model.metal, this.mats.metal, true), add(model.glow, this.mats.glow, false)];
-    const goods = add(model.goods && shareGoods ? shareGeometry(model.goods) : model.goods, this.mats.body, false);
+    add(model.body, this.mats.body, true);
+    add(model.metal, this.mats.metal, true);
+    add(model.glow, this.mats.glow, false);
+    const goods = add(model.goods, this.mats.body, false);
     if (goods) goods.receiveShadow = true;
-    return { group, goods, parts };
+    return group;
   }
 
-  private build(p: Placement, pop: number): Node {
-    const model = fixtureModel(this.atlas, p.typeId, p.level, p.variant);
-    const { group, goods, parts } = this.meshes(model, true);
-    const c = this.center(p);
-    group.position.set(c.x, 0, c.z);
-    group.rotation.y = ROT(p.rot);
-    group.userData.flat = ['', '#dfe5e2', '#d29a5b', '#2f7a68', '#ffc62e'][p.level];
-    this.scene.add(group);
-    this.renderer.shadowMap.needsUpdate = true;
-    return { p, group, model, goods, parts, fill: 1, shown: 1, pop, popFull: Math.max(pop, 0.001), next: null, wobble: 0, dead: false };
+
+  private modelOf(kind: KindId, tier: Tier) {
+    const k = KINDS[kind];
+    return fixtureModel(this.atlas, k.model, looksOf(tier), k.variant);
   }
 
-  setGame(g: GameState) {
-    const prev = this.game;
-    if (prev && prev.placements !== g.placements) this.unbake();
-    this.game = g;
-    const boardChanged = !prev || prev.board !== g.board;
-    if (boardChanged) {
-      if (this.shop) {
-        this.scene.remove(this.shop.group);
-        this.shop.dispose();
+  private syncBays(pop: boolean) {
+    const b = this.battle!;
+    b.bays.forEach((s, i) => {
+      const n = this.nodes.get(i);
+      if (n && s && n.id === s.id && n.tier === s.tier) return;
+      if (n) {
+        this.scene.remove(n.group);
+        this.nodes.delete(i);
+        this.renderer.shadowMap.needsUpdate = true;
       }
-      this.shop = new Shop(g.board, this.mats, this.make, this.floorTex, themeOf(g));
-      this.shop.group.userData.flat = 'floor';
-      this.scene.add(this.shop.group);
-      this.street.place(g.board.cols, g.board.rows);
-      this.halos.clip(g.board.cols, g.board.rows);
-      this.fitDirty = true;
-    }
-    const seen = new Set<string>();
-    for (const p of g.placements) {
-      seen.add(p.id);
-      const n = this.nodes.get(p.id);
-      if (!n) {
-        this.nodes.set(p.id, this.build(p, prev ? 0.42 : 0));
-        if (prev && !boardChanged) {
-          const c = this.center(p);
-          this.fx.burst(c.x, 0.1, c.z, 10, ['#fff6e0', '#e8d3a8'], 0.7, 'dot');
-        }
-        continue;
-      }
-      if (n.p === p && !boardChanged) continue;
-      if (p.level !== n.p.level || p.variant !== n.p.variant || p.typeId !== n.p.typeId) {
-        n.next = p;
-        n.pop = n.popFull = 0.75;
-        n.p = p;
-        continue;
-      }
-      n.p = p;
-      const c = this.center(p);
-      n.group.position.set(c.x, 0, c.z);
-      n.group.rotation.y = ROT(p.rot);
-      n.pop = n.popFull = boardChanged ? 0 : 0.3;
-      n.popFull = Math.max(n.popFull, 0.001);
-    }
-    for (const [id, n] of this.nodes) if (!seen.has(id)) {
-      this.scene.remove(n.group);
-      this.nodes.delete(id);
-    }
-    this.renderer.shadowMap.needsUpdate = true;
-    this.shop?.setDecor(this.decor);
-    this.refreshShade();
-    this.refreshFloor();
-  }
-
-  /** 换一局：清空，不放动画 */
-  clear() {
-    this.unbake();
-    for (const n of this.nodes.values()) this.scene.remove(n.group);
-    this.nodes.clear();
-    this.game = null;
-    this.setGhost(null);
-    this.selected = null;
-  }
-
-  setRush(r: Rush | null) {
-    this.rush = r;
-    this.walkT.clear();
-    this.unbake();
-    if (r) this.bake();
-    else for (const n of this.nodes.values()) n.fill = 1;
-    this.refreshFloor();
-  }
-
-  private bake() {
-    const mats = [this.mats.body, this.mats.metal, this.mats.glow];
-    const nodes = [...this.nodes.values()];
-    // 刚摆下就开门：先把弹跳收住，位置才对
-    for (const n of nodes) {
-      if (n.next) return;
-      n.pop = n.wobble = 0;
-      n.group.scale.set(1, 1, 1);
-      n.group.updateMatrixWorld();
-    }
-    mats.forEach((mat, i) => {
-      const list = nodes.flatMap((n) => (n.parts[i] ? [n.parts[i].geometry.clone().applyMatrix4(n.group.matrixWorld)] : []));
-      const geo = list.length > 1 ? mergeGeometries(list) : null;
-      for (const g of list) g.dispose();
-      if (!geo) return;
-      const m = new THREE.Mesh(geo, mat);
-      m.castShadow = m.receiveShadow = i < 2;
-      this.scene.add(m);
-      this.baked.push(m);
-      for (const n of nodes) if (n.parts[i]) n.parts[i].visible = false;
+      if (!s) return;
+      const model = this.modelOf(s.kind, s.tier);
+      const group = this.meshes(model);
+      const at = this.bayWorld(i);
+      group.position.copy(at);
+      group.userData.flat = ['', '#dfe5e2', '#d29a5b', '#2f7a68', '#ffc62e', '#ffdf6e'][s.tier];
+      group.userData.tag = KINDS[s.kind].name.slice(0, 2) + s.tier;
+      this.scene.add(group);
+      this.nodes.set(i, { id: s.id, bay: i, kind: s.kind, tier: s.tier, group, model, pop: pop ? 0.42 : 0, popFull: 0.42, kick: 0, x: at.x, z: at.z });
+      this.renderer.shadowMap.needsUpdate = true;
     });
-    this.renderer.shadowMap.needsUpdate = true;
   }
 
-  private unbake() {
-    if (this.baked.length === 0) return;
-    for (const m of this.baked) {
-      this.scene.remove(m);
-      m.geometry.dispose();
+  /** 卡片拖出来、货架拎起来：跟着手指走的那一件 */
+  setHold(h: Hold | null) {
+    this.hold = h;
+    const key = h ? `${h.kind}/${h.tier}` : '';
+    if (key === this.ghostKey) return;
+    if (this.ghost) this.scene.remove(this.ghost);
+    this.ghost = null;
+    this.ghostKey = key;
+    if (!h) {
+      this.renderer.shadowMap.needsUpdate = true;
+      return;
     }
-    this.baked = [];
-    for (const n of this.nodes.values()) for (const p of n.parts) if (p) p.visible = true;
+    this.ghost = this.meshes(this.modelOf(h.kind, h.tier));
+    this.ghost.traverse((o) => (o.castShadow = false));
+    this.ghost.userData.flat = '#8de0b4';
+    this.ghost.position.set(h.x, 0.5, h.z);
+    this.ghost.scale.set(...this.fitOf(h.kind));
+    this.scene.add(this.ghost);
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -492,126 +434,10 @@ export class ShopView {
     }
   }
 
-  /** 图鉴奖励：店面装饰有几样 */
+  /** 攒的星星越多，店面装饰越多 */
   setDecor(n: number) {
     this.decor = n;
     this.shop?.setDecor(n);
-  }
-
-  private refreshShade() {
-    const list = [];
-    for (const n of this.nodes.values()) {
-      // 黄金货架自己发光，脚下不压暗
-      if (n.p.level === 4) continue;
-      const f = footprint(n.p.typeId, n.p.rot);
-      const c = this.center(n.p);
-      list.push({ x: c.x, z: c.z, w: f.w, d: f.h });
-    }
-    this.marks.setShade(list);
-  }
-
-  /** 拍一张全店照，按当前视角重新取景；ratio 是相框的高宽比，整间店都留在框里 */
-  snapshot(ratio: number): HTMLCanvasElement | null {
-    if (!this.game) return null;
-    const keep = { insets: this.insets, zoom: this.zoom, x: this.pan.x, y: this.pan.y, night: this.phase, heat: this.heat.visible, steps: this.steps.visible, pad: this.pad.visible, ring: this.ring.visible };
-    const pad = Math.max(0, (this.H - this.W * ratio) / 2) + this.H * 0.025;
-    this.insets = { top: pad, bottom: pad };
-    this.resetView();
-    this.heat.visible = this.steps.visible = this.pad.visible = this.ring.visible = false;
-    this.applySky(Math.min(this.phase, 2.2));
-    this.fit();
-    this.placeCamera();
-    this.renderer.render(this.scene, this.camera);
-    const src = this.renderer.domElement;
-    const cv = this.make(src.width, src.height);
-    let ok = true;
-    try {
-      cv.getContext('2d')!.drawImage(src, 0, 0);
-    } catch {
-      ok = false;
-    }
-    this.insets = keep.insets;
-    this.zoom = keep.zoom;
-    this.pan.set(keep.x, keep.y);
-    this.heat.visible = keep.heat;
-    this.steps.visible = keep.steps;
-    this.pad.visible = keep.pad;
-    this.ring.visible = keep.ring;
-    this.applySky(this.phase);
-    this.fitDirty = true;
-    return ok ? cv : null;
-  }
-
-  setHeat(on: boolean) {
-    this.showHeat = on;
-    this.refreshFloor();
-  }
-
-  /** 摆货架时：人流越旺的地砖越橙，主动线画脚印 */
-  private refreshFloor() {
-    const g = this.game;
-    const on = !!g && this.showHeat && !this.rush;
-    this.heat.visible = this.steps.visible = on;
-    if (!on || !g) return;
-    const { cols, rows } = g.board;
-    const m = new THREE.Matrix4();
-    const c = new THREE.Color();
-    let n = 0;
-    let s = 0;
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      const i = idx(g.board, x, y);
-      if (!g.flow.empty[i]) continue;
-      const wx = x + 0.5 - cols / 2;
-      const wz = y + 0.5 - rows / 2;
-      const dead = g.flow.dist[i] < 0;
-      const h = Math.min(1, Math.max(0, (g.flow.heat[i] - 0.4) / 0.9));
-      if (dead || h > 0.12) {
-        m.makeTranslation(wx, 0.008, wz);
-        this.heat.setMatrixAt(n, m);
-        this.heat.setColorAt(n++, dead ? c.set('#e8483a') : c.set('#fff0d4').lerp(new THREE.Color('#ff9a4a'), h));
-      }
-      if (g.flow.mainPath[i]) for (const k of [-1, 1]) {
-        m.makeScale(0.8, 1, 1.35).setPosition(wx + k * 0.11, 0.013, wz + k * 0.13);
-        this.steps.setMatrixAt(s++, m);
-      }
-    }
-    this.heat.count = n;
-    this.steps.count = s;
-    this.heat.instanceMatrix.needsUpdate = this.steps.instanceMatrix.needsUpdate = true;
-    if (this.heat.instanceColor) this.heat.instanceColor.needsUpdate = true;
-  }
-
-  setSelected(id: string | null) {
-    this.selected = id;
-  }
-
-  setGhost(s: GhostSpec | null) {
-    this.ghostSpec = s;
-    const key = s ? `${s.typeId}/${s.level}/${s.variant}` : '';
-    if (key !== this.ghostKey) {
-      if (this.ghost) this.scene.remove(this.ghost);
-      this.ghost = null;
-      this.ghostKey = key;
-      if (s) {
-        this.ghost = this.meshes(fixtureModel(this.atlas, s.typeId, s.level, s.variant), false).group;
-        this.ghost.traverse((o) => (o.castShadow = false));
-        const c = this.center(s);
-        this.ghost.userData.flat = '#8de0b4';
-        this.ghost.position.set(c.x, 0.5, c.z);
-        this.ghost.rotation.y = ROT(s.rot);
-        this.scene.add(this.ghost);
-      }
-    }
-    for (const n of this.nodes.values()) n.group.visible = !(s?.movingId === n.p.id);
-    this.pad.visible = !!s;
-    if (s) {
-      const c = this.center(s);
-      const f = footprint(s.typeId, s.rot);
-      this.pad.position.set(c.x, 0.02, c.z);
-      this.pad.scale.set(f.w - 0.04, 1, f.h - 0.04);
-      (this.pad.material as THREE.MeshBasicMaterial).color.set(s.ok ? '#2fd07a' : '#ff4a3a');
-    }
-    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** 0 早上 1 中午 2 傍晚 3 入夜 */
@@ -642,27 +468,17 @@ export class ShopView {
 
   // ---------- 动作特效 ----------
 
-  /** 正拿在手上的那件货架头顶 */
-  ghostTop(): THREE.Vector3 | null {
-    return this.ghost && this.ghostSpec ? new THREE.Vector3(this.ghost.position.x, fixtureModel(this.atlas, this.ghostSpec.typeId, this.ghostSpec.level, this.ghostSpec.variant).height + 0.35, this.ghost.position.z) : null;
+  mergeFx(bay: number, tier: Tier) {
+    const p = this.bayWorld(bay);
+    const colors = tier >= 4 ? ['#ffd23f', '#fff6c8', '#ffb300'] : tier === 3 ? ['#e6bd72', '#2fa884', '#fff3d6'] : ['#e8b070', '#fff0cf'];
+    this.fx.burst(p.x, 0.8, p.z, [0, 0, 22, 34, 64, 90][tier], colors, tier >= 4 ? 1.5 : 1.1, tier >= 4 ? 'star' : 'spark');
+    if (tier >= 4) this.shake = 0.7;
   }
 
-  worldOf(id: string): THREE.Vector3 | null {
-    const n = this.nodes.get(id);
-    return n ? new THREE.Vector3(n.group.position.x, n.model.height, n.group.position.z) : null;
-  }
-
-  cellWorld(x: number, y: number, h = 0) {
-    const b = this.game!.board;
-    return new THREE.Vector3(x + 0.5 - b.cols / 2, h, y + 0.5 - b.rows / 2);
-  }
-
-  upgradeFx(id: string, level: Level) {
-    const p = this.worldOf(id);
-    if (!p) return;
-    const colors = level === 4 ? ['#ffd23f', '#fff6c8', '#ffb300'] : level === 3 ? ['#e6bd72', '#2fa884', '#fff3d6'] : ['#e8b070', '#fff0cf'];
-    this.fx.burst(p.x, 0.9, p.z, level === 4 ? 64 : 30, colors, level === 4 ? 1.5 : 1.1, level === 4 ? 'star' : 'spark');
-    if (level === 4) this.shake = 0.7;
+  /** 货架出货时往前一顶 */
+  kick(bay: number) {
+    const n = this.nodes.get(bay);
+    if (n) n.kick = 1;
   }
 
   /** 画面轻轻一震 */
@@ -672,33 +488,15 @@ export class ShopView {
 
   goldFx() {
     this.gold = 1;
-    const b = this.game!.board;
-    for (let i = 0; i < 90; i++) {
+    const b = this.def!.map.board;
+    for (let i = 0; i < 80; i++) {
       this.fx.emit({ icon: i % 3 ? 'spark' : 'star', x: (Math.random() - 0.5) * b.cols, y: 3 + Math.random() * 3, z: (Math.random() - 0.5) * b.rows, vy: -2.2 - Math.random() * 1.5, size: 0.3 + Math.random() * 0.25, color: i % 2 ? '#ffd23f' : '#fff6c8', max: 1.6, vr: 3 });
     }
   }
 
-  /** 箱子从收银台那头飞到货架上 */
-  throwBox(id: string) {
-    const n = this.nodes.get(id);
-    if (!n || !this.game) return;
-    const from = this.staffSpot();
-    const mesh = new THREE.Mesh(this.boxGeo, this.mats.body);
-    mesh.position.copy(from);
-    this.scene.add(mesh);
-    this.boxes.push({ mesh, from, to: new THREE.Vector3(n.group.position.x, n.model.height * 0.75, n.group.position.z), t: 0, id });
-  }
-
-  private staffSpot() {
-    if (this.rush) {
-      const c = this.rush.clerk;
-      return this.cellWorld(c.x, c.y, 0.7);
-    }
-    const p = this.game!.placements.find((q) => q.typeId === 'checkout');
-    if (!p) return this.cellWorld(this.game!.board.doorX, this.game!.board.rows - 1, 0.7);
-    const c = this.center(p);
-    const a = ROT(p.rot);
-    return new THREE.Vector3(c.x - Math.sin(a) * 0.62, 0.7, c.z - Math.cos(a) * 0.62);
+  shoutAt(bay: number) {
+    this.clerk.bay = bay;
+    this.clerk.t = 3.5;
   }
 
   // ---------- 拾取 / 投影 ----------
@@ -707,41 +505,46 @@ export class ShopView {
     this.ray.setFromCamera(new THREE.Vector2((px / this.W) * 2 - 1, 1 - (py / this.H) * 2), this.camera);
   }
 
-  /** 屏幕坐标 → 地板格子；越界返回 null（clamp 时贴边） */
-  pickCell(px: number, py: number, clamp = false): { x: number; y: number } | null {
-    if (!this.game) return null;
+  /** 屏幕坐标落在地板上的世界坐标 */
+  floorAt(px: number, py: number, h = 0): THREE.Vector3 {
     this.aim(px, py);
-    const hit = this.ray.ray.intersectPlane(this.plane, new THREE.Vector3());
-    if (!hit) return null;
-    const { cols, rows } = this.game.board;
-    let x = Math.floor(hit.x + cols / 2);
-    let y = Math.floor(hit.z + rows / 2);
-    if (clamp) {
-      x = Math.max(0, Math.min(cols - 1, x));
-      y = Math.max(0, Math.min(rows - 1, y));
-    }
-    return x < 0 || y < 0 || x >= cols || y >= rows ? null : { x, y };
+    this.plane.constant = -h;
+    return this.ray.ray.intersectPlane(this.plane, new THREE.Vector3()) ?? new THREE.Vector3();
   }
 
-  /** 点到哪件货架：用包围盒判定，手指粗一点也能点中 */
-  pickFixture(px: number, py: number): string | null {
+  /** 手指点到哪个货位：先看有没有点中货架，再看地板 */
+  pickBay(px: number, py: number): number | null {
+    if (!this.def) return null;
     this.aim(px, py);
-    let best: string | null = null;
+    let best: number | null = null;
     let bd = Infinity;
     const box = new THREE.Box3();
     const hit = new THREE.Vector3();
-    for (const [id, n] of this.nodes) {
-      const f = footprint(n.p.typeId, n.p.rot);
-      const c = n.group.position;
-      box.min.set(c.x - f.w / 2 + 0.04, 0, c.z - f.h / 2 + 0.04);
-      box.max.set(c.x + f.w / 2 - 0.04, n.model.height * 0.92, c.z + f.h / 2 - 0.04);
+    for (const n of this.nodes.values()) {
+      box.min.set(n.x - 0.98, 0, n.z - 0.5);
+      box.max.set(n.x + 0.98, n.model.height * this.fitOf(n.kind)[1] * 0.9, n.z + 0.5);
       if (!this.ray.ray.intersectBox(box, hit)) continue;
       const d = hit.distanceTo(this.ray.ray.origin);
       if (d < bd) {
         bd = d;
-        best = id;
+        best = n.bay;
       }
     }
+    return best ?? this.nearBay(this.floorAt(px, py), 0.62);
+  }
+
+  /** 离这个地板位置最近的货位，太远算没有 */
+  nearBay(p: { x: number; z: number }, reach = 0.95): number | null {
+    let best: number | null = null;
+    let bd = 1;
+    this.def?.map.bays.forEach((_, i) => {
+      const c = this.bayWorld(i);
+      const d = Math.max(Math.abs(p.x - c.x) / (1 + reach * 0.35), Math.abs(p.z - c.z) / reach);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
     return best;
   }
 
@@ -755,32 +558,27 @@ export class ShopView {
   frame(dt: number) {
     this.t += dt;
     this.shake = Math.max(0, this.shake - dt * 1.6);
-    const goldOn = (this.rush?.goldLeft ?? 0) > 0;
+    const goldOn = (this.battle?.feverT ?? 0) > 0;
     this.gold += ((goldOn ? 1 : 0) - this.gold) * Math.min(1, dt * (goldOn ? 8 : 2.5));
     if (this.gold < 0.01) this.gold = 0;
     this.phase += (this.phaseTo - this.phase) * Math.min(1, dt * 1.2);
     this.applySky(this.phase);
-    const dy = this.yawTo - this.yaw;
-    if (Math.abs(dy) > 0.001) {
-      this.yaw += dy * Math.min(1, dt * 7);
-      this.fitDirty = true;
-    } else this.yaw = this.yawTo;
     if (this.fitDirty) this.fit();
     const keep = this.yaw;
-    this.driftK += ((this.drift ? 1 : 0) - this.driftK) * Math.min(1, dt * 1.2);
     if (this.sway) this.yaw += Math.sin(this.t * 0.3) * 0.12;
-    else if (this.driftK > 0.01) this.yaw += Math.sin(this.t * 0.32) * 0.13 * this.driftK;
     this.placeCamera();
     this.yaw = keep;
     this.shop?.faceCamera(this.yaw);
     this.fx.setScale(this.pxPerUnit * this.zoom * this.dpr);
-
-    this.animateNodes(dt);
-    this.animateGhost(dt);
-    this.animateBoxes(dt);
-    this.animatePeople(dt);
+    if (this.battle) {
+      this.syncBays(true);
+      this.animateNodes(dt);
+      this.animateHold(dt);
+      this.animatePeople(dt);
+      this.animateShots();
+      this.animateFloor();
+    }
     this.animateHalos(dt);
-    this.animateNeeds();
     this.shop?.animate(this.t);
     this.fx.update(dt);
     this.renderer.render(this.scene, this.camera);
@@ -789,156 +587,170 @@ export class ShopView {
   }
 
   private animateNodes(dt: number) {
-    for (const [id, n] of this.nodes) {
-      if (this.rush) {
-        const s = this.rush.shelf(id);
-        if (s) n.fill = s.stock / s.cap;
-      }
-      if (Math.abs(n.shown - n.fill) > 0.004) {
-        n.shown += (n.fill - n.shown) * Math.min(1, dt * (n.fill > n.shown ? 8 : 14));
-        if (n.goods) n.goods.geometry.setDrawRange(0, Math.floor((n.model.goodsCount * n.shown) / 3) * 3);
-      }
+    const b = this.battle!;
+    for (const n of this.nodes.values()) {
+      const s = b.bays[n.bay]!;
+      const [fx, fy, fz] = this.fitOf(n.kind);
+      const big = n.tier === 5 ? 1.07 : 1;
+      let sx = 1;
+      let sy = 1;
       if (n.pop > 0) {
         n.pop = Math.max(0, n.pop - dt);
-        const k = 1 - n.pop / n.popFull;
-        if (n.next) {
-          // 升级：先压扁，换模型，再弹起来
-          if (k >= 0.35) {
-            const p = n.next;
-            this.scene.remove(n.group);
-            const fresh = this.build(p, 0);
-            n.group = fresh.group;
-            n.model = fresh.model;
-            n.goods = fresh.goods;
-            n.parts = fresh.parts;
-            n.shown = 1;
-            n.next = null;
-            this.upgradeFx(id, p.level);
-          } else {
-            const q = k / 0.35;
-            n.group.scale.set(1 + q * 0.12, 1 - q * 0.45, 1 + q * 0.12);
-          }
-        } else {
-          const e = n.popFull > 0.6 ? Math.max(0, (k - 0.35) / 0.65) : k;
-          const s = Math.sin(e * Math.PI * 2.4) * (1 - e) * 0.26;
-          n.group.scale.set(1 - s * 0.45, 1 + s, 1 - s * 0.45);
-        }
-        if (n.pop === 0) {
-          n.group.scale.set(1, 1, 1);
-          this.renderer.shadowMap.needsUpdate = true;
-        }
-      } else if (n.wobble > 0) {
-        n.wobble = Math.max(0, n.wobble - dt * 2.8);
-        const s = Math.sin(n.wobble * 14) * n.wobble * 0.09;
-        n.group.scale.set(1 - s * 0.6, 1 + s, 1 - s * 0.6);
-        if (n.wobble === 0) n.group.scale.set(1, 1, 1);
+        const e = 1 - n.pop / n.popFull;
+        const w = Math.sin(e * Math.PI * 2.4) * (1 - e) * 0.42;
+        sy += w;
+        sx -= w * 0.45;
+        if (n.pop === 0) this.renderer.shadowMap.needsUpdate = true;
       }
-    }
-    const sel = this.selected ? this.nodes.get(this.selected) : null;
-    this.ring.visible = !!sel && !this.ghostSpec;
-    if (sel) {
-      const f = footprint(sel.p.typeId, sel.p.rot);
-      const k = 0.14 + Math.sin(this.t * 5) * 0.05;
-      this.ring.position.set(sel.group.position.x, 0.017, sel.group.position.z);
-      this.ring.scale.set(f.w + k, 1, f.h + k);
-      (this.ring.material as THREE.MeshBasicMaterial).color.set('#2fd07a');
-    }
-  }
-
-  private animateNeeds() {
-    const list = [];
-    const order = this.rush?.order?.result ? null : this.rush?.order;
-    if (this.rush && this.rush.phase !== 'done') for (const s of this.rush.shelves) {
-      const need = this.rush.needs(s);
-      const wanted = !!order && order.lines.some((l) => l.got < l.need && l.miss === 0 && this.rush!.shelves[l.shelf] === s);
-      const n = need === 'ok' && !wanted ? null : this.nodes.get(s.id);
-      if (!n) continue;
-      const f = footprint(n.p.typeId, n.p.rot);
-      list.push({ x: n.group.position.x, z: n.group.position.z, w: f.w, d: f.h, need: need === 'ok' ? ('order' as const) : need });
-    }
-    this.marks.setNeeds(list, this.t);
-  }
-
-  private animateGhost(dt: number) {
-    if (!this.ghost || !this.ghostSpec) return;
-    const c = this.center(this.ghostSpec);
-    const k = Math.min(1, dt * 18);
-    const g = this.ghost;
-    g.position.x += (c.x - g.position.x) * k;
-    g.position.z += (c.z - g.position.z) * k;
-    g.position.y = 0.16 + Math.sin(this.t * 5) * 0.045;
-    let dr = ROT(this.ghostSpec.rot) - g.rotation.y;
-    dr = Math.atan2(Math.sin(dr), Math.cos(dr));
-    g.rotation.y += dr * k;
-  }
-
-  private animateBoxes(dt: number) {
-    this.boxes = this.boxes.filter((b) => {
-      b.t += dt / 0.3;
-      const k = Math.min(1, b.t);
-      b.mesh.position.lerpVectors(b.from, b.to, k);
-      b.mesh.position.y += Math.sin(k * Math.PI) * 1.5;
-      b.mesh.rotation.set(k * 5, k * 7, 0);
-      b.mesh.scale.setScalar(1.15 - 0.4 * k);
-      if (k < 1) return true;
-      this.scene.remove(b.mesh);
-      const n = this.nodes.get(b.id);
-      if (n) {
-        n.wobble = 1;
-        this.fx.burst(b.to.x, b.to.y, b.to.z, 14 + Math.min(16, (this.rush?.combo ?? 0) * 2), (this.rush?.combo ?? 0) >= 5 ? ['#ffd23f', '#fff6c8', '#ff8a3d'] : ['#ffffff', '#ffe08a', '#8dffb5'], 0.8 + Math.min(0.5, (this.rush?.combo ?? 0) * 0.05));
+      if (n.kick > 0) {
+        n.kick = Math.max(0, n.kick - dt * 6);
+        const k = Math.sin(n.kick * Math.PI);
+        sy += k * 0.05;
+        sx += k * 0.015;
       }
-      return false;
+      if (s.hot > 0) sy += Math.abs(Math.sin(this.t * 13)) * 0.06;
+      n.group.scale.set(fx * sx * big, fy * sy * big, fz * sx * big);
+      n.group.rotation.z = s.stun > 0 ? Math.sin(this.t * 22) * 0.045 : 0;
+      n.group.visible = !(this.hold && this.hold.from === n.bay);
+    }
+  }
+
+  private animateHold(dt: number) {
+    const h = this.hold;
+    if (!h || !this.ghost) {
+      this.lane.range(null);
+      return;
+    }
+    const over = h.over !== null ? this.bayWorld(h.over) : null;
+    const k = Math.min(1, dt * 22);
+    const g = this.ghost.position;
+    g.x += ((over ? over.x : h.x) - g.x) * k;
+    g.z += ((over ? over.z : h.z) - g.z) * k;
+    g.y = 0.34 + Math.sin(this.t * 6) * 0.04;
+    this.lane.range(over ? { x: over.x, z: over.z, r: this.battle!.rangeOf(h.kind, h.tier) } : null);
+  }
+
+  private animateFloor() {
+    const b = this.battle!;
+    const h = this.hold;
+    const pads: Parameters<Lane['update']>[1] = [];
+    b.bays.forEach((s, i) => {
+      const twin = !!h && !!s && i !== h.from && s.kind === h.kind && s.tier === h.tier && s.tier < 5;
+      if (!b.rented[i]) pads.push({ bay: i, look: 'locked' });
+      else if (twin) pads.push({ bay: i, look: 'hot' });
+      else if (!s || h?.from === i) pads.push({ bay: i, look: h ? 'ok' : 'empty' });
     });
+    let danger = 0;
+    for (const g of b.guests) danger = Math.max(danger, (g.dist / b.length - 0.72) / 0.28);
+    this.lane.update(this.t, pads, Math.max(0, danger));
+    const shade: { x: number; z: number; w: number; d: number }[] = [];
+    const needs: Parameters<FloorMarks['setNeeds']>[0] = [];
+    // 没拿东西的时候，把能合成的两件框出来
+    for (const n of this.nodes.values()) {
+      if (h?.from === n.bay) continue;
+      if (n.tier < 4) shade.push({ x: n.x, z: n.z, w: n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.15 : 1.9, d: 0.9 });
+      const s = b.bays[n.bay]!;
+      const twin = h ? s.kind === h.kind && s.tier === h.tier && s.tier < 5 : b.twins(n.bay).length > 0;
+      if (s.stun > 0) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'empty' });
+      else if (twin) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'order' });
+    }
+    this.marks.setShade(shade);
+    this.marks.setNeeds(needs, this.t);
+  }
+
+  private animateShots() {
+    const b = this.battle!;
+    const count: Record<string, number> = {};
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    for (const s of b.shots) {
+      const mesh = this.throwers[s.kind];
+      const i = count[s.kind] ?? 0;
+      if (i >= 48) continue;
+      count[s.kind] = i + 1;
+      const k = Math.min(1, s.t / s.time);
+      const from = this.cellWorld(s.from.x, s.from.y, 0.95);
+      const to = this.cellWorld(s.to.x, s.to.y, 0.6);
+      const p = from.lerp(to, k);
+      p.y += Math.sin(k * Math.PI) * (s.kind === 'bulk' || s.kind === 'promo' ? 1.1 : 0.45);
+      const size = (0.95 + s.tier * 0.1) * (s.crit ? 1.7 : 1);
+      m.compose(p, q.setFromEuler(e.set(k * 6, k * 7 + s.id, 0)), new THREE.Vector3(size, size, size));
+      mesh.setMatrixAt(i, m);
+    }
+    for (const [k, mesh] of Object.entries(this.throwers)) {
+      mesh.count = count[k] ?? 0;
+      mesh.visible = mesh.count > 0;
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private pose(g: Guest): Pose {
+    const at = this.cellWorld(g.x, g.y);
+    const h = Math.imul(g.id, 2654435761) >>> 0;
+    // 一条通道里左右错开一点，不排成一条线
+    const side = g.kind === 'boss' || g.kind === 'cart' ? 0 : (((h >>> 3) % 100) / 100 - 0.5) * 0.42;
+    const look = { skin: h % 4, shirt: (h >>> 4) % 8, pants: (h >>> 7) % 4, hair: (h >>> 9) % 5, style: (h >>> 12) % 3 };
+    const pose: Pose = {
+      x: at.x + Math.cos(g.face) * side, z: at.z - Math.sin(g.face) * side, face: g.face, walk: g.dist * 0.62, moving: true, look,
+      vip: g.kind === 'boss', basket: g.kind === 'normal' || g.kind === 'picky', staff: false, reach: 0, hop: g.bump * 0.07,
+    };
+    if (g.kind === 'fast') pose.wear = { shirt: '#ff4d3d', hat: false };
+    else if (g.kind === 'kid') pose.wear = { kid: true, hat: (h >>> 5) % 2 === 0, shirt: '#ffc62e', tail: (h >>> 5) % 2 === 1 };
+    else if (g.kind === 'cart') {
+      pose.wear = { big: 1.08 };
+      pose.cart = 0.25 + 0.75 * (1 - Math.max(0, g.want) / g.full);
+    } else if (g.kind === 'picky') pose.wear = { glasses: true, shirt: '#7a4fc0', skirt: true };
+    else if (g.kind === 'naughty') pose.wear = { hat: true, shirt: '#2f9e5b' };
+    else if (g.kind === 'star') pose.wear = { tail: true, skirt: true, shirt: '#ff5fa2', glasses: true, big: 1.1 };
+    else if (g.kind === 'boss') pose.wear = { big: 1.45 };
+    return pose;
   }
 
   private animatePeople(dt: number) {
+    const b = this.battle!;
+    const { cols, rows } = this.def!.map.board;
     const poses: Pose[] = [];
-    const g = this.game;
     this.fx.icons.begin();
-    if (g) {
-      const { cols, rows } = g.board;
-      // 街上路过的人，让店外也有动静
-      for (let i = 0; i < (this.lite > 0 ? 2 : STROLL); i++) {
-        const dir = i % 2 ? 1 : -1;
-        const span = 24;
-        const u = ((this.t * (0.75 + (i % 3) * 0.12) + i * 7.3) % span) - span / 2;
-        const z = rows / 2 + 1.5 + (i % 3) * 0.55;
-        poses.push({ x: u * dir, z, face: (dir * Math.PI) / 2, walk: this.t * 0.8 + i, moving: true, look: { skin: i % 4, shirt: (i * 3 + 1) % 8, pants: i % 4, hair: (i * 2) % 5, style: i % 3 }, vip: false, basket: false, staff: false, reach: 0, hop: 0 });
-      }
-      if (this.rush) {
-        const c = this.rush.clerk;
-        const run = c.path.length > 0;
-        poses.push({ x: c.x + 0.5 - cols / 2, z: c.y + 0.5 - rows / 2, face: c.face, walk: this.t * (run ? 1.5 : 1), moving: run, look: { skin: 0, shirt: 0, pants: 0, hair: 0, style: 0 }, vip: false, basket: false, staff: true, reach: !run && c.carry > 0 ? 1 : 0, hop: 0, box: run });
-      }
-      if (g.placements.some((p) => p.typeId === 'checkout')) {
-        for (const p of g.placements) {
-          if (p.typeId !== 'checkout') continue;
-          const c = this.center(p);
-          const a = ROT(p.rot);
-          const busy = this.boxes.length > 0 ? 1 : 0;
-          poses.push({ x: c.x - Math.sin(a) * 0.58, z: c.z - Math.cos(a) * 0.58, face: a, walk: this.t, moving: false, look: { skin: 1, shirt: 0, pants: 0, hair: 0, style: 0 }, vip: false, basket: false, staff: true, reach: busy, hop: busy * 0.05 });
-        }
-      }
-      let wants = 0;
-      for (const p of this.rush?.people ?? []) {
-        const w = (this.walkT.get(p.id) ?? p.id) + (p.moving ? dt : dt * 0.6);
-        this.walkT.set(p.id, w);
-        const hop = p.mood === 'happy' ? Math.abs(Math.sin(p.timer * 9)) * 0.09 : 0;
-        const x = p.x + 0.5 - cols / 2 + p.off.x;
-        const z = p.y + 0.5 - rows / 2 + p.off.y;
-        poses.push({ x, z, face: p.face, walk: w, moving: p.moving, look: p.look, vip: p.vip, basket: !p.cart && p.state !== 'leave' && p.y < rows, staff: false, reach: p.mood === 'happy' || p.mood === 'wait' ? 1 : 0, hop, cart: p.cart && p.state !== 'leave' ? Math.min(1, p.items / 6) : undefined });
-        const top = (p.vip ? 1.62 : 1.38) + hop;
-        const bob = Math.sin(this.t * 6 + p.id) * 0.03;
-        if (p.mood === 'happy') this.fx.icons.add('heart', x, top + bob, z, 0.62, '#ffffff');
-        else if (p.mood === 'wait') this.fx.icons.add('wait', x, top + bob * 2, z, 0.72, '#ffffff');
-        else if (p.mood === 'sad') this.fx.icons.add('sad', x, top + bob, z, 0.72, '#ffffff');
-        else if (p.mood === 'want' && p.target >= 0 && p.path.length <= 4 && wants < 6) {
-          wants++;
-          this.fx.icons.add(this.rush!.shelves[p.target].goods, x, top + bob, z, 0.58, '#ffffff');
-        } else if (p.mood === 'pay') this.fx.icons.add('coin', x, top + bob, z, 0.5, '#ffffff');
-      }
+    this.bars.begin(this.camera);
+    for (let i = 0; i < (this.lite > 0 ? 1 : STROLL); i++) {
+      const dir = i % 2 ? 1 : -1;
+      const u = ((this.t * (0.75 + (i % 3) * 0.12) + i * 7.3) % 24) - 12;
+      poses.push({ x: u * dir, z: rows / 2 + 1.9 + (i % 3) * 0.4, face: (dir * Math.PI) / 2, walk: this.t * 0.8 + i, moving: true, look: { skin: i % 4, shirt: (i * 3 + 1) % 8, pants: i % 4, hair: (i * 2) % 5, style: i % 3 }, vip: false, basket: false, staff: false, reach: 0, hop: 0 });
+    }
+    // 店员平时在门边站着，一吆喝就闪到那件货架跟前
+    const c = this.clerk;
+    c.t = Math.max(0, c.t - dt);
+    const home = { x: this.def!.map.board.doorX > cols / 2 ? -cols / 2 + 0.7 : cols / 2 - 0.7, z: rows / 2 + 0.75 };
+    const spot = c.t > 0 && c.bay >= 0 ? this.bayWorld(c.bay) : null;
+    const goal = spot ? { x: spot.x + 0.95, z: spot.z + 0.55 } : home;
+    const far = Math.hypot(goal.x - c.x, goal.z - c.z);
+    const k = Math.min(1, dt * 9);
+    const face = far > 0.2 ? Math.atan2(goal.x - c.x, goal.z - c.z) : 0;
+    c.x += (goal.x - c.x) * k;
+    c.z += (goal.z - c.z) * k;
+    poses.push({ x: c.x, z: c.z, face, walk: this.t * (far > 0.2 ? 1.5 : 1), moving: far > 0.2, look: { skin: 1, shirt: 0, pants: 0, hair: 0, style: 0 }, vip: false, basket: false, staff: true, reach: spot ? 0.9 + Math.sin(this.t * 14) * 0.3 : 0, hop: spot ? Math.abs(Math.sin(this.t * 10)) * 0.12 : 0 });
+    if (spot) this.fx.icons.add('save', c.x, 1.55, c.z, 0.6, '#ffffff');
+
+    // 走在前面的先画，人太多时后面的只留进度条
+    const list = [...b.guests].sort((p, q) => q.dist - p.dist);
+    for (const g of list) {
+      const p = this.pose(g);
+      poses.push(p);
+      const top = g.kind === 'boss' ? 2.15 : g.kind === 'kid' ? 1.08 : 1.38;
+      const done = 1 - Math.max(0, g.want) / g.full;
+      const late = g.dist / b.length > 0.72;
+      if (g.dist > 0.9 && (done > 0.01 || g.kind === 'boss')) this.bars.add(p.x, top, p.z, g.kind === 'boss' ? 1.5 : g.kind === 'cart' ? 0.95 : g.kind === 'kid' ? 0.44 : 0.64, done, late ? '#ff7a45' : g.slowT > 0 ? '#58c8f0' : '#3ddc84', g.kind === 'boss' ? 0.2 : 0.12);
+      if (g.kind === 'boss') this.fx.icons.add('coin', p.x, top + 0.42, p.z, 0.55, '#ffffff');
+      else if (late && done < 0.75) this.fx.icons.add('wait', p.x, top + 0.42 + Math.sin(this.t * 9) * 0.05, p.z, 0.55, '#ffffff');
+      else if (g.kind === 'star') this.fx.icons.add('heart', p.x, top + 0.42, p.z, 0.5, '#ffffff');
+    }
+    for (const n of this.nodes.values()) {
+      const s = b.bays[n.bay]!;
+      if (s.stun > 0) this.fx.icons.add('sad', n.x, 1.9, n.z, 0.7, '#ffffff');
     }
     this.fx.icons.end();
+    this.bars.end();
     this.scene.userData.poses = poses;
     this.people.update(poses.slice(0, MAX_PEOPLE));
   }
@@ -950,22 +762,16 @@ export class ShopView {
     if (spark) this.twinkleT = 0.09;
     const golds: Node[] = [];
     for (const n of this.nodes.values()) {
-      if (n.p.level < 3 || n.next || !n.group.visible) continue;
-      const f = footprint(n.p.typeId, n.p.rot);
-      list.push({ x: n.group.position.x, z: n.group.position.z, w: f.w, d: f.h, h: n.model.height, level: n.p.level });
-      if (n.p.level === 4) golds.push(n);
-    }
-    if (this.ghost && this.ghostSpec && this.ghostSpec.level >= 3) {
-      const f = footprint(this.ghostSpec.typeId, this.ghostSpec.rot);
-      list.push({ x: this.ghost.position.x, z: this.ghost.position.z, w: f.w, d: f.h, h: 2.4, level: this.ghostSpec.level });
+      if (n.tier < 3 || !n.group.visible) continue;
+      list.push({ x: n.x, z: n.z, w: n.tier === 5 ? 2.5 : 1.9, d: n.tier === 5 ? 1.5 : 0.95, h: n.model.height, level: looksOf(n.tier) });
+      if (n.tier >= 4) golds.push(n);
     }
     this.halos.set(list, this.yaw, this.t, Math.max(0, this.phase - 1) / 2, this.gold);
     if (spark && golds.length > 0) {
       const count = Math.min(3, Math.ceil(golds.length / 3));
       for (let i = 0; i < count; i++) {
         const n = golds[Math.floor(Math.random() * golds.length)];
-        const f = footprint(n.p.typeId, n.p.rot);
-        this.fx.twinkle(n.group.position.x, 0.2, n.group.position.z, f.w + 0.5, n.model.height, f.h + 0.5);
+        for (let k = 0; k < (n.tier === 5 ? 3 : 1); k++) this.fx.twinkle(n.x, 0.2, n.z, 2.4, n.model.height, 1.4);
       }
     }
   }
@@ -984,8 +790,8 @@ export class ShopView {
     const sun = new THREE.DirectionalLight('#fff4de', 2.6);
     sun.position.set(-4, 7, 6);
     scene.add(sun, new THREE.HemisphereLight('#ffffff', '#e0c49a', 1.15));
-    const { group } = this.meshes(model, false);
-    const f = footprint(typeId, 0);
+    const group = this.meshes(model);
+    const f = SIZE[typeId];
     scene.add(group);
     if (level === 4) {
       const halos = new Halos(this.make);
@@ -1027,6 +833,12 @@ export class ShopView {
     R.shadowMap.needsUpdate = true;
     this.thumbs.set(key, url);
     return url;
+  }
+
+  /** 卡片和图鉴上的小图 */
+  thumbOf(kind: KindId, tier: Tier): string {
+    const k = KINDS[kind];
+    return this.thumb(k.model, looksOf(tier), k.variant);
   }
 
   dispose() {

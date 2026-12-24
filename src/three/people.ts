@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Geo } from './geo';
 
-export const MAX_PEOPLE = 44;
+export const MAX_PEOPLE = 72;
 
 const SKIN = ['#ffd9b8', '#f6c49a', '#e0a272', '#b87850'];
 const SHIRT = ['#f2603f', '#ff93ab', '#ffb930', '#4a90e2', '#8a5cc9', '#3cb4a4', '#7cc04a', '#f4f1e6'];
@@ -25,6 +25,8 @@ export interface Pose {
   box?: boolean;
   /** 推着购物车，装了几成 0~1 */
   cart?: number;
+  /** 指定打扮；不给就按长相算 */
+  wear?: { tail?: boolean; hat?: boolean; glasses?: boolean; skirt?: boolean; kid?: boolean; shirt?: string; big?: number };
 }
 
 const HIP = 0.25;
@@ -190,11 +192,12 @@ export class PeopleMesh {
     for (const o of poses.slice(0, MAX_PEOPLE)) {
       const sw = o.moving ? Math.sin(o.walk * 11) * 0.62 : 0;
       const bob = (o.moving ? Math.abs(Math.sin(o.walk * 11)) * 0.035 : Math.sin(o.walk * 2.4) * 0.006) + o.hop;
-      const d = this.dress(o.look);
+      const d = o.wear ? { tail: false, hat: false, glasses: false, skirt: false, kid: false, ...o.wear } : this.dress(o.look);
       const plain = !o.staff && !o.vip;
-      const scale = o.vip ? 1.12 : plain && d.kid && o.cart === undefined ? 0.82 : 1.04;
-      this.root.compose(this.p.set(o.x, bob, o.z), this.q.setFromEuler(this.e.set(0, o.face, o.moving ? Math.sin(o.walk * 11) * 0.05 : 0)), this.s.set(scale, scale, scale));
-      const shirt = o.staff ? '#f7f3e6' : o.vip ? '#ffce3a' : SHIRT[o.look.shirt % SHIRT.length];
+      const scale = o.vip ? 1.12 : plain && d.kid && o.cart === undefined ? 0.8 : 1.04;
+      const grow = scale * (o.wear?.big ?? 1);
+      this.root.compose(this.p.set(o.x, bob, o.z), this.q.setFromEuler(this.e.set(0, o.face, o.moving ? Math.sin(o.walk * 11) * 0.05 : 0)), this.s.set(grow, grow, grow));
+      const shirt = o.staff ? '#f7f3e6' : o.wear?.shirt ?? (o.vip ? '#ffce3a' : SHIRT[o.look.shirt % SHIRT.length]);
       const pants = o.staff ? '#2f3a38' : o.vip ? '#6a3f9a' : PANTS[o.look.pants % PANTS.length];
       this.joint(0, HEAD, 0.005, 0);
       this.put('head', SKIN[o.look.skin % SKIN.length]);

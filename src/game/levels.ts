@@ -1,0 +1,141 @@
+import type { GuestKind, KindId } from './kinds';
+import { snake, type ShopMap } from './maps';
+import { createRng } from './rng';
+
+export type Theme = 'corner' | 'fresh' | 'bulk' | 'flagship';
+
+/** 这一批来谁、来几位、隔多久一位 */
+export interface Group {
+  kind: GuestKind;
+  n: number;
+  gap: number;
+  /** 上一批最后一位之后隔多久 */
+  wait: number;
+}
+export type Wave = Group[];
+
+export interface LevelDef {
+  id: number;
+  name: string;
+  theme: Theme;
+  map: ShopMap;
+  waves: number;
+  /** 顾客要得有多多（整关的倍率） */
+  hard: number;
+  /** 每过一波涨多少 */
+  grow: number;
+  /** 会来哪些人，越往后越杂 */
+  cast: GuestKind[];
+  coins: number;
+  hearts: number;
+  /** 打法提示，开门前和输了以后都给看 */
+  hint: string;
+  /** 过关解锁的货架 */
+  unlock?: KindId;
+}
+
+const A = snake(2, 2, false);
+const B = snake(2, 3, true);
+const C = snake(3, 2, false);
+const D = snake(2, 4, false, [[0, 60], [7, 60]]);
+const E = snake(3, 3, false, [[2, 60], [6, 60]]);
+const F = snake(3, 3, true, [[0, 50], [4, 80], [8, 50]]);
+const G = snake(2, 5, true, [[1, 60], [5, 80], [8, 60]]);
+const H = snake(3, 4, false, [[0, 60], [5, 80], [6, 80], [11, 60]]);
+
+type Row = [name: string, map: ShopMap, waves: number, hard: number, grow: number, cast: GuestKind[], hint: string, unlock?: KindId];
+
+const ROWS: [Theme, Row[]][] = [
+  ['corner', [
+    ['开张第一天', A, 5, 2.9, 1.3, ['normal'], '两件一样的货架拖到一起，就能合成更高级的'],
+    ['放学时间', B, 6, 5.0, 1.3, ['normal', 'kid'], '孩子扎堆来，堆头一扔一大片', 'chill'],
+    ['下班高峰', C, 7, 5.2, 1.3, ['normal', 'kid', 'fast'], '跑得快的靠饮料架，冷柜能让人走慢', 'bulk'],
+    ['第一辆推车', B, 8, 3.5, 1.3, ['normal', 'fast', 'cart'], '推车客要得多，仓储架一箱顶十件'],
+    ['大老板来了', E, 8, 4.1, 1.3, ['normal', 'kid', 'fast', 'cart', 'boss'], '大促留到大老板进门再放', 'daily'],
+  ]],
+  ['fresh', [
+    ['社区早市', D, 9, 3.1, 1.29, ['normal', 'kid', 'fast', 'cart'], '货位不够就租两个，钱要花在刀刃上'],
+    ['挑剔的主顾', E, 9, 3.05, 1.29, ['normal', 'fast', 'picky'], '挑剔客看不上小件，要大件或高级货架'],
+    ['周末大采购', F, 10, 2.0, 1.29, ['normal', 'kid', 'cart', 'picky'], '日用架早点摆，后面越赚越多', 'fresh'],
+    ['捣蛋鬼出没', D, 10, 1.55, 1.29, ['normal', 'fast', 'naughty', 'cart'], '别把宝全押在一件货架上，它会被弄乱'],
+    ['双份老板', E, 10, 1.8, 1.29, ['normal', 'kid', 'picky', 'naughty', 'boss'], '生鲜台专治大老板，越吃越想买'],
+  ]],
+  ['bulk', [
+    ['仓库开放日', G, 11, 2.6, 1.28, ['normal', 'kid', 'cart', 'picky'], '通道很长，减速和射程更值钱', 'ice'],
+    ['直播带货', F, 11, 3.1, 1.28, ['normal', 'fast', 'star', 'kid'], '先招呼主播，他一走身边的人就慢下来'],
+    ['整车整车买', H, 12, 2.15, 1.28, ['normal', 'cart', 'picky', 'star'], '地方大，摆开两套阵容'],
+    ['一团乱', G, 12, 2.6, 1.28, ['fast', 'naughty', 'kid', 'star'], '出货快的多摆几件，乱了一件还有别的'],
+    ['大老板团建', H, 12, 1.55, 1.28, ['normal', 'cart', 'picky', 'naughty', 'boss'], '三位老板，大促要省着用'],
+  ]],
+  ['flagship', [
+    ['旗舰店试业', F, 13, 2.15, 1.27, ['normal', 'fast', 'cart', 'picky', 'star'], '钱生钱要趁早'],
+    ['黄金时段', H, 13, 1.85, 1.27, ['kid', 'fast', 'star', 'naughty'], '冰棍一人传三人，人越多越好用'],
+    ['贵客云集', E, 14, 2.3, 1.27, ['cart', 'picky', 'star', 'normal'], '先攒一件黄金货架，再铺开'],
+    ['全城疯抢', G, 14, 1.85, 1.27, ['kid', 'fast', 'cart', 'naughty', 'star'], '提前叫下一波有钱拿，但别贪'],
+    ['最后的考验', H, 15, 1.8, 1.27, ['normal', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], '所有人都来了'],
+  ]],
+];
+
+export const SHOP_NAME: Record<Theme, string> = { corner: '街角便利店', fresh: '社区生鲜店', bulk: '仓储大卖场', flagship: '黄金旗舰店' };
+
+export const LEVELS: LevelDef[] = ROWS.flatMap(([theme, rows], t) =>
+  rows.map(([name, map, waves, hard, grow, cast, hint, unlock], i) => ({
+    id: t * 5 + i + 1, name, theme, map, waves, hard, grow, cast, hint, unlock,
+    coins: 90 + t * 15, hearts: 5,
+  })),
+);
+
+export const levelDef = (id: number): LevelDef => LEVELS[Math.max(1, Math.min(LEVELS.length, id)) - 1];
+
+/** 无尽和每日用的大店：波数没有上限 */
+export function endlessDef(seed: number, daily: boolean): LevelDef {
+  const rng = createRng(seed ^ 0x5bd1);
+  const map = daily ? [E, F, G, H][rng.int(4)] : H;
+  const theme = daily ? (['corner', 'fresh', 'bulk', 'flagship'] as const)[rng.int(4)] : 'flagship';
+  return { id: 0, name: daily ? '每日挑战' : '无尽营业', theme, map, waves: 999, hard: 1.35, grow: 1.27, cast: ['normal', 'kid', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], hint: '撑得越久越好', coins: 120, hearts: 5 };
+}
+
+/** 第 w 波（从 1 数）来哪些人。同一关同一个种子，来的人永远一样，可以背板 */
+export function waveOf(def: LevelDef, seed: number, w: number): Wave {
+  const rng = createRng((seed ^ Math.imul(def.id * 97 + w, 0x9e3779b1)) >>> 0);
+  const out: Wave = [];
+  const size = 1 + Math.min(1.1, w * 0.06);
+  const add = (kind: GuestKind, share: number, wait = 0.6) => {
+    const base = { normal: 9, fast: 9, kid: 20, cart: 3.4, picky: 6, naughty: 5, star: 1, boss: 1 }[kind];
+    const gap = { normal: 0.95, fast: 0.7, kid: 0.32, cart: 2.1, picky: 1.25, naughty: 1.5, star: 1.2, boss: 2 }[kind];
+    out.push({ kind, n: Math.max(1, Math.round(base * share * (kind === 'star' || kind === 'boss' ? 1 : size))), gap: gap / Math.min(1.35, size * 0.8), wait });
+  };
+  const others = def.cast.filter((k) => k !== 'normal' && k !== 'boss');
+  // 新面孔按顺序露脸，先单独见一面，再混着来
+  const known = others.slice(0, Math.max(0, Math.min(others.length, w - 1)));
+  const has = def.cast.includes('boss');
+  const endless = def.waves > 100;
+  const boss = has && (endless ? w % 5 === 0 : w === def.waves || (def.waves >= 10 && w === Math.ceil(def.waves / 2)));
+  if (boss) {
+    add(known.length ? rng.pick(known) : 'normal', 0.5);
+    add('boss', 1, 1);
+    if (def.id === 15 && w === def.waves) add('boss', 1, 3);
+    add(known.length ? rng.pick(known) : 'normal', 0.5, 1.5);
+    return out;
+  }
+  if (known.length === 0) {
+    add('normal', 1);
+    return out;
+  }
+  const debut = w - 2 < others.length ? others[w - 2] : null;
+  const main = debut ?? rng.pick(def.cast.includes('normal') ? ['normal' as const, ...known] : known);
+  const side = rng.pick(def.cast.includes('normal') ? ['normal' as const, ...known] : known);
+  add(main, debut ? 0.7 : 0.65);
+  if (w === def.waves || rng.next() < 0.35) add(rng.pick(known), 0.45, 0.4);
+  add(side, 0.5, 0.8);
+  return out;
+}
+
+/** 第 w 波一位普通街坊要买多少 */
+export function demandOf(def: LevelDef, w: number): number {
+  // 无尽越往后涨得越凶，总有撑不住的一天
+  const late = def.waves > 100 ? Math.pow(1.022, Math.max(0, w - 12) * Math.max(0, w - 12) * 0.25) : 1;
+  // 头两波让一让：先把摊子支起来，别一开门就输在手气上
+  const ease = w === 1 ? 0.55 : w === 2 ? 0.78 : 1;
+  return 26 * def.hard * Math.pow(def.grow, w - 1) * late * ease;
+}

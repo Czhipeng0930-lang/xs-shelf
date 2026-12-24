@@ -1,557 +1,256 @@
 import { create } from 'zustand';
-import { FIXTURES, footprint } from './catalog';
-import {
-  GIFT_ID,
-  canAfford,
-  canOpen,
-  canUpgrade,
-  checkoutCount,
-  moveFixture,
-  newGame,
-  openStore as engineOpen,
-  pickPromo,
-  place,
-  placeContext,
-  removeFixture,
-  replay,
-  reroll,
-  starCount,
-  totalDays,
-  upgradeFixture,
-  type GameState,
-} from './engine';
-import { collect } from './album';
-import { canPlace, flushWall, snapToWall } from './grid';
-import { getSave, patchSave, saveBest, saveRun, type RunKey, type SavedRun } from './persistence';
-import { dailySeed } from './rng';
-import { Rush, type DayGoal } from './rush';
-import type { SharePayload } from './share';
-import { STAGES, stageOpen } from './stages';
-import type { Dir, FixtureTypeId, GameMode, Level, PromoId, Rot } from './types';
+import { Battle, type Offer } from './battle';
+import { act } from './bots';
+import { KIND_IDS, KINDS, type KindId } from './kinds';
+import { endlessDef, levelDef, LEVELS } from './levels';
+import { createRng, dailySeed } from './rng';
+import { canUse, DECK_SIZE, DECOR, decorNow, getSave, patchSave, RANK_MAX, rankPrice, reached } from './save';
 
-/** visit = 逛别人分享的店，只看不改，也不碰自己的存档 */
-export type Screen = 'menu' | 'prep' | 'rush' | 'report' | 'finish' | 'visit';
+export type Screen = 'menu' | 'battle' | 'result';
+export type Mode = 'level' | 'daily' | 'endless';
 
-/** 收银台常驻槽位的 uid */
-export const CHECKOUT_UID = 0;
-
-export interface CardRef {
-  uid: number;
-  typeId: FixtureTypeId;
-  level: Level;
-  variant: number;
-}
-
-/** 棋盘上正在确认的操作 */
-export type Draft = { kind: 'place'; uid: number; x: number; y: number } | { kind: 'move'; id: string; x: number; y: number };
-
-export interface RushResult {
-  revenue: number;
-  expected: number;
-  served: number;
-  lost: number;
-  lostValue: number;
-  bestCombo: number;
-  restocks: number;
-  saves: number;
-  goals: DayGoal[];
-  /** 推车大客户：有没有配齐、一共多赚多少；没来是 null */
-  order: { ok: boolean; bonus: number } | null;
-  bonus: number;
+export interface Result {
+  won: boolean;
+  stars: number;
+  wave: number;
+  waves: number;
+  tickets: number;
+  /** 破纪录 */
+  record: boolean;
+  best: number;
+  /** 新解锁的货架 */
+  unlock: KindId | null;
+  decor: string | null;
+  /** 最后没招呼好的是谁、还差几成 */
+  left: number;
 }
 
 interface Store {
   screen: Screen;
-  game: GameState | null;
-  /** 正在营业的那一段；画面和音效直接读它 */
-  rush: Rush | null;
-  result: RushResult | null;
-  selectedUid: number | null;
-  selectedId: string | null;
-  draft: Draft | null;
-  rot: Rot;
-  /** 玩家手动转过；只在同一面墙上保持 */
-  rotPinned: boolean;
-  pinnedWall: Dir | null;
-  helpOpen: boolean;
-  musicOn: boolean;
-  /** 镜头自己跟着跑 */
-  autoCam: boolean;
+  mode: Mode;
+  level: number;
+  /** 正在打的这一局；画面和界面直接读它 */
+  battle: Battle | null;
+  result: Result | null;
+  paused: boolean;
   speed: 1 | 2;
+  music: boolean;
   toast: string | null;
-  /** 图鉴刚集够一档，弹一下 */
-  decorNews: string | null;
-  albumOpen: boolean;
-  photo: string | null;
-  setAlbum: (open: boolean) => void;
-  setPhoto: (src: string | null) => void;
-  seenDecor: () => void;
+  /** 手里拎着东西时，底部面板换成“拖到这里拆掉” */
+  holding: { from: number; refund: number } | null;
+  /** 存档变了，让读存档的界面重画 */
+  tick: number;
 
-  /** 首页背后摆哪一关的样板店 */
-  menuStage: number;
-  setMenuStage: (stage: number) => void;
-  startGame: (mode: GameMode, stage?: number, seed?: number) => void;
-  resume: (key: RunKey) => boolean;
-  /** 去某一关：有没做完的就接着做，没有才新开，免得把进度盖掉 */
-  goStage: (stage: number) => void;
-  visit: (p: SharePayload) => void;
-  pickCard: (uid: number) => void;
-  rotate: () => void;
-  moveDraftTo: (x: number, y: number) => void;
-  /** 相对拖动：保持手指抓住的位置 */
-  setDraftOrigin: (x: number, y: number) => void;
-  beginMove: (id: string) => void;
-  confirmDraft: () => boolean;
-  cancelDraft: () => void;
-  selectFixture: (id: string | null) => void;
-  upgradeSelected: () => boolean;
-  removeSelected: () => void;
-  rerollHand: () => void;
-  pick: (promo: PromoId) => void;
-  startRush: () => boolean;
-  finishRush: () => void;
-  nextDay: () => void;
+  setLevel: (n: number) => void;
+  start: (mode: Mode, level?: number) => void;
+  retry: () => void;
+  finish: () => void;
   toMenu: () => void;
-  setHelp: (open: boolean) => void;
-  toggleMusic: () => void;
+  setPaused: (p: boolean) => void;
   toggleSpeed: () => void;
-  toggleCam: () => void;
-  showToast: (msg: string) => void;
+  toggleMusic: () => void;
+  toggleDeck: (k: KindId) => void;
+  rankUp: (k: KindId) => boolean;
+  setHolding: (h: Store['holding']) => void;
+  showToast: (m: string) => void;
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** 最好成绩记在哪一格：闯关按关，每日按期，自由经营一格 */
-export function bestKey(g: Pick<GameState, 'mode' | 'stage' | 'seed'>): string {
-  return g.mode === 'chapter' ? `chapter-${g.stage}` : g.mode === 'daily' ? `daily-${g.seed}` : 'endless';
+/** 带得动的那几种；不够就用能用的补上 */
+export function deckNow(level = 0): KindId[] {
+  const usable = KIND_IDS.filter((k) => canUse(k, level));
+  const own = getSave().deck.filter((k) => usable.includes(k));
+  for (const k of usable) if (own.length < DECK_SIZE && !own.includes(k)) own.push(k);
+  return own.slice(0, DECK_SIZE);
 }
 
-export function starsOf(stage: number): number {
-  return getSave().best[`chapter-${stage}`]?.stars ?? 0;
+/** 首页背后自己在打的那一局 */
+export function demoBattle(seed: number, level: number): Battle {
+  const def = { ...levelDef(level), hard: 1.1, waves: 30, coins: 420 };
+  const b = new Battle({ def, seed, deck: ['snack', 'chill', 'fresh', 'bulk'] });
+  const rng = createRng(seed);
+  for (let i = 0; i < 40; i++) act(b, 'skilled', rng.next());
+  return b;
 }
-
-/** 存着的这局做到第几天；做完了，或不是这个种子的（隔天的每日挑战），算 0 */
-export function liveDay(run: SavedRun | undefined, seed?: number): number {
-  if (!run || (seed !== undefined && run.seed !== seed)) return 0;
-  const day = run.actions.filter((a) => a.kind === 'open').length + 1;
-  const last = totalDays(run);
-  return last > 0 && day > last ? 0 : day;
-}
-
-/** 这一关能不能进。试玩页会先设 __openAll，四关直接都能看，正式网站不设 */
-export function canEnter(stage: number): boolean {
-  return '__openAll' in globalThis || stageOpen(stage, starsOf);
-}
-
-/** 已经解锁的最后一关 */
-export function furthestStage(): number {
-  let n = 1;
-  while (n < STAGES.length && stageOpen(n + 1, starsOf)) n++;
-  return n;
-}
-
-function persist(g: GameState | null) {
-  if (!g) return;
-  saveRun({ mode: g.mode, stage: g.stage, seed: g.seed, actions: g.actions });
-  const won = collect(g.placements);
-  if (won) useStore.setState({ decorNews: won });
-}
-
-/** 当前选中的卡（收银台走常驻槽位） */
-export function selectedCard(s: Pick<Store, 'game' | 'selectedUid'>): CardRef | null {
-  const g = s.game;
-  if (!g || s.selectedUid === null) return null;
-  if (s.selectedUid === CHECKOUT_UID) return { uid: CHECKOUT_UID, typeId: 'checkout', level: 1, variant: 0 };
-  return g.hand.find((h) => h.uid === s.selectedUid) ?? null;
-}
-
-function draftItem(s: Pick<Store, 'game' | 'draft' | 'selectedUid'>) {
-  const g = s.game;
-  const d = s.draft;
-  if (!g || !d) return null;
-  if (d.kind === 'place') return selectedCard(s);
-  return g.placements.find((p) => p.id === d.id) ?? null;
-}
-
-export interface DraftPreview {
-  kind: Draft['kind'];
-  typeId: FixtureTypeId;
-  level: Level;
-  variant: number;
-  x: number;
-  y: number;
-  rot: Rot;
-  ok: boolean;
-  reason: string | null;
-  /** 放在这里，预估营业额变化多少 */
-  gain: number;
-  /** 这个位置吃到的加成，讲给玩家听 */
-  tags: { label: string; value: number }[];
-}
-
-/** 草稿对应的货架形状、合法性和收益 */
-export function draftPreview(s: Pick<Store, 'game' | 'draft' | 'rot' | 'selectedUid'>): DraftPreview | null {
-  const g = s.game;
-  const d = s.draft;
-  const item = draftItem(s);
-  if (!g || !d || !item) return null;
-  const base = { kind: d.kind, typeId: item.typeId, level: item.level, variant: item.variant, x: d.x, y: d.y, rot: s.rot };
-  const ignore = d.kind === 'move' ? g.placements.findIndex((p) => p.id === d.id) : -1;
-  const check = canPlace(placeContext(g), { typeId: item.typeId, x: d.x, y: d.y, rot: s.rot }, ignore);
-  if (!check.ok) return { ...base, ok: false, reason: check.reason ?? '这里放不了', gain: 0, tags: [] };
-  if (d.kind === 'place') {
-    const afford = canAfford(g, item.typeId, item.level);
-    if (!afford.ok) return { ...base, ok: false, reason: afford.reason ?? '现在放不了', gain: 0, tags: [] };
-  }
-  const next = d.kind === 'place' ? place(g, item.typeId, item.level, d.x, d.y, s.rot) : moveFixture(g, d.id, d.x, d.y, s.rot);
-  if (!next) return { ...base, ok: false, reason: '这里放不了', gain: 0, tags: [] };
-  const id = d.kind === 'place' ? next.placements[next.placements.length - 1].id : d.id;
-  const rev = next.preview.fixtures.find((f) => f.id === id);
-  return { ...base, ok: true, reason: null, gain: next.lastGain, tags: (rev?.bonuses ?? []).filter((b) => b.value !== 1) };
-}
-
-/** 把点到的格子换算成货架左上角，让手指落点大致居中 */
-function anchor(typeId: FixtureTypeId, rot: Rot, x: number, y: number) {
-  const fp = footprint(typeId, rot);
-  return { x: x - Math.floor((fp.w - 1) / 2), y: y - Math.floor((fp.h - 1) / 2) };
-}
-
-function orient(s: Pick<Store, 'game' | 'rot' | 'rotPinned' | 'pinnedWall'>, typeId: FixtureTypeId, x: number, y: number) {
-  const g = s.game!;
-  const snap = snapToWall(g.board, typeId, x, y, s.rot);
-  if (snap.snapped && !(s.rotPinned && s.pinnedWall === snap.wall)) {
-    return { x: snap.x, y: snap.y, rot: snap.rot, rotPinned: false, pinnedWall: null as Dir | null };
-  }
-  const a = anchor(typeId, s.rot, x, y);
-  const fp = footprint(typeId, s.rot);
-  return {
-    x: Math.max(0, Math.min(g.board.cols - fp.w, a.x)),
-    y: Math.max(0, Math.min(g.board.rows - fp.h, a.y)),
-    rot: s.rot,
-    rotPinned: snap.snapped ? s.rotPinned : false,
-    pinnedWall: snap.snapped ? s.pinnedWall : null,
-  };
-}
-
-/**
- * 选卡后先给一个说得过去的落点：隔几格看一处，挑其中收益最好的。
- * 故意不找全场最优，留给玩家自己拖。
- */
-export function suggestSpot(g: GameState, card: CardRef): { x: number; y: number; rot: Rot } | null {
-  const ctx = placeContext(g);
-  const spots: { x: number; y: number; rot: Rot }[] = [];
-  const { cols, rows } = g.board;
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const snap = snapToWall(g.board, card.typeId, x, y, 0);
-    const rot = snap.snapped ? snap.rot : 0;
-    if (canPlace(ctx, { typeId: card.typeId, x: snap.x, y: snap.y, rot }).ok) spots.push({ x: snap.x, y: snap.y, rot });
-  }
-  if (card.typeId === 'checkout') {
-    // 收银台放门边、背靠下面的墙，正面朝店里
-    const y = rows - 1;
-    for (const x of [cols - 2, 0]) if (canPlace(ctx, { typeId: 'checkout', x, y, rot: 2 }).ok) return { x, y, rot: 2 };
-  }
-  if (spots.length === 0) {
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) for (const rot of [0, 1] as Rot[]) {
-      if (canPlace(ctx, { typeId: card.typeId, x, y, rot }).ok) return { x, y, rot };
-    }
-    return null;
-  }
-  let best = spots[0];
-  let gain = -Infinity;
-  const look = (sp: { x: number; y: number; rot: Rot }) => {
-    const next = place(g, card.typeId, card.level, sp.x, sp.y, sp.rot);
-    // 别建议把别人的路堵死的位置
-    const v = next ? next.lastGain - (next.preview.wastedCells - g.preview.wastedCells) * 20 : -Infinity;
-    if (v > gain) {
-      gain = v;
-      best = sp;
-    }
-  };
-  const step = Math.max(1, Math.floor(spots.length / 7));
-  for (let i = card.uid % step; i < spots.length; i += step) look(spots[i]);
-  if (gain <= 0) {
-    // 店里挤的时候那几处可能全是赔钱的：两个朝向都找，找到能多赚的就停
-    const more: typeof spots = [];
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) for (const rot of [0, 1] as Rot[]) {
-      if (canPlace(ctx, { typeId: card.typeId, x, y, rot }).ok) more.push({ x, y, rot });
-    }
-    const skip = more.length % 7 === 0 ? 11 : 7;
-    for (let i = 0; i < Math.min(more.length, 90) && gain <= 0; i++) look(more[(i * skip + card.uid) % more.length]);
-  }
-  return best;
-}
-
-const CLEAN = { selectedUid: null, selectedId: null, draft: null, rot: 0 as Rot, rotPinned: false, pinnedWall: null, rush: null, result: null };
 
 export const useStore = create<Store>((set, get) => ({
   screen: 'menu',
-  game: null,
-  ...CLEAN,
-  helpOpen: false,
-  musicOn: getSave().musicOn,
-  autoCam: getSave().autoCam,
+  mode: 'level',
+  level: Math.min(reached(), LEVELS.length),
+  battle: null,
+  result: null,
+  paused: false,
   speed: 1,
+  music: getSave().music,
   toast: null,
-  decorNews: null,
-  albumOpen: false,
-  photo: null,
-  menuStage: furthestStage(),
+  holding: null,
+  tick: 0,
 
-  setMenuStage(menuStage) {
-    set({ menuStage });
+  setLevel(level) {
+    set({ level });
   },
 
-  startGame(mode, stage, seed) {
-    const s = seed ?? (mode === 'daily' ? dailySeed() : (Math.random() * 0xffffffff) >>> 0);
-    const game = newGame(mode, s, mode === 'chapter' ? stage : undefined);
-    set({ ...CLEAN, game, screen: 'prep' });
-    persist(game);
-  },
-
-  resume(key) {
-    const cur = getSave().runs[key];
-    if (!cur) return false;
-    const game = replay(cur.mode, cur.seed, cur.actions, cur.stage);
-    collect(game.placements);
-    set({ ...CLEAN, game, screen: game.finished ? 'finish' : 'prep' });
-    return true;
-  },
-
-  goStage(stage) {
-    if (liveDay(getSave().runs[`chapter-${stage}`]) > 0) get().resume(`chapter-${stage}`);
-    else get().startGame('chapter', stage);
-  },
-
-  visit(p) {
-    set({ ...CLEAN, game: replay(p.mode, p.seed, p.actions, p.stage), screen: 'visit' });
-  },
-
-  pickCard(uid) {
-    const s = get();
-    const g = s.game;
-    if (!g || s.screen !== 'prep') return;
-    const card = selectedCard({ game: g, selectedUid: uid });
-    if (!card) return;
-    const afford = canAfford(g, card.typeId, card.level);
-    if (!afford.ok) {
-      s.showToast(afford.reason ?? '现在放不了');
-      return;
+  start(mode, level = get().level) {
+    const seed = mode === 'level' ? level * 1000 : mode === 'daily' ? dailySeed() : (Math.random() * 0xffffffff) >>> 0;
+    const def = mode === 'level' ? levelDef(level) : endlessDef(seed, mode === 'daily');
+    let deck = deckNow(mode === 'endless' ? LEVELS.length : level);
+    let ranks = getSave().ranks;
+    if (mode === 'daily') {
+      // 每日挑战人人一样：同一间店、同四种货架，不算熟练度
+      deck = createRng(seed ^ 0x77).shuffle([...KIND_IDS]).slice(0, DECK_SIZE);
+      ranks = Object.fromEntries(deck.map((k) => [k, 3]));
     }
-    const spot = suggestSpot(g, card);
-    if (!spot) {
-      s.showToast('店里塞不下了，升级货架或拆掉一件');
-      return;
+    // 顾客每次一样，方便背板；货和本事每次重抽，局局不同
+    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0 });
+    set({ screen: 'battle', mode, level, battle, result: null, paused: false, holding: null });
+    patchSave({ runs: getSave().runs + 1 });
+  },
+
+  retry() {
+    get().start(get().mode, get().level);
+  },
+
+  finish() {
+    const { battle: b, mode, level } = get();
+    if (!b) return;
+    const s = getSave();
+    const won = b.phase === 'won';
+    const done = won ? b.wave : Math.max(0, b.wave - 1);
+    const decor = decorNow();
+    const before = reached();
+    let tickets = done * 2;
+    let record = false;
+    let best = 0;
+    let unlock: KindId | null = null;
+    if (mode === 'level') {
+      best = s.stars[level] ?? 0;
+      if (won) tickets += 6 + Math.max(0, b.stars - best) * 14;
+      if (b.stars > best) {
+        patchSave({ stars: { ...s.stars, [level]: b.stars } });
+        record = true;
+      }
+      if (won && reached() > before) unlock = KIND_IDS.find((k) => KINDS[k].from === reached()) ?? null;
+      if (unlock && s.deck.length < DECK_SIZE) patchSave({ deck: [...s.deck, unlock] });
+    } else if (mode === 'endless') {
+      best = s.endless;
+      if (done > best) {
+        record = true;
+        patchSave({ endless: done });
+      }
+    } else {
+      best = s.daily.seed === b.seed ? s.daily.wave : 0;
+      if (done > best) {
+        record = true;
+        patchSave({ daily: { seed: b.seed, wave: done } });
+      }
     }
-    set({ selectedUid: uid, selectedId: null, draft: { kind: 'place', uid, x: spot.x, y: spot.y }, rot: spot.rot, rotPinned: false, pinnedWall: null });
-  },
-
-  rotate() {
-    set((s) => {
-      const rot = ((s.rot + 1) % 4) as Rot;
-      const item = draftItem(s);
-      const d = s.draft;
-      if (!s.game || !d || !item) return { rot };
-      const pinnedWall = flushWall(s.game.board, { typeId: item.typeId, x: d.x, y: d.y, rot: s.rot });
-      const fp = footprint(item.typeId, s.rot);
-      const a = anchor(item.typeId, rot, d.x + Math.floor((fp.w - 1) / 2), d.y + Math.floor((fp.h - 1) / 2));
-      const f2 = footprint(item.typeId, rot);
-      const x = Math.max(0, Math.min(s.game.board.cols - f2.w, a.x));
-      const y = Math.max(0, Math.min(s.game.board.rows - f2.h, a.y));
-      return { rot, rotPinned: true, pinnedWall, draft: { ...d, x, y } };
-    });
-  },
-
-  moveDraftTo(x, y) {
-    const s = get();
-    const d = s.draft;
-    const item = draftItem(s);
-    if (!d || !s.game || !item) return;
-    const o = orient(s, item.typeId, x, y);
-    if (o.x === d.x && o.y === d.y && o.rot === s.rot) return;
-    set({ draft: { ...d, x: o.x, y: o.y }, rot: o.rot, rotPinned: o.rotPinned, pinnedWall: o.pinnedWall });
-  },
-
-  setDraftOrigin(x, y) {
-    const item = draftItem(get());
-    if (!item) return;
-    const fp = footprint(item.typeId, get().rot);
-    get().moveDraftTo(x + Math.floor((fp.w - 1) / 2), y + Math.floor((fp.h - 1) / 2));
-  },
-
-  beginMove(id) {
-    const g = get().game;
-    if (!g || g.promoOffer || get().screen !== 'prep') return;
-    const p = g.placements.find((q) => q.id === id);
-    if (p) set({ draft: { kind: 'move', id, x: p.x, y: p.y }, rot: p.rot, rotPinned: true, pinnedWall: flushWall(g.board, p), selectedId: null, selectedUid: null });
-  },
-
-  confirmDraft() {
-    const s = get();
-    const g = s.game;
-    const d = s.draft;
-    const pv = draftPreview(s);
-    if (!g || !d || !pv) return false;
-    if (!pv.ok) {
-      s.showToast(pv.reason ?? '这里放不了');
-      return false;
-    }
-    const next = d.kind === 'place' ? place(g, pv.typeId, pv.level, pv.x, pv.y, s.rot) : moveFixture(g, d.id, pv.x, pv.y, s.rot);
-    if (!next) return false;
-    set({ game: next, draft: null, selectedUid: null, selectedId: null });
-    persist(next);
-    return true;
-  },
-
-  cancelDraft() {
-    set({ draft: null, selectedUid: null });
-  },
-
-  selectFixture(id) {
-    set({ selectedId: id, draft: null, selectedUid: null });
-  },
-
-  upgradeSelected() {
-    const s = get();
-    const g = s.game;
-    if (!g || !s.selectedId) return false;
-    const next = upgradeFixture(g, s.selectedId);
-    if (!next) {
-      s.showToast(canUpgrade(g, s.selectedId).reason ?? '现在升不了');
-      return false;
-    }
-    set({ game: next });
-    persist(next);
-    return true;
-  },
-
-  removeSelected() {
-    const s = get();
-    const g = s.game;
-    if (!g || !s.selectedId) return;
-    const p = g.placements.find((q) => q.id === s.selectedId);
-    const next = removeFixture(g, s.selectedId);
-    if (!next || !p) return;
-    if (p.typeId !== 'checkout') s.showToast(p.id === GIFT_ID ? '送的货架拆掉了，不退钱' : `${FIXTURES[p.typeId].name}已拆，退回 ¥${next.coins - g.coins}`);
-    set({ game: next, selectedId: null, draft: null, selectedUid: null });
-    persist(next);
-  },
-
-  rerollHand() {
-    const g = get().game;
-    const next = g && reroll(g);
-    if (!next) {
-      get().showToast('今天的换一批用完了');
-      return;
-    }
-    set({ game: next, selectedUid: null, draft: null });
-    persist(next);
-  },
-
-  pick(promo) {
-    const g = get().game;
-    const next = g && pickPromo(g, promo);
-    if (!next) return;
-    set({ game: next });
-    persist(next);
-  },
-
-  startRush() {
-    const s = get();
-    const g = s.game;
-    if (!g) return false;
-    const check = canOpen(g);
-    if (!check.ok) {
-      s.showToast(check.reason ?? '还不能开业');
-      if (checkoutCount(g) === 0) s.pickCard(CHECKOUT_UID);
-      return false;
-    }
-    if (g.placements.length === checkoutCount(g) && g.hand.some((c) => canAfford(g, c.typeId, c.level).ok)) {
-      s.showToast('店里还没有货架，先摆一两件');
-      return false;
-    }
-    set({ rush: new Rush(g), screen: 'rush', draft: null, selectedId: null, selectedUid: null });
-    return true;
-  },
-
-  finishRush() {
-    const { rush: r, game: g } = get();
-    if (!r || !g) return;
-    const next = engineOpen(g, r.result);
-    if (!next) return;
-    const report = next.lastReport!;
+    patchSave({ tickets: getSave().tickets + tickets });
+    const now = decorNow();
     set({
-      game: next,
-      screen: 'report',
-      result: {
-        revenue: report.revenue,
-        expected: report.expected,
-        served: r.served,
-        lost: r.lost,
-        lostValue: Math.round(r.lostValue),
-        bestCombo: r.bestCombo,
-        restocks: r.restocks,
-        saves: r.saves,
-        goals: r.goals,
-        order: r.orders.length ? { ok: r.orders.some((o) => o.result?.ok), bonus: r.orders.reduce((a, o) => a + (o.result?.bonus ?? 0), 0) } : null,
-        bonus: r.goals.reduce((a, q) => a + (q.done ? q.reward : 0), 0),
-      },
+      screen: 'result',
+      paused: false,
+      holding: null,
+      tick: get().tick + 1,
+      result: { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length },
     });
-    persist(next);
-    saveBest(bestKey(next), next.totalRevenue, next.finished ? starCount(next) : 0);
-  },
-
-  nextDay() {
-    const g = get().game;
-    set({ ...CLEAN, screen: g?.finished ? 'finish' : 'prep' });
   },
 
   toMenu() {
-    const { game, screen } = get();
-    const own = screen === 'visit' ? null : game;
-    set({ ...CLEAN, screen: 'menu', helpOpen: false, game: own, menuStage: !own ? furthestStage() : own.stage || 1 });
+    const { mode, level, battle } = get();
+    const next = mode === 'level' && battle?.phase === 'won' ? Math.min(LEVELS.length, Math.max(level, Math.min(level + 1, reached()))) : level;
+    set({ screen: 'menu', battle: null, result: null, paused: false, holding: null, level: next });
   },
 
-  setAlbum(albumOpen) {
-    set({ albumOpen });
+  setPaused(paused) {
+    set({ paused });
   },
-
-  setPhoto(photo) {
-    set({ photo });
-  },
-
-  seenDecor() {
-    set({ decorNews: null });
-  },
-
-  setHelp(open) {
-    if (!open) patchSave({ helpSeen: true });
-    set({ helpOpen: open });
-  },
-
-  toggleMusic() {
-    const musicOn = !get().musicOn;
-    set({ musicOn });
-    patchSave({ musicOn });
-  },
-
-  toggleCam() {
-    const autoCam = !get().autoCam;
-    set({ autoCam });
-    patchSave({ autoCam });
-    get().showToast(autoCam ? '镜头会自己跟着跑，手指一拖就停' : '镜头不再自己动，双指可以缩放');
-  },
-
   toggleSpeed() {
-    set((s) => ({ speed: s.speed === 1 ? 2 : 1 }));
+    set({ speed: get().speed === 1 ? 2 : 1 });
+  },
+  toggleMusic() {
+    const music = !get().music;
+    set({ music });
+    patchSave({ music });
   },
 
-  showToast(msg) {
+  toggleDeck(k) {
+    const { level } = get();
+    const deck = deckNow(level);
+    if (!canUse(k, level)) {
+      get().showToast(`打到第 ${KINDS[k].from} 关就能用`);
+      return;
+    }
+    if (deck.includes(k)) {
+      if (deck.length <= 3) {
+        get().showToast('至少带三种');
+        return;
+      }
+      patchSave({ deck: deck.filter((q) => q !== k) });
+    } else {
+      // 满了就把最早带的那种换下来
+      patchSave({ deck: [...(deck.length >= DECK_SIZE ? deck.slice(1) : deck), k] });
+    }
+    set({ tick: get().tick + 1 });
+  },
+
+  rankUp(k) {
+    const s = getSave();
+    const rank = s.ranks[k] ?? 0;
+    const price = rankPrice(rank);
+    if (rank >= RANK_MAX || s.tickets < price || !canUse(k, get().level)) return false;
+    patchSave({ tickets: s.tickets - price, ranks: { ...s.ranks, [k]: rank + 1 } });
+    set({ tick: get().tick + 1 });
+    return true;
+  },
+
+  setHolding(holding) {
+    set({ holding });
+  },
+
+  showToast(toast) {
     if (toastTimer) clearTimeout(toastTimer);
-    set({ toast: msg });
+    set({ toast });
     toastTimer = setTimeout(() => {
       set({ toast: null });
       toastTimer = null;
-    }, 2000);
+    }, 1700);
   },
 }));
+
+
+/** 新手第一局一步步带：每次只说一件事，做到了就换下一件 */
+export interface Coach {
+  id: string;
+  text: string;
+  /** 指着哪儿：卡片 / 从货位拖到货位 / 开门按钮 / 货架 / 大促 */
+  at: { card: number } | { drag: [number, number] } | { call: true } | { bay: number } | { sale: true } | null;
+}
+
+export function coachOf(b: Battle, level: number, mode: Mode): Coach | null {
+  if (mode !== 'level' || level > 2 || b.over || b.phase === 'perk') return null;
+  const own = b.bays.flatMap((s, i) => (s ? [i] : []));
+  const afford = (o: Offer) => b.priceOf(o) <= b.coins;
+  if (level === 1 && !getSave().stars[1]) {
+    if (b.merges === 0) {
+      const a = own.find((i) => b.twins(i).length);
+      if (a !== undefined) return { id: 'merge', text: '两件一样的拖到一起，合成更高级的', at: { drag: [a, b.twins(a)[0]] } };
+      const same = b.offers.findIndex((o) => afford(o) && own.some((i) => b.bays[i]!.kind === o.kind));
+      const pair = b.offers.findIndex((o, i) => afford(o) && b.offers.some((q, j) => j !== i && q.kind === o.kind));
+      const i = same >= 0 ? same : own.length ? b.offers.findIndex(afford) : pair;
+      if (i >= 0) return { id: own.length ? 'buy2' : 'buy', text: same >= 0 ? '再进一件一样的' : own.length ? '再进一件，凑成一对' : '点一下卡片，进一件货架', at: { card: i } };
+    }
+    if (b.wave === 0) return { id: 'call', text: '货架摆好了，开门迎客', at: { call: true } };
+    if (b.wave >= 1 && !getSave().seen.includes('shout') && b.shoutT <= 0 && own.length) {
+      const near = own.find((i) => b.guests.some((g) => Math.hypot(g.x - b.def.map.bays[i].x - 1, g.y - b.def.map.bays[i].y - 0.5) < 2.4));
+      if (near !== undefined) return { id: 'shout', text: '顾客到跟前了，点货架吆喝，出货猛一阵', at: { bay: near } };
+    }
+  }
+  if (b.fever >= b.feverNeed && !getSave().seen.includes('sale')) return { id: 'sale', text: '大促攒满了，忙不过来就点它', at: { sale: true } };
+  return null;
+}
+
+export function markSeen(id: string) {
+  const { seen } = getSave();
+  if (!seen.includes(id)) patchSave({ seen: [...seen, id] });
+}

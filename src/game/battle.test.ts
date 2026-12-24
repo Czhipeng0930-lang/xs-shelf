@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import { Battle, RULES } from './battle';
+import { playBot, type Skill } from './bots';
+import { KIND_IDS, KINDS, type KindId, type Tier } from './kinds';
+import { endlessDef, LEVELS, levelDef, waveOf } from './levels';
+import { along, coverage, pathLength } from './maps';
+import { PERK_IDS, PERKS } from './perks';
+
+const deck: KindId[] = ['snack', 'drink', 'promo'];
+const make = (level = 1, seed = 1) => new Battle({ def: levelDef(level), seed, deck });
+const put = (b: Battle, bay: number, kind: KindId, tier: Tier = 1) => {
+  b.bays[bay] = { id: 1000 + bay, kind, tier, paid: 40, cool: 0, stun: 0, hot: 0, sold: 0, hits: 0 };
+};
+const run = (b: Battle, seconds: number) => {
+  for (let t = 0; t < seconds && !b.over && b.phase !== 'perk'; t += 0.05) b.update(0.05);
+};
+
+describe('进货与合成', () => {
+  it('开局三张卡里一定有一对，头十秒就能合一次', () => {
+    for (let seed = 1; seed < 40; seed++) {
+      const b = make(1, seed);
+      const kinds = b.offers.map((o) => o.kind);
+      const pair = b.offers.findIndex((o, i) => kinds.indexOf(o.kind) !== i);
+      expect(pair).toBeGreaterThan(-1);
+      const a = kinds.indexOf(b.offers[pair].kind);
+      expect(b.buy(a)).toBe('ok');
+      // 补进来的新卡会换掉第一张，成对的另一张还在原位
+      expect(b.buy(pair)).toBe('ok');
+      const [x, y] = b.bays.flatMap((s, i) => (s ? [i] : []));
+      expect(b.drag(x, y)).toBe('merge');
+      expect(b.bays[y]!.tier).toBe(2);
+      expect(b.bays[x]).toBeNull();
+    }
+  });
+
+  it('越买越贵，钱不够买不成', () => {
+    const b = make();
+    const before = b.priceOf(b.offers[0]);
+    const coins = b.coins;
+    b.buy(0);
+    expect(b.coins).toBe(coins - before);
+    expect(b.priceOf({ kind: 'snack', tier: 1 })).toBe(KINDS.snack.price + RULES.inflation);
+    b.coins = 3;
+    expect(b.buy(0)).toBe('poor');
+  });
+
+  it('不一样的对调，空位搬过去，没租的放不下，顶级不能再合', () => {
+    const b = make(5);
+    put(b, 0, 'snack');
+    put(b, 1, 'drink');
+    expect(b.drag(0, 1)).toBe('swap');
+    expect(b.bays[0]!.kind).toBe('drink');
+    expect(b.drag(0, 3)).toBe('move');
+    expect(b.drag(3, 2)).toBe('no');
+    put(b, 0, 'snack', 5);
+    put(b, 1, 'snack', 5);
+    expect(b.drag(0, 1)).toBe('swap');
+  });
+
+  it('合成的一件比两件分开卖得多', () => {
+    const b = make();
+    put(b, 0, 'snack');
+    put(b, 1, 'snack');
+    const two = b.dps(0) + b.dps(1);
+    b.drag(0, 1);
+    expect(b.dps(1)).toBeGreaterThan(two);
+  });
+
+  it('拆掉退六成，租货位要花钱', () => {
+    const b = make(5);
+    put(b, 0, 'snack');
+    const coins = b.coins;
+    b.sell(0);
+    expect(b.coins).toBe(coins + 24);
+    b.coins = 59;
+    expect(b.rent(2)).toBe(false);
+    b.coins = 60;
+    expect(b.rent(2)).toBe(true);
+    expect(b.coins).toBe(0);
+  });
+});
+
+describe('顾客与口碑', () => {
+  it('一件货架都不摆，第一波就关门', () => {
+    const b = make();
+    b.call();
+    run(b, 60);
+    expect(b.phase).toBe('lost');
+    expect(b.wave).toBe(1);
+  });
+
+  it('大老板走掉扣三点口碑', () => {
+    const b = make(5);
+    b.guests.push({ id: 1, kind: 'boss', want: 9, full: 9, dist: b.length, x: 0, y: 0, face: 0, armor: 0, speed: 1, slow: 0, slowT: 0, taste: 0, coins: 1, trick: 9, bump: 0 });
+    b.update(0.01);
+    expect(b.hearts).toBe(2);
+  });
+
+  it('冷柜让人走慢，吆喝让出货变快、还能理好弄乱的货架', () => {
+    const b = make(1);
+    put(b, 0, 'chill', 2);
+    b.call();
+    run(b, 6);
+    expect(b.guests.some((g) => g.slow > 0.2)).toBe(true);
+    b.bays[0]!.stun = 2;
+    const slow = b.paceOf(0);
+    expect(b.shout(0)).toBe(true);
+    expect(b.bays[0]!.stun).toBe(0);
+    expect(b.paceOf(0)).toBeLessThan(slow / 2);
+    expect(b.shout(0)).toBe(false);
+  });
+
+  it('提前叫下一波多给钱；大促要攒满才能放', () => {
+    const b = make();
+    expect(b.sale()).toBe(false);
+    b.fever = b.feverNeed;
+    expect(b.sale()).toBe(true);
+    b.wave = 1;
+    b.phase = 'ready';
+    b.rest = 5;
+    const coins = b.coins;
+    expect(b.call()).toBe(true);
+    expect(b.coins).toBe(coins + 5 * RULES.hurry);
+  });
+
+  it('同样的种子和操作，结果一模一样', () => {
+    const go = () => playBot({ def: levelDef(6), seed: 6000, deck: ['snack', 'drink', 'promo', 'chill'] }, 'skilled', 3);
+    const [a, b] = [go(), go()];
+    expect([a.wave, a.coins, a.hearts, a.served, a.t]).toEqual([b.wave, b.coins, b.hearts, b.served, b.t]);
+  });
+});
+
+describe('关卡', () => {
+  it('二十关的店面都走得通，每个货位都够得着通道', () => {
+    expect(LEVELS).toHaveLength(20);
+    for (const l of LEVELS) {
+      expect(pathLength(l.map.path)).toBeGreaterThan(10);
+      l.map.bays.forEach((_, i) => expect(coverage(l.map, i, 2.2)).toBeGreaterThan(3));
+      const end = along(l.map.path, 999, { x: 0, y: 0, face: 0 });
+      expect(end.y).toBeGreaterThan(l.map.board.rows);
+      for (let w = 1; w <= l.waves; w++) expect(waveOf(l, l.id * 1000, w).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('新面孔一定单独露过脸，老板压轴', () => {
+    const l = levelDef(5);
+    expect(waveOf(l, 5000, 1).every((g) => g.kind === 'normal')).toBe(true);
+    expect(waveOf(l, 5000, l.waves).some((g) => g.kind === 'boss')).toBe(true);
+  });
+
+  it('每项本事都能拿，专属的本事只给带了那种货架的人', () => {
+    for (const p of PERK_IDS) expect(PERKS[p].desc.length).toBeGreaterThan(4);
+    const b = make(6);
+    for (let i = 0; i < 60; i++) {
+      b.wave = 2;
+      b.phase = 'wave';
+      b.update(0.01);
+      expect(b.choice).toHaveLength(3);
+      for (const p of b.choice) if (PERKS[p].kind) expect(deck).toContain(PERKS[p].kind);
+      b.perks = [];
+      b.choice = [];
+    }
+  });
+});
+
+/** 难度底线：乱点过不了，会玩的过得去。改数值以后先看这里 */
+describe('难度', () => {
+  const rate = (level: number, skill: Skill, n = 12) => {
+    let win = 0;
+    const own = KIND_IDS.filter((k) => KINDS[k].from <= level);
+    for (let s = 1; s <= n; s++) {
+      const kinds = own.map((_, i) => own[(i * 3 + s) % own.length]);
+      const four = [...new Set([...kinds, ...own])].slice(0, 4);
+      const ranks = Object.fromEntries(four.map((k) => [k, Math.floor((level - 1) / 2)]));
+      if (playBot({ def: levelDef(level), seed: level * 1000, deck: four, ranks }, skill, s).phase === 'won') win++;
+    }
+    return win / n;
+  };
+  it.each([3, 9, 15, 20])('第 %i 关', (level) => {
+    expect(rate(level, 'random')).toBeLessThan(0.35);
+    expect(rate(level, 'skilled')).toBeGreaterThan(0.7);
+  }, 60_000);
+
+  it('无尽模式总有撑不住的一天', () => {
+    const b = playBot({ def: endlessDef(7, false), seed: 7, deck: ['snack', 'bulk', 'chill', 'ice'] }, 'skilled', 2, 4000);
+    expect(b.phase).toBe('lost');
+    expect(b.wave).toBeGreaterThan(8);
+  }, 60_000);
+});
