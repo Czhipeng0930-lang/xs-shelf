@@ -5,7 +5,7 @@ import { Stage } from './stage/Stage';
 import { EdgeGlow, TopBar } from './ui/Hud';
 import { Menu } from './ui/Menu';
 import { Newcomer, Panel } from './ui/Panel';
-import { Pause, PerkPick, ResultSheet } from './ui/Sheets';
+import { GiftBar, Pause, PerkPick, PleaSheet, ResultSheet } from './ui/Sheets';
 
 const showFps = typeof location !== 'undefined' && location.hash === '#fps';
 
@@ -28,7 +28,9 @@ export default function App() {
           <TopBar b={b} />
           <Panel b={b} />
           <Newcomer b={b} />
+          <GiftBar b={b} />
           <PerkPick b={b} />
+          <PleaSheet b={b} />
           {paused && <Pause b={b} />}
         </>
       )}

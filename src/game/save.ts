@@ -16,12 +16,14 @@ export interface SaveData {
   endless: number;
   daily: { seed: number; wave: number };
   runs: number;
+  /** 这一关连着输了几次，过了就清掉；输得多，街坊开局多帮衬点钱 */
+  fails: Record<number, number>;
 }
 
 export const DECK_SIZE = 4;
 export const RANK_MAX = 10;
 
-const empty = (): SaveData => ({ v: 1, music: true, seen: [], stars: {}, tickets: 0, ranks: {}, deck: ['snack', 'drink', 'promo'], endless: 0, daily: { seed: 0, wave: 0 }, runs: 0 });
+const empty = (): SaveData => ({ v: 1, music: true, seen: [], stars: {}, tickets: 0, ranks: {}, deck: ['snack', 'drink', 'promo'], endless: 0, daily: { seed: 0, wave: 0 }, runs: 0, fails: {} });
 const num = (x: unknown, max = 1e9) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(max, Math.floor(x))) : 0);
 
 function read(): SaveData {
@@ -41,6 +43,7 @@ function read(): SaveData {
     out.endless = num(d.endless);
     out.daily = { seed: num(d.daily?.seed), wave: num(d.daily?.wave) };
     out.runs = num(d.runs);
+    for (const l of LEVELS) if (d.fails?.[l.id]) out.fails[l.id] = num(d.fails[l.id], 99);
     return out;
   } catch {
     return empty();
@@ -85,6 +88,9 @@ export const canEnter = (level: number) => openAll() || level <= reached();
 /** 某种货架能不能用：按打到的关数解锁。试玩页可以跳关，跳到哪一关就按那一关算 */
 export const canUse = (k: KindId, level = 0) => KINDS[k].from <= Math.max(reached(), openAll() ? level : 0);
 export const endlessOpen = () => openAll() || reached() > 5;
+
+/** 连输几次，下一局开局多给多少钱：最多帮三次 */
+export const helpFor = (level: number) => Math.min(3, getSave().fails[level] ?? 0) * 20;
 
 export const rankPrice = (rank: number) => 20 + rank * 15;
 

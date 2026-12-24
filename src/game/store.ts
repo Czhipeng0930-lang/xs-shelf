@@ -4,7 +4,7 @@ import { act } from './bots';
 import { KIND_IDS, KINDS, type KindId } from './kinds';
 import { endlessDef, levelDef, LEVELS } from './levels';
 import { createRng, dailySeed } from './rng';
-import { canUse, DECK_SIZE, DECOR, decorNow, getSave, patchSave, RANK_MAX, rankPrice, reached } from './save';
+import { canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, patchSave, RANK_MAX, rankPrice, reached } from './save';
 
 export type Screen = 'menu' | 'battle' | 'result';
 export type Mode = 'level' | 'daily' | 'endless';
@@ -23,6 +23,8 @@ export interface Result {
   decor: string | null;
   /** 最后没招呼好的是谁、还差几成 */
   left: number;
+  /** 下一局街坊帮衬多少 */
+  help: number;
 }
 
 interface Store {
@@ -102,7 +104,7 @@ export const useStore = create<Store>((set, get) => ({
       ranks = Object.fromEntries(deck.map((k) => [k, 3]));
     }
     // 顾客每次一样，方便背板；货和本事每次重抽，局局不同
-    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0 });
+    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' ? helpFor(level) : 0 });
     set({ screen: 'battle', mode, level, battle, result: null, paused: false, holding: null });
     patchSave({ runs: getSave().runs + 1 });
   },
@@ -119,12 +121,14 @@ export const useStore = create<Store>((set, get) => ({
     const done = won ? b.wave : Math.max(0, b.wave - 1);
     const decor = decorNow();
     const before = reached();
-    let tickets = done * 2;
+    // 闯关输了多给一点：每输一局都离下一次升级近一步
+    let tickets = done * (mode === 'level' && !won ? 3 : 2) + (won ? 0 : 5);
     let record = false;
     let best = 0;
     let unlock: KindId | null = null;
     if (mode === 'level') {
       best = s.stars[level] ?? 0;
+      patchSave({ fails: { ...s.fails, [level]: won ? 0 : (s.fails[level] ?? 0) + 1 } });
       if (won) tickets += 6 + Math.max(0, b.stars - best) * 14;
       if (b.stars > best) {
         patchSave({ stars: { ...s.stars, [level]: b.stars } });
@@ -152,7 +156,7 @@ export const useStore = create<Store>((set, get) => ({
       paused: false,
       holding: null,
       tick: get().tick + 1,
-      result: { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length },
+      result: { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: mode === 'level' && !won ? helpFor(level) : 0 },
     });
   },
 
@@ -228,7 +232,7 @@ export interface Coach {
 }
 
 export function coachOf(b: Battle, level: number, mode: Mode): Coach | null {
-  if (mode !== 'level' || level > 2 || b.over || b.phase === 'perk') return null;
+  if (mode !== 'level' || level > 2 || b.over || b.halted) return null;
   const own = b.bays.flatMap((s, i) => (s ? [i] : []));
   const afford = (o: Offer) => b.priceOf(o) <= b.coins;
   if (level === 1 && !getSave().stars[1]) {

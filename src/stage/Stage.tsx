@@ -190,7 +190,7 @@ export function Stage() {
       view.sway = !b;
       if (playing && b) {
         view.setBattle(b);
-        if (!s.paused && b.phase !== 'perk') {
+        if (!s.paused) {
           for (let i = 0; i < s.speed; i++) {
             // 固定步长：同样的操作，快机慢机结果一样
             b.update(dt);
@@ -212,6 +212,8 @@ export function Stage() {
         b.update(dt);
         d.cd -= dt;
         if (b.phase === 'perk') b.pick(0);
+        if (b.phase === 'gift') b.gift(b.bays.findIndex((x) => x && x.tier < 5));
+        if (b.phase === 'down') b.giveUp();
         if (d.cd <= 0) {
           d.cd = 0.9;
           act(b, 'skilled', d.rng.next());
@@ -299,7 +301,7 @@ export function Stage() {
     }
     const usable = () => {
       const s = useStore.getState();
-      return s.screen === 'battle' && s.battle && !s.paused && !s.battle.over && s.battle.phase !== 'perk' ? s.battle : null;
+      return s.screen === 'battle' && s.battle && !s.paused && !s.battle.over && s.battle.phase !== 'perk' && s.battle.phase !== 'down' ? s.battle : null;
     };
     const down = (e: PointerEvent) => {
       sfx.unlock();
@@ -354,6 +356,11 @@ export function Stage() {
           else {
             sfx.no();
             showToast('钱不够租这个货位');
+          }
+        } else if (b.phase === 'gift') {
+          if (!b.gift(d.from)) {
+            sfx.no();
+            showToast(b.bays[d.from] ? '这件已经到顶了' : '点一件摆好的货架');
           }
         } else if (b.bays[d.from]) {
           if (!b.shout(d.from)) {

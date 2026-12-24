@@ -650,7 +650,7 @@ export class ShopView {
       if (h?.from === n.bay) continue;
       if (n.tier < 4) shade.push({ x: n.x, z: n.z, w: n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.15 : 1.9, d: 0.9 });
       const s = b.bays[n.bay]!;
-      const twin = h ? s.kind === h.kind && s.tier === h.tier && s.tier < 5 : b.twins(n.bay).length > 0;
+      const twin = h ? s.kind === h.kind && s.tier === h.tier && s.tier < 5 : b.phase === 'gift' ? s.tier < 5 : b.twins(n.bay).length > 0;
       if (s.stun > 0) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'empty' });
       else if (twin) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'order' });
     }

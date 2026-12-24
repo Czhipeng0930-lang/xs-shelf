@@ -85,8 +85,43 @@ describe('顾客与口碑', () => {
     const b = make();
     b.call();
     run(b, 60);
+    expect(b.phase).toBe('down');
+    b.giveUp();
     expect(b.phase).toBe('lost');
     expect(b.wave).toBe(1);
+  });
+
+  it('口碑掉光能求一次情，只有一次，而且最多一颗星；无尽不给', () => {
+    const b = make();
+    b.call();
+    run(b, 60);
+    expect(b.plead()).toBe(true);
+    expect(b.hearts).toBe(RULES.plea);
+    expect(b.feverT).toBeGreaterThan(0);
+    run(b, 60);
+    expect(b.phase).toBe('lost');
+    b.phase = 'won';
+    b.hearts = 5;
+    expect(b.stars).toBe(1);
+    const e = new Battle({ def: endlessDef(1, false), seed: 1, deck });
+    e.call();
+    run(e, 90);
+    expect(e.phase).toBe('lost');
+  });
+
+  it('过半时厂家来一趟，点哪件哪件白升一级；一关只有一次', () => {
+    const b = make(5);
+    expect(LEVELS.every((l) => Array.from({ length: l.waves - 1 }, (_, i) => new Battle({ def: l, seed: 1, deck }).giftDue(i + 1)).filter(Boolean).length === 1)).toBe(true);
+    put(b, 0, 'snack', 3);
+    b.wave = 5;
+    b.phase = 'wave';
+    b.update(0.01);
+    expect(b.phase).toBe('gift');
+    expect(b.buy(0)).toBe('no');
+    expect(b.gift(1)).toBe(false);
+    expect(b.gift(0)).toBe(true);
+    expect(b.bays[0]!.tier).toBe(4);
+    expect(b.phase).toBe('ready');
   });
 
   it('大老板走掉扣三点口碑', () => {
@@ -117,10 +152,10 @@ describe('顾客与口碑', () => {
     expect(b.sale()).toBe(true);
     b.wave = 1;
     b.phase = 'ready';
-    b.rest = 5;
+    b.rest = 4;
     const coins = b.coins;
     expect(b.call()).toBe(true);
-    expect(b.coins).toBe(coins + 5 * RULES.hurry);
+    expect(b.coins).toBe(coins + 4 * RULES.hurry);
   });
 
   it('同样的种子和操作，结果一模一样', () => {

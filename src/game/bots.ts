@@ -9,13 +9,23 @@ export type Skill = 'random' | 'casual' | 'skilled';
 const REACT: Record<Skill, number> = { random: 1.6, casual: 1.5, skilled: 0.6 };
 const GOOD = ['jump', 'set', 'shine', 'lucky', 'thrift', 'word', 'opening', 'crit', 'interest', 'bigfish', 'last', 'bulk', 'drink', 'promo', 'chill', 'snack', 'fresh', 'ice', 'fever', 'charge', 'single', 'daily', 'refund', 'heart'];
 
-export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500): Battle {
+export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plead = true): Battle {
   const b = new Battle({ luck: seed * 7717, ...setup });
   const rng = createRng(seed * 7919 + 13);
   let cd = 0.5;
   const step = 1 / 20;
   let stuck = 0;
   while (!b.over && b.t < limit && stuck < 400) {
+    if (b.phase === 'down') {
+      if (plead) b.plead();
+      else b.giveUp();
+      continue;
+    }
+    if (b.phase === 'gift') {
+      const own = b.bays.flatMap((s, i) => (s && s.tier < 5 ? [i] : []));
+      b.gift(skill === 'random' ? rng.pick(own) : own.reduce((x, y) => (b.bays[y]!.tier > b.bays[x]!.tier ? y : x)));
+      continue;
+    }
     if (b.phase === 'perk') {
       let i = rng.int(b.choice.length);
       if (skill === 'skilled') {

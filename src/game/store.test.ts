@@ -46,7 +46,10 @@ describe('存档与成长', () => {
     b.wave = 4;
     b.phase = 'lost';
     useStore.getState().finish();
-    expect(getSave().tickets).toBe(6);
+    // 三波各 3 张，再安慰 5 张
+    expect(getSave().tickets).toBe(14);
+    useStore.getState().start('level', 1);
+    expect(useStore.getState().battle!.coins).toBe(110);
     expect(reached()).toBe(1);
   });
 

@@ -17,7 +17,7 @@ export const RULES = {
   inflation: 2,
   reroll: 6,
   /** 两波之间留多久 */
-  rest: 7,
+  rest: 4.5,
   /** 提前叫下一波，每省一秒给多少 */
   hurry: 3,
   /** 攒满一次大促要接待多少（按街坊算） */
@@ -31,6 +31,8 @@ export const RULES = {
   stun: 2.6,
   /** 第几波后挑一项本事 */
   perkEvery: 2,
+  /** 求街坊再给一次机会，回几点口碑 */
+  plea: 2,
   crit: 3,
   /** 点货架吆喝：店员跑过去，这一件猛出货一阵，隔一会儿才能再喊 */
   shout: 3.5,
@@ -97,7 +99,8 @@ export interface Offer {
   tier: Tier;
 }
 
-export type Phase = 'ready' | 'wave' | 'perk' | 'won' | 'lost';
+/** gift：厂家来升级，等玩家点一件；down：口碑掉光了，还能求一次情 */
+export type Phase = 'ready' | 'wave' | 'perk' | 'gift' | 'down' | 'won' | 'lost';
 
 export type BattleEvent =
   | { kind: 'shot'; bay: number; shelf: KindId }
@@ -127,6 +130,8 @@ export interface Setup {
   ranks?: Partial<Record<KindId, number>>;
   /** 抽货、抽本事用的种子；不给就跟 seed 一样 */
   luck?: number;
+  /** 开局多给的钱：这一关刚输过，街坊帮衬的 */
+  extra?: number;
 }
 
 export const RANK_POWER = 0.05;
@@ -154,6 +159,8 @@ export class Battle {
   rest = Infinity;
   fever = 0;
   feverT = 0;
+  /** 这一局已经求过情了 */
+  pleaded = false;
   /** 嗓子歇好还要几秒 */
   shoutT = 0;
   events: BattleEvent[] = [];
@@ -183,7 +190,7 @@ export class Battle {
     this.drops = createRng(luck ^ 0x2f6e2b1);
     this.length = pathLength(s.def.map.path);
     this.hearts = this.heartsMax = s.def.hearts;
-    this.coins = s.def.coins;
+    this.coins = s.def.coins + (s.extra ?? 0);
     this.bays = s.def.map.bays.map(() => null);
     this.rented = s.def.map.bays.map((b) => b.rent === 0);
     // 头一手一定有一对，开局十秒内就能合一次
@@ -293,7 +300,7 @@ export class Battle {
   /** 进货。bay 可以是空位，也可以是一件一样的货架（直接合成） */
   buy(i: number, bay?: number): 'ok' | 'poor' | 'full' | 'no' {
     const o = this.offers[i];
-    if (!o || this.over || this.phase === 'perk') return 'no';
+    if (!o || this.over || this.halted) return 'no';
     const price = this.priceOf(o);
     if (this.coins < price) return 'poor';
     let at = bay ?? this.bestFree(o.kind);
@@ -321,7 +328,7 @@ export class Battle {
 
   /** 换一批 */
   reroll(): boolean {
-    if (this.over || this.phase === 'perk' || this.coins < RULES.reroll) return false;
+    if (this.over || this.halted || this.coins < RULES.reroll) return false;
     this.coins -= RULES.reroll;
     this.offers = this.offers.map(() => this.draw());
     return true;
@@ -378,7 +385,7 @@ export class Battle {
   /** 点一下货架：吆喝。被弄乱的也能马上理好 */
   shout(bay: number): boolean {
     const s = this.bays[bay];
-    if (!s || this.over || this.phase === 'perk' || this.shoutT > 0) return false;
+    if (!s || this.over || this.halted || this.shoutT > 0) return false;
     s.hot = RULES.shout;
     s.stun = 0;
     s.cool = Math.min(s.cool, 0.1);
@@ -393,7 +400,7 @@ export class Battle {
 
   /** 放大促：全店出货翻倍几秒 */
   sale(): boolean {
-    if (this.over || this.phase === 'perk' || this.fever < this.feverNeed) return false;
+    if (this.over || this.halted || this.fever < this.feverNeed) return false;
     this.fever = 0;
     this.charged = false;
     this.feverT = RULES.feverTime + 3 * this.has('fever');
@@ -434,6 +441,52 @@ export class Battle {
     return true;
   }
 
+  /** 停下来等玩家拿主意 */
+  get halted() {
+    return this.phase === 'perk' || this.phase === 'gift' || this.phase === 'down';
+  }
+
+  /** 厂家在第几波后来升级：一关一次，正好过半；无尽每八波一次 */
+  giftDue(w = this.wave): boolean {
+    if (this.endless) return w % 8 === 5;
+    const half = Math.ceil(this.def.waves / 2);
+    return w === (half % 2 ? half : half + 1);
+  }
+
+  /** 点一件货架，白升一级 */
+  gift(bay: number): boolean {
+    const s = this.bays[bay];
+    if (this.phase !== 'gift' || !s || s.tier >= MAX_TIER) return false;
+    s.tier = (s.tier + 1) as Tier;
+    s.id = this.nextId++;
+    s.stun = 0;
+    if (s.tier > this.bestTier) this.bestTier = s.tier;
+    this.events.push({ kind: 'merge', bay, tier: s.tier, jump: false });
+    this.phase = 'ready';
+    this.rest = RULES.rest;
+    return true;
+  }
+
+  /** 口碑掉光时求一次情：店里的人回头再逛一圈，全店大促一场，这一局最多一颗星 */
+  plead(): boolean {
+    if (this.phase !== 'down') return false;
+    this.pleaded = true;
+    this.hearts = RULES.plea;
+    // 街坊把人劝回店里再逛一圈，顺手帮忙放一场大促
+    for (const g of this.guests) g.dist = Math.min(g.dist, this.length * 0.3);
+    this.feverT = RULES.feverTime;
+    this.shoutT = 0;
+    this.events.push({ kind: 'fever' });
+    this.phase = 'wave';
+    return true;
+  }
+
+  giveUp() {
+    if (this.phase !== 'down') return;
+    this.phase = 'lost';
+    this.events.push({ kind: 'lost' });
+  }
+
   get over() {
     return this.phase === 'won' || this.phase === 'lost';
   }
@@ -441,6 +494,7 @@ export class Battle {
   /** 星星：一点口碑没掉三颗，剩一半以上两颗，撑过去就有一颗 */
   get stars(): number {
     if (this.phase !== 'won') return 0;
+    if (this.pleaded) return 1;
     return this.hearts >= this.heartsMax ? 3 : this.hearts >= this.heartsMax * 0.6 ? 2 : 1;
   }
 
@@ -453,7 +507,7 @@ export class Battle {
   // ---------- 时间往前走 ----------
 
   update(dt: number) {
-    if (this.over || this.phase === 'perk') return;
+    if (this.over || this.halted) return;
     this.t += dt;
     this.feverT = Math.max(0, this.feverT - dt);
     this.shoutT = Math.max(0, this.shoutT - dt);
@@ -676,8 +730,9 @@ export class Battle {
     }
     this.guests = stay;
     if (this.hearts <= 0) {
-      this.phase = 'lost';
-      this.events.push({ kind: 'lost' });
+      // 闯关能求一次情；每日和无尽比的是波数，不给
+      this.phase = 'down';
+      if (this.pleaded || this.endless) this.giveUp();
       return;
     }
     if (this.phase === 'wave' && this.queue.length === 0 && this.guests.length === 0) this.clearWave();
@@ -701,6 +756,10 @@ export class Battle {
       });
       this.choice = this.rng.shuffle(pool).slice(0, 3);
       this.phase = 'perk';
+      return;
+    }
+    if (this.giftDue() && this.bays.some((s) => s && s.tier < MAX_TIER)) {
+      this.phase = 'gift';
       return;
     }
     this.phase = 'ready';
