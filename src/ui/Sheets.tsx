@@ -96,7 +96,7 @@ export function ResultSheet({ b }: { b: Battle }) {
           <div className="why"><GuestIcon kind={worst} /><span><b>{GUESTS[worst].name}漏了 {b.leaks[worst]} 位</b>{CURE[worst]}</span></div>
         )}
         <div className="facts">
-          <div className="mvp">{top && <Thumb kind={top} tier={b.bestTier} />}<span><b>{top ? KINDS[top].name : '还没开张'}</b>台柱子，占 {all ? Math.round(((top ? b.sold[top] ?? 0 : 0) / all) * 100) : 0}%</span></div>
+          <div className="mvp">{top && <Thumb kind={top} tier={b.bestTier} />}<span><b>{top ? KINDS[top].name : '还没开张'}</b>占销量 {all ? Math.round(((top ? b.sold[top] ?? 0 : 0) / all) * 100) : 0}%</span></div>
           <div><b>{TIER_NAME[b.bestTier - 1]}</b><span>最高合到</span></div>
           <div><b>+{r.tickets}</b><span>升级券</span></div>
         </div>

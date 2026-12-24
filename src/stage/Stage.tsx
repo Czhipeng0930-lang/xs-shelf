@@ -256,7 +256,7 @@ export function Stage() {
         insetT = 0.25;
         const top = document.querySelector('[data-inset="top"]')?.getBoundingClientRect();
         const bot = document.querySelector('[data-inset="bottom"]')?.getBoundingClientRect();
-        view.setInsets({ top: top ? top.bottom - base.top + 4 : 130, bottom: playing ? 206 : bot ? base.bottom - bot.top : 300 });
+        view.setInsets({ top: top ? top.bottom - base.top + 4 : 130, bottom: playing ? 216 : bot ? base.bottom - bot.top : 300 });
       }
       view.frame(dt);
       overlay.update(view, dt);

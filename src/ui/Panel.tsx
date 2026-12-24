@@ -91,13 +91,13 @@ export function Panel({ b }: { b: Battle }) {
 /** 这一波有没见过的顾客，开门时介绍一下 */
 export function Newcomer({ b }: { b: Battle }) {
   useBeat(150);
-  if (b.phase !== 'wave' || b.waveT > 4.2) return null;
+  if (b.phase !== 'wave' || b.waveT > 3.4) return null;
   const seen = new Set<string>(['normal']);
   for (let w = 1; w < b.wave; w++) for (const g of b.preview(w)) seen.add(g.kind);
   const kind = b.preview(b.wave).map((g) => g.kind).find((k) => !seen.has(k)) ?? (b.preview(b.wave).some((g) => g.kind === 'boss') ? 'boss' : undefined);
   if (!kind) return null;
   return (
-    <div className={`newcomer ${kind}`}>
+    <div className={`newcomer n-${kind}`}>
       <GuestIcon kind={kind} />
       <div><b>{GUESTS[kind].name}来了</b><span>{GUESTS[kind].tip}</span></div>
     </div>

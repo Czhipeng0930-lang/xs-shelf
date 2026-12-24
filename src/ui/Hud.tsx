@@ -1,4 +1,4 @@
-import type { Battle } from '../game/battle';
+import { RULES, type Battle } from '../game/battle';
 import { useStore } from '../game/store';
 import { Coin, Icon } from './icons';
 import { Heart, useBeat } from './bits';
@@ -23,9 +23,15 @@ export function TopBar({ b }: { b: Battle }) {
         <div className="wave">
           <b>{b.wave === 0 ? '还没开门' : mode === 'level' ? `第 ${b.wave} / ${b.def.waves} 波` : `第 ${b.wave} 波`}</b>
           {mode === 'level' ? (
-            <span className="pips">{Array.from({ length: b.def.waves }, (_, i) => <i key={i} className={i + 1 < b.wave ? 'done' : i + 1 === b.wave ? 'now' : ''} style={i + 1 === b.wave ? { opacity: 0.55 + 0.45 * k } : undefined} />)}</span>
+            <span className={`pips ${b.def.waves > 9 ? 'many' : ''}`}>{Array.from({ length: b.def.waves }, (_, i) => <i key={i} className={i + 1 < b.wave ? 'done' : i + 1 === b.wave ? 'now' : ''} style={i + 1 === b.wave ? { opacity: 0.55 + 0.45 * k } : undefined} />)}</span>
           ) : <span>{left ? `还有 ${left} 位` : ''}</span>}
         </div>
+        {b.wave > 0 && !b.over && (
+          <div className={`voice ${b.shoutT <= 0 ? 'on' : ''}`}>
+            <u style={{ transform: `scaleX(${1 - b.shoutT / RULES.shoutEvery})` }} />
+            <span>{b.shoutT <= 0 ? '点货架吆喝' : '嗓子歇着'}</span>
+          </div>
+        )}
         <button className={`fast ${speed === 2 ? 'on' : ''}`} onClick={toggleSpeed} aria-label="切换速度">×{speed}</button>
       </div>
     </div>

@@ -193,12 +193,44 @@ ol {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.28);
 }
+.pips.many {
+  gap: 2px;
+}
+.pips.many i {
+  width: 5px;
+}
 .pips .done {
   background: #6fe0a4;
 }
 .pips .now {
   background: var(--gold);
   box-shadow: 0 0 0 2px rgba(255, 198, 46, 0.35);
+}
+.voice {
+  position: relative;
+  overflow: hidden;
+  margin-left: auto;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: #d8c9a4;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.voice u {
+  position: absolute;
+  inset: 0;
+  background: #ffe08a;
+  transform-origin: left;
+}
+.voice span {
+  position: relative;
+}
+.voice.on {
+  color: #fff;
+}
+.voice.on u {
+  background: var(--orange);
 }
 .fast {
   min-width: 46px;
@@ -577,7 +609,7 @@ ol {
   font-size: 14px;
   color: var(--soft);
 }
-.newcomer.boss {
+.newcomer.n-boss {
   background: linear-gradient(100deg, #ffcf52, #fff0a8 48%, #ffc53a);
 }
 @keyframes drop {
@@ -890,7 +922,7 @@ ol {
 }
 .title p {
   display: inline-block;
-  margin-top: 6px;
+  margin-top: 14px;
   padding: 3px 16px;
   border-radius: 14px;
   background: var(--gold);
