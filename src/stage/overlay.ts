@@ -14,6 +14,8 @@ export class Overlay {
   private pool: HTMLDivElement[] = [];
   private tags = new Map<string, { el: HTMLDivElement; at: THREE.Vector3; key: string }>();
   private hand: HTMLDivElement | null = null;
+  /** 一直在原地长大的数：连招、扫小费。同一个 id 只有一块 */
+  private badges = new Map<string, { el: HTMLDivElement; at: THREE.Vector3 | { x: number; y: number }; x: number; y: number; t: number; hold: number }>();
 
   constructor(private root: HTMLElement) {}
 
@@ -42,6 +44,8 @@ export class Overlay {
     this.tags.clear();
     for (const f of this.floats) f.el.remove();
     this.floats = [];
+    for (const b of this.badges.values()) b.el.remove();
+    this.badges.clear();
     this.point(null);
   }
 
@@ -69,6 +73,22 @@ export class Overlay {
     this.hand.style.opacity = same ? '1' : String(u > 0.86 ? (1 - u) / 0.14 : 1);
   }
 
+  /** at 给 3D 位置就跟着店里走，给屏幕坐标就跟着手指走 */
+  badge(id: string, html: string, at: THREE.Vector3 | { x: number; y: number }, cls: string, hold: number) {
+    let b = this.badges.get(id);
+    if (!b) {
+      const el = document.createElement('div');
+      this.root.append(el);
+      b = { el, at, x: NaN, y: NaN, t: 0, hold };
+      this.badges.set(id, b);
+    }
+    b.el.className = `badge ${cls}`;
+    b.el.innerHTML = html;
+    b.at = at;
+    b.t = 0;
+    b.hold = hold;
+  }
+
   float(text: string, at: THREE.Vector3, cls = '', max = 1.1) {
     if (this.floats.length > 16) return;
     const el = this.pool.pop() ?? document.createElement('div');
@@ -83,6 +103,24 @@ export class Overlay {
     for (const t of this.tags.values()) {
       const p = view.project(t.at);
       t.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`;
+    }
+    for (const [id, b] of this.badges) {
+      b.t += dt;
+      if (b.t >= b.hold) {
+        b.el.remove();
+        this.badges.delete(id);
+        continue;
+      }
+      const p = 'z' in b.at ? view.project(b.at) : { x: b.at.x, y: b.at.y - 58 };
+      const half = b.el.offsetWidth / 2;
+      const tx = Math.max(half + 6, Math.min(box.x1 + 28 - half, p.x));
+      const ty = Math.max(box.y0, Math.min(box.y1 - 20, p.y));
+      const k = Number.isNaN(b.x) ? 1 : Math.min(1, dt * 14);
+      b.x = k === 1 ? tx : b.x + (tx - b.x) * k;
+      b.y = k === 1 ? ty : b.y + (ty - b.y) * k;
+      const left = b.hold - b.t;
+      b.el.style.transform = `translate(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px) translate(-50%,-50%) scale(${(1 + 0.38 * Math.exp(-b.t * 13)).toFixed(3)})`;
+      b.el.style.opacity = left < 0.3 ? (left / 0.3).toFixed(2) : '1';
     }
     this.floats = this.floats.filter((f) => {
       f.t += dt;

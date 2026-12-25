@@ -1,0 +1,127 @@
+/* 店里飘的字和牌子：连招、扫小费、点我变身 */
+.flo.huge {
+  font-size: 32px;
+  -webkit-text-stroke-width: 6px;
+}
+.flo.giant {
+  font-size: 44px;
+  letter-spacing: 2px;
+  -webkit-text-stroke-width: 8px;
+}
+.flo.prism {
+  color: #ffffff;
+  -webkit-text-stroke-color: #5a3fc4;
+}
+.flo.note {
+  padding: 5px 13px;
+  border-radius: 14px;
+  background: rgba(60, 30, 8, 0.82);
+  color: #fff3d2;
+  font-size: 14px;
+  font-weight: 700;
+  -webkit-text-stroke-width: 0;
+}
+
+.tag.ripe {
+  padding: 0;
+  background: none;
+}
+.tag.ripe b {
+  position: relative;
+  display: block;
+  padding: 5px 12px;
+  border-radius: 15px;
+  border: 2px solid #fff;
+  background: linear-gradient(#ffd84a, #ff9d14);
+  color: #5b2500;
+  font-size: 15px;
+  box-shadow: 0 3px 10px rgba(160, 80, 0, 0.45);
+  animation: ripe 0.7s ease-in-out infinite alternate;
+}
+.tag.ripe b::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-top-color: #ff9d14;
+  border-bottom: 0;
+}
+@keyframes ripe {
+  from {
+    transform: scale(0.96);
+  }
+  to {
+    transform: scale(1.12) translateY(-3px);
+  }
+}
+
+.badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-weight: 900;
+  white-space: nowrap;
+  color: #fff;
+}
+.badge.streak {
+  padding: 3px 11px;
+  border-radius: 16px;
+  border: 2px solid #fff;
+  background: #2f8f72;
+  font-size: 14px;
+  box-shadow: 0 3px 8px rgba(40, 30, 10, 0.35);
+}
+.badge.streak b {
+  font-size: 19px;
+}
+.badge.streak i {
+  margin-left: 6px;
+  font-style: normal;
+  color: #ffe98a;
+  font-size: 19px;
+}
+.badge.streak.s1 {
+  background: #2467b5;
+  font-size: 15px;
+}
+.badge.streak.s1 b {
+  font-size: 22px;
+}
+.badge.streak.s2 {
+  background: #7a45c9;
+  font-size: 16px;
+}
+.badge.streak.s2 b {
+  font-size: 25px;
+}
+.badge.streak.s3 {
+  background: #c93f1c;
+  font-size: 17px;
+}
+.badge.streak.s3 b {
+  font-size: 28px;
+}
+.badge.streak.s4 {
+  background: linear-gradient(#e0322a, #a3123c);
+  font-size: 18px;
+}
+.badge.streak.s4 b {
+  font-size: 32px;
+}
+.badge.streak.prize {
+  border-color: #ffd84a;
+  box-shadow: 0 0 0 4px rgba(255, 200, 40, 0.55), 0 4px 12px rgba(120, 50, 0, 0.5);
+}
+.badge.sweep {
+  font-size: 26px;
+  color: #fff3a8;
+  -webkit-text-stroke: 5px #a35a00;
+  paint-order: stroke fill;
+}
+.badge.sweep.lucky {
+  font-size: 34px;
+  color: #ffffff;
+  -webkit-text-stroke-color: #d8431a;
+}

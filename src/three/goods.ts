@@ -213,8 +213,9 @@ type Produce = (g: Geo, x: number, y: number, z: number, k: number) => void;
 const orb =
   (r: number, body: string, dot: string, ry = 0.94): Produce =>
   (g, x, y, z) => {
-    g.ball(r, r * ry, r, x, y, z, body, 7, 5);
-    g.box(0.016, 0.03, 0.016, x, y + r * ry - 0.008, z, dot);
+    g.ball(r, r * ry, r, x, y, z, body, 6, 4);
+    // 果蒂只有一小撮，三角就够
+    g.lathe([[0.014, 0, dot], [0, 0.03, dot]], x, y + r * ry - 0.008, z, 3);
   };
 export const PRODUCE: Record<'apple' | 'orange' | 'tomato' | 'pear' | 'melon' | 'cabbage' | 'carrot' | 'aubergine' | 'pepper' | 'pine', { r: number; draw: Produce }> = {
   apple: { r: 0.088, draw: orb(0.088, '#e2342f', '#6b4423') },
@@ -225,9 +226,9 @@ export const PRODUCE: Record<'apple' | 'orange' | 'tomato' | 'pear' | 'melon' | 
   cabbage: {
     r: 0.13,
     draw: (g, x, y, z, k) => {
-      g.ball(0.125, 0.11, 0.125, x, y, z, '#a9d65c', 8, 5);
+      g.ball(0.125, 0.11, 0.125, x, y, z, '#a9d65c', 7, 4);
       g.at(x, y, z, k, () => {
-        for (let i = 0; i < 3; i++) g.at(0, 0, 0, i * 2.1, () => g.ball(0.09, 0.1, 0.035, 0, 0.02, 0.095, '#6fb53f', 6, 4), 1, 0.25);
+        for (let i = 0; i < 3; i++) g.at(0, 0, 0, i * 2.1, () => g.ball(0.09, 0.1, 0.035, 0, 0.02, 0.095, '#6fb53f', 5, 3), 1, 0.25);
       });
     },
   },

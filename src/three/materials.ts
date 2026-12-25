@@ -4,11 +4,39 @@ import type { Atlas } from './atlas';
 export interface Materials {
   body: THREE.MeshStandardMaterial;
   metal: THREE.MeshStandardMaterial;
+  /** 第五级的白金：一层会流动的七彩光 */
+  pearl: THREE.MeshStandardMaterial;
+  /** 钻石：自己发光，切面颜色慢慢转 */
+  gem: THREE.MeshBasicMaterial;
   glow: THREE.MeshBasicMaterial;
+}
+
+/** 所有会流光的材质共用的钟 */
+export const shine = { value: 0 };
+
+function prism(m: THREE.Material, body: string) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uShine = shine;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform float uShine;').replace('#include <opaque_fragment>', `${body}\n#include <opaque_fragment>`);
+  };
+  return m;
 }
 
 export function makeMaterials(a: Atlas): Materials {
   return {
+    pearl: prism(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.35, envMapIntensity: 0.9, emissive: '#ffdca0', emissiveIntensity: 0.14, shadowSide: THREE.DoubleSide }),
+      `float w = vAt.x * 0.55 + vAt.y * 0.8 - uShine * 0.22;
+       vec3 pr = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.36, 0.68) + w));
+       outgoingLight = mix(outgoingLight, outgoingLight * (0.5 + 0.8 * pr), 0.6);
+       outgoingLight += vec3(0.9, 0.95, 1.0) * pow(max(0.0, sin(6.2832 * (vAt.x * 0.3 + vAt.y * 0.22 - uShine * 0.32))), 26.0) * 0.8;`,
+    ) as THREE.MeshStandardMaterial,
+    gem: prism(
+      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+      `vec3 gq = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + vColor.r * 1.7 + vColor.b * 0.9 + uShine * 0.35));
+       outgoingLight = mix(outgoingLight, outgoingLight * (0.7 + 0.5 * gq), 0.6);`,
+    ) as THREE.MeshBasicMaterial,
     body: new THREE.MeshStandardMaterial({ map: a.tex, vertexColors: true, roughness: 0.6, metalness: 0, shadowSide: THREE.DoubleSide }),
     metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.62, envMapIntensity: 0.95, emissive: '#d07800', emissiveIntensity: 0.34, shadowSide: THREE.DoubleSide }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),

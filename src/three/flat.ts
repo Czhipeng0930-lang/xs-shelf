@@ -80,6 +80,22 @@ export class FlatRenderer {
       n++;
     }
     list.sort((p, q) => p.d - q.d).forEach((q) => q.draw());
+    // 抢购圈和能变身的货架：贴地画一圈
+    const circle = (x: number, z: number, r: number, stroke: string, fill: string) => {
+      c.beginPath();
+      for (let i = 0; i <= 24; i++) {
+        v.set(x + Math.cos((i / 24) * Math.PI * 2) * r, 0.03, z + Math.sin((i / 24) * Math.PI * 2) * r).project(cam);
+        c.lineTo((v.x * 0.5 + 0.5) * this.w, (0.5 - v.y * 0.5) * this.h);
+      }
+      c.fillStyle = fill;
+      c.fill();
+      c.lineWidth = 3;
+      c.strokeStyle = stroke;
+      c.stroke();
+      c.lineWidth = 1;
+    };
+    for (const z of (scene.userData.zones as { x: number; z: number; r: number }[] | undefined) ?? []) circle(z.x, z.z, z.r, '#ff3b2e', 'rgba(255,59,46,.25)');
+    for (const z of (scene.userData.ripe as { x: number; z: number }[] | undefined) ?? []) circle(z.x, z.z, 1.15, '#ff9d00', 'rgba(255,190,0,.2)');
     const people = scene.userData.poses as { x: number; z: number; vip: boolean }[] | undefined;
     for (const p of people ?? []) {
       v.set(p.x, 0.5, p.z).project(cam);
@@ -87,6 +103,15 @@ export class FlatRenderer {
       c.arc((v.x * 0.5 + 0.5) * this.w, (0.5 - v.y * 0.5) * this.h, 9, 0, 7);
       c.fillStyle = p.vip ? '#ffb300' : '#4a90e2';
       c.fill();
+    }
+    for (const t of (scene.userData.tips as { x: number; z: number; big: boolean }[] | undefined) ?? []) {
+      v.set(t.x, 0.2, t.z).project(cam);
+      c.beginPath();
+      c.arc((v.x * 0.5 + 0.5) * this.w, (0.5 - v.y * 0.5) * this.h, t.big ? 8 : 5, 0, 7);
+      c.fillStyle = '#ffd83a';
+      c.fill();
+      c.strokeStyle = '#a85a00';
+      c.stroke();
     }
     this.info.render.calls = n;
   }
