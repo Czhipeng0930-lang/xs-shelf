@@ -2,10 +2,14 @@ import { useEffect } from 'react';
 import { sfx } from '../audio/sfx';
 import { RULES, type Battle } from '../game/battle';
 import { GUESTS, KINDS, MAX_TIER, SIGS, TIER_NAME, type GuestKind } from '../game/kinds';
-import { coachOf, markSeen, useStore } from '../game/store';
+import { coachOf, markSeen, newcomerOf, orderOpen, useStore } from '../game/store';
 import { pressCard } from '../stage/bridge';
 import { GuestIcon, Thumb, useBeat } from './bits';
+import { perkNext } from './contract';
 import { Coin, Icon } from './icons';
+
+/** 厂家来了：别的都先放一放 */
+const GIFT_FIRST = '先点一件货架，升一级';
 
 /** 底部面板：进货、大促、开门。拇指够得着的都在这儿 */
 export function Panel({ b }: { b: Battle }) {
@@ -15,15 +19,19 @@ export function Panel({ b }: { b: Battle }) {
   const level = useStore((s) => s.level);
   const mode = useStore((s) => s.mode);
   const showToast = useStore((s) => s.showToast);
-  const full = b.free().length === 0;
   const charge = Math.min(1, b.fever / b.feverNeed);
   const ready = charge >= 1;
   const coach = coachOf(b, level, mode);
+  const toast = useStore((s) => s.toast);
+  const gift = b.phase === 'gift';
+  const later = () => {
+    sfx.no();
+    showToast(GIFT_FIRST);
+  };
   const live = b.feverT > 0;
   return (
     <div className="panel" data-inset="bottom">
-      {coach && !holding && <div className="coach" key={coach.id}>{coach.text}</div>}
-      {!holding && full && b.wave > 0 && b.wave < 3 && b.merges < 3 && !coach && <div className="coach">货位满了，一样的拖一起</div>}
+      {coach && !holding && !toast && <div className="coach" key={coach.id} role="status">{coach.text}</div>}
       <div className="cards">
         {b.offers.map((o, i) => {
           const price = b.priceOf(o);
@@ -36,8 +44,8 @@ export function Panel({ b }: { b: Battle }) {
               key={i}
               data-card={i}
               className={`card tier${o.tier} ${poor ? 'off' : ''} ${twin && !poor ? 'must' : ''} ${sig ? 'sig' : ''}`}
-              onPointerDown={(e) => pressCard({ offer: i, kind: o.kind, tier: o.tier }, e)}
-              onClick={(e) => { if (e.detail === 0) b.buy(i); }}
+              onPointerDown={(e) => (gift ? later() : pressCard({ offer: i, kind: o.kind, tier: o.tier }, e))}
+              onClick={(e) => { if (e.detail === 0 && !gift) b.buy(i); }}
             >
               {twin && <em>{o.tier > 1 ? '能合' : '能合成'}</em>}
               {o.tier > 1 && <small>{TIER_NAME[o.tier - 1]}</small>}
@@ -51,7 +59,8 @@ export function Panel({ b }: { b: Battle }) {
         <button
           className={`card dice ${b.coins < b.rerollPrice ? 'off' : ''}`}
           onClick={() => {
-            if (b.reroll()) sfx.tap();
+            if (gift) later();
+            else if (b.reroll()) sfx.tap();
             else { sfx.no(); showToast('钱不够换一批'); }
           }}
         >
@@ -65,6 +74,7 @@ export function Panel({ b }: { b: Battle }) {
           data-sale
           className={`btn sale ${ready ? 'ready' : ''} ${live ? 'live' : ''}`}
           onClick={() => {
+            if (gift) return later();
             const boss = b.guests.some((g) => g.kind === 'boss');
             if (b.sale()) {
               if (boss) markSeen('boss');
@@ -91,12 +101,12 @@ function CallButton({ b }: { b: Battle }) {
   const count = (k: GuestKind) => next!.reduce((n, g) => n + (g.kind === k ? g.n : 0), 0);
   // 自己会开门的时候，绿底一点点走完
   const wait = b.phase === 'ready' && Number.isFinite(b.rest) ? Math.max(0, b.rest / RULES.rest) : 1;
-  const text = b.wave === 0 ? '开门迎客'
+  const text = b.phase === 'gift' ? '先点货架升一级'
+    : b.wave === 0 ? '开门迎客'
     : last ? '最后一波，守住'
     : b.canCall ? '叫下一波'
-    : b.wave % RULES.perkEvery === 0 ? '清完挑本事'
-    : b.giftDue() ? '清完厂家来送'
-    : b.owed ? '送走老板再挑'
+    : perkNext(b) ? '清完挑本事'
+    : b.giftDue() ? '清完厂家送升级'
     : '还在进店';
   return (
     <button
@@ -123,10 +133,11 @@ function CallButton({ b }: { b: Battle }) {
 function useLearned(b: Battle) {
   useEffect(() => {
     const t = setInterval(() => {
+      const { level, mode } = useStore.getState();
       if (b.merges > 0) markSeen('merge');
       if (b.wave > 0) markSeen('call');
       if (b.stats.tips > 0) markSeen('tips');
-      if (b.stats.orders > 0) markSeen('order');
+      if (b.stats.orders > 0 && orderOpen(level, mode)) markSeen('order');
       if (b.stats.sigs > 0) markSeen('sig');
       if (b.stats.bosses > 0) markSeen('boss');
     }, 400);
@@ -134,17 +145,15 @@ function useLearned(b: Battle) {
   }, [b]);
 }
 
-/** 这一波有没见过的顾客，开门时介绍一下 */
+/** 这一波有没打过照面的顾客，开门时介绍一下 */
 export function Newcomer({ b }: { b: Battle }) {
   useBeat(150);
-  if (b.phase !== 'wave' || b.waveT > 3.4) return null;
-  const seen = new Set<string>(['normal']);
-  for (let w = 1; w < b.wave; w++) for (const g of b.preview(w)) seen.add(g.kind);
-  const now = b.preview(b.wave);
-  const kind = now.map((g) => g.kind).find((k) => !seen.has(k)) ?? (now.some((g) => g.kind === 'boss') ? 'boss' : undefined);
+  const level = useStore((s) => s.level);
+  const mode = useStore((s) => s.mode);
+  const kind = newcomerOf(b, level, mode);
   if (!kind) return null;
   return (
-    <div className={`newcomer n-${kind}`}>
+    <div className={`newcomer n-${kind}`} role="status">
       <GuestIcon kind={kind} />
       <div><b>{GUESTS[kind].name}来了</b><span>{GUESTS[kind].tip}</span></div>
     </div>

@@ -1,7 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Battle } from '../game/battle';
 import { orderText, rewardText, type Order } from '../game/orders';
-import { useStore } from '../game/store';
+import { coachOf, newcomerOf, orderOpen, useStore } from '../game/store';
+import { getSave } from '../game/save';
 import { Coin, Icon } from './icons';
 import { Heart, useBeat } from './bits';
 
@@ -10,7 +11,15 @@ export function TopBar({ b }: { b: Battle }) {
   const speed = useStore((s) => s.speed);
   const { setPaused, toggleSpeed } = useStore.getState();
   const mode = useStore((s) => s.mode);
+  const level = useStore((s) => s.level);
   const left = b.guests.length;
+  // 同一时刻只有一句话在教人：介绍新顾客和小提示都没话说了，才挂小单
+  const coach = coachOf(b, level, mode);
+  const quiet = !coach && !newcomerOf(b, level, mode) && !b.halted;
+  const { seen } = getSave();
+  // 第 1 关不提吆喝；教到了、会了，牌子才挂出来
+  const shouts = seen.includes('shout');
+  const voice = shouts || mode !== 'level' || level > 6 || coach?.id === 'shout';
   return (
     <div className="top" data-inset="top">
       <div className="row">
@@ -25,16 +34,16 @@ export function TopBar({ b }: { b: Battle }) {
           <b>{b.wave === 0 ? '还没开门' : mode === 'level' ? `${b.wave}/${b.def.waves} 波` : `第 ${b.wave} 波`}</b>
           {mode === 'level' ? <Waves now={b.wave} all={b.def.waves} /> : left > 0 && <span>剩 {left} 位</span>}
         </div>
-        {b.wave > 0 && !b.over && (
+        {voice && b.wave > 0 && !b.over && (
           <div className={`chip voice ${b.shoutT <= 0 ? 'on' : ''}`}>
             <u style={{ transform: `scaleX(${1 - Math.min(1, b.shoutT / b.shoutEvery)})` }} />
             <Icon id="horn" />
-            <span>{b.shoutT <= 0 ? '点货架吆喝' : '嗓子歇着'}</span>
+            <span>{b.shoutT > 0 ? '嗓子歇着' : shouts ? '能吆喝了' : '点货架吆喝'}</span>
           </div>
         )}
         <button className={`fast ${speed === 2 ? 'on' : ''}`} onClick={toggleSpeed} aria-label="切换速度">×{speed}</button>
       </div>
-      {!(mode === 'level' && b.def.id === 1 && b.wave < 2) && <OrderStrip b={b} />}
+      {quiet && orderOpen(level, mode) && <OrderStrip b={b} fresh={!seen.includes('order')} />}
     </div>
   );
 }
@@ -53,8 +62,8 @@ function Waves({ now, all }: { now: number; all: number }) {
   return <span className="waves cut">{Array.from({ length: all }, (_, i) => <i key={i} className={i + 1 < now ? 'done' : i + 1 === now ? 'now' : ''} />)}</span>;
 }
 
-/** 街坊小单：平时安安静静一条，做成了亮一下 */
-function OrderStrip({ b }: { b: Battle }) {
+/** 街坊小单：平时安安静静一条，做成了亮一下。还没做成过的，框亮一点、写明是小单 */
+function OrderStrip({ b, fresh }: { b: Battle; fresh: boolean }) {
   const [done, setDone] = useState<Order | null>(null);
   useBeat(120);
   useEffect(() => {
@@ -74,10 +83,10 @@ function OrderStrip({ b }: { b: Battle }) {
     return <div className="order done" key={`d${o.id}`} role="status"><Icon id="check" /><b>小单做成</b><em>{rewardText(o)}</em></div>;
   }
   return (
-    <div className={`order ${o.t < 4 ? 'soon' : ''}`} key={o.id}>
+    <div className={`order ${o.t < 4 ? 'soon' : ''} ${fresh ? 'fresh' : ''}`} key={o.id}>
       <u style={{ transform: `scaleX(${o.have / o.need})` }} />
       <Icon id="order" />
-      <b>{orderText(o)}</b>
+      <b>{fresh && '小单：'}{orderText(o)}</b>
       {o.need > 1 && <span>{o.have}/{o.need}</span>}
       <em>{rewardText(o)}</em>
       <s style={{ transform: `scaleX(${Math.max(0, o.t / o.life)})` }} />

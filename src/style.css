@@ -303,6 +303,39 @@ u {
   font-weight: 900;
   pointer-events: auto;
 }
+/* 看着小、按着大：四边往外伸，凑够 48 */
+.fast,
+.shut,
+.mute,
+.turn-l,
+.turn-r,
+.claim {
+  position: relative;
+}
+.mute {
+  position: absolute;
+}
+.fast::before,
+.shut::before,
+.mute::before,
+.turn-l::before,
+.turn-r::before,
+.claim::before {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
+}
+.shut::before,
+.mute::before,
+.claim::before {
+  inset: -6px;
+}
+.turn-l::before {
+  inset: 0 -4px 0 -12px;
+}
+.turn-r::before {
+  inset: 0 -12px 0 -4px;
+}
 .fast.on {
   background: var(--orange-d);
   border-color: #8f2f0c;
@@ -358,6 +391,10 @@ u {
 .hearts b small {
   font-size: 13px;
   opacity: 0.75;
+}
+.order.fresh {
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--gold), 0 0 16px rgba(255, 190, 30, 0.7);
 }
 .order .ico {
   flex: none;
@@ -630,7 +667,7 @@ u {
 .btn.go {
   color: #fff;
   border-color: var(--green-d);
-  background: linear-gradient(#1c8a57, var(--green) 45%, #11724a);
+  background: linear-gradient(#17834f, var(--green) 45%, #11724a);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), 0 4px 0 #0a4d2f;
 }
 .btn.go:active {
@@ -722,10 +759,10 @@ u {
   white-space: nowrap;
 }
 .btn.call:not(.wait) {
-  background: #0f6a41;
+  background: #0a5231;
 }
 .call u {
-  background: linear-gradient(#1c8a57, var(--green) 45%, #11724a);
+  background: linear-gradient(#14784a, #11724a);
 }
 .btn.call.wait {
   color: var(--ink);
@@ -742,7 +779,7 @@ u {
 .call small {
   font-size: 14px;
   font-weight: 900;
-  color: #ffe9b0;
+  color: #fff3cf;
 }
 .who-next {
   display: flex;
@@ -1061,6 +1098,122 @@ u {
 }
 .b-love {
   background: #cf3341;
+}
+
+/* 连输三次：街坊的特别照顾，加一句该带什么 */
+.rescue {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 6px 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: var(--r-m);
+  border: 2px solid #dd9a12;
+  background: #fff3cf;
+  color: var(--brown);
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: left;
+}
+.rescue > span b {
+  display: block;
+  font-size: 17px;
+}
+.fit {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding-top: 6px;
+  border-top: 2px dashed #e6c98a;
+  font-weight: 800;
+}
+
+/* 每日成绩单：截个图就能给人看 */
+.daily {
+  display: grid;
+  gap: 10px;
+  padding: 12px 12px 11px;
+  border-radius: 18px;
+  border: 3px solid var(--gold);
+  background: linear-gradient(160deg, #1b5a4b, #123a32);
+  color: #fffaf0;
+}
+.daily header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 14px;
+  color: #ffe9b0;
+}
+.daily h2 {
+  font-size: 22px;
+}
+.daily h2 strong {
+  margin: 0 4px;
+  font-size: 58px;
+  line-height: 1;
+  color: #ffd45a;
+  font-variant-numeric: tabular-nums;
+}
+.daily h2 em {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: var(--gold);
+  color: var(--brown);
+  font-size: 15px;
+  vertical-align: 10px;
+}
+.daily-deck {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.daily-deck > span {
+  display: grid;
+  justify-items: center;
+  padding: 3px 2px 5px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.daily-deck .thumb {
+  height: 54px;
+}
+.tally {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-size: 13px;
+  color: #ffe9b0;
+}
+.tally b {
+  display: block;
+  font-size: 22px;
+  line-height: 1.2;
+  color: #fffaf0;
+  font-variant-numeric: tabular-nums;
+}
+.sheet .daily p {
+  font-size: 13px;
+  color: #d9e8dc;
+}
+.sheet .got {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+}
+.got small {
+  font-size: 13px;
+  font-weight: 700;
 }
 
 /* 挑本事 */
@@ -1695,6 +1848,14 @@ u {
   height: 27px;
   margin-left: -3px;
 }
+.hint-line {
+  margin-top: -5px;
+  padding: 0 4px;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
 .stages {
   display: grid;
   grid-template-columns: 34px repeat(5, minmax(0, 1fr)) 34px;
@@ -1816,6 +1977,23 @@ u {
   border-color: #c9b98f;
   background: #ddd1b6;
   box-shadow: none;
+}
+/* 上回打到一半：接着打是主角，不要了靠边站 */
+.goon {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 8px;
+}
+.btn.quiet {
+  padding: 0 6px;
+  background: var(--paper);
+  color: var(--soft);
+  font-size: 15px;
+  box-shadow: none;
+}
+.btn.quiet.warn {
+  background: var(--orange-d);
+  color: #fff;
 }
 .modes {
   display: grid;
@@ -1992,7 +2170,7 @@ u {
   display: flex;
   align-items: center;
   justify-content: space-around;
-  min-height: 40px;
+  min-height: 48px;
   padding: 0 4px;
   font-size: 13px;
   font-weight: 800;
@@ -2163,6 +2341,12 @@ u {
     height: 44px;
   }
 }
+/* 又矮又要放照顾：先收掉销量那一行 */
+@media (max-height: 620px) {
+  .helped .facts {
+    display: none;
+  }
+}
 /* 窄屏：先收间距和装饰，字不缩到 12 以下 */
 @media (max-width: 345px) {
   .chip {
@@ -2204,6 +2388,22 @@ u {
   }
   .modes span {
     letter-spacing: -0.3px;
+  }
+  /* 放不下就先不说奖多少，进去打完会说 */
+  .modes span i {
+    display: none;
+  }
+  .goon {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+  .btn.quiet {
+    font-size: 14px;
+  }
+  .daily h2 strong {
+    font-size: 48px;
+  }
+  .daily-deck > span {
+    font-size: 12px;
   }
   .giftbar b {
     font-size: 18px;

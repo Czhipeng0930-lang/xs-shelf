@@ -1,18 +1,21 @@
 import { useState } from 'react';
 import { sfx } from '../audio/sfx';
-import type { Battle } from '../game/battle';
+import { RULES, type Battle } from '../game/battle';
 import { GUESTS } from '../game/kinds';
 import { PERKS, RISKS, type PerkId, type RiskId } from '../game/perks';
 import { useStore } from '../game/store';
 import { GuestIcon, Thumb, useBeat, useSettled } from './bits';
-import { hintOf, PERK_FACE, RISK_FACE } from './hints';
+import { hintOf, PERK_FACE, RISK_FACE, wavesLeft } from './hints';
 import { Badge, Icon, Star } from './icons';
 
-/** 每两波挑一项本事 */
+/** 每两波挑一项本事；有时一连挑两项 */
 export function PerkPick({ b }: { b: Battle }) {
   useBeat(120);
+  const [from, setFrom] = useState({ wave: -1, had: 0 });
   if (b.phase !== 'perk') return null;
-  return <PerkSheet key={b.wave} b={b} />;
+  if (from.wave !== b.wave) setFrom({ wave: b.wave, had: b.perks.length });
+  // 每换一批选项就重新来过：刚弹出来的一小会儿不收点击，免得手快选中没看过的
+  return <PerkSheet key={`${b.wave}-${b.perks.length}-${b.risk ?? ''}`} b={b} again={from.wave === b.wave && b.perks.length > from.had} />;
 }
 
 export function PerkMark({ id, sig = false }: { id: PerkId; sig?: boolean }) {
@@ -22,12 +25,12 @@ export function PerkMark({ id, sig = false }: { id: PerkId; sig?: boolean }) {
   return <Badge id={face[0]} tone={face[1]} />;
 }
 
-function PerkSheet({ b }: { b: Battle }) {
+export function PerkSheet({ b, again }: { b: Battle; again: boolean }) {
   const open = useSettled();
   return (
     <div className="veil">
       <div className="sheet perks">
-        <h2>挑一项本事</h2>
+        <h2>{again ? '再挑一项' : '挑一项本事'}</h2>
         <div className="promos">
           {b.choice.map((p, i) => {
             const hint = hintOf(b, p);
@@ -70,7 +73,7 @@ export function GiftBar({ b }: { b: Battle }) {
   useBeat(120);
   if (b.phase !== 'gift') return null;
   return (
-    <div className="giftbar">
+    <div className="giftbar" onClick={() => { sfx.no(); useStore.getState().showToast('先点一件货架，升一级'); }}>
       <Star on pop />
       <div><b>厂家来了，白送一级</b><span>点一件货架，升哪件你定</span></div>
     </div>
@@ -100,13 +103,13 @@ export function Gap({ kind, part, children }: { kind: keyof typeof GUESTS; part:
 
 function Plea({ b }: { b: Battle }) {
   const open = useSettled(600);
-  const left = b.def.waves - b.wave;
+  const left = wavesLeft(b.wave, b.def.waves);
   return (
     <div className="veil">
       <div className="sheet plea">
-        <h2>{left <= 0 ? '最后一波了，再拼一把？' : `口碑掉光了，还剩 ${left} 波`}</h2>
+        <h2>{left === 1 ? '最后一波了，再拼一把？' : `口碑掉光了，还差 ${left} 波过关`}</h2>
         {b.lastLeak && <Gap kind={b.lastLeak.kind} part={b.lastLeak.short} />}
-        <p>街坊帮你一次：口碑回 2 点，走掉的人劝回来，马上放大促。这一局最多一颗星。</p>
+        <p>街坊帮你一次：口碑回到 {RULES.plea} 点，最后走掉的那几位劝回来，马上放大促。这一局最多一颗星。</p>
         <div className="btns">
           <button
             className="btn"
@@ -132,19 +135,20 @@ export function Pause({ b }: { b: Battle }) {
   return (
     <div className="veil mid">
       <div className="sheet">
-        <h2>歇一会儿</h2>
+        <h2>歇一会儿{b.wave > 0 && <small>{b.endless ? `第 ${b.wave} 波` : `第 ${b.wave}/${b.def.waves} 波`}</small>}</h2>
+        {b.wave > 0 && b.phase === 'wave' && b.waveT === 0 && <p>店里照原样摆好了，这一波从头打</p>}
         {b.perks.length > 0 && (
           <div className="owned">
             {[...new Set(b.perks)].map((p) => <span key={p}><PerkMark id={p} /><i><b>{PERKS[p].name}{b.has(p) > 1 ? ` ×${b.has(p)}` : ''}</b>{PERKS[p].desc}</i></span>)}
           </div>
         )}
-        <button className="btn go big" onClick={() => setPaused(false)}>继续营业</button>
+        <button className="btn go big start" onClick={() => setPaused(false)}>继续营业</button>
         <div className="btns">
           <button className={`btn wide ${sure ? 'warn' : ''}`} onClick={() => (sure || b.wave === 0 ? retry() : setSure(true))}>{sure ? '确定重开' : '重新开始'}</button>
           <button className="btn wide" onClick={toMenu}>回首页</button>
           <button className="btn icon" onClick={toggleMusic} aria-label="声音开关"><Icon id={music ? 'sound' : 'mute'} /></button>
         </div>
-        {b.wave > 0 && <p className="fine">现在走，挣到的券照样算</p>}
+        {b.wave > 0 && <p className="fine">重开或回首页，这一局就在这里结账</p>}
       </div>
     </div>
   );

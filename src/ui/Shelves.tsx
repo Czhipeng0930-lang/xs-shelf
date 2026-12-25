@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { sfx } from '../audio/sfx';
+import { RANK_POWER } from '../game/battle';
 import { KIND_IDS, KINDS, SIGS, TIER_NAME, type KindId, type Tier } from '../game/kinds';
 import { PERKS } from '../game/perks';
 import { canUse, getSave, patchSave, RANK_MAX, rankPrice } from '../game/save';
@@ -75,7 +76,7 @@ export function Shelves({ close }: { close: () => void }) {
         </button>
         {open && (rank < RANK_MAX ? (
           <button className={`up ${can ? 'can' : ''}`} onClick={() => { if (rankUp(k)) sfx.upgrade(2); else { sfx.no(); showToast('升级券不够，再打几局'); } }} aria-label={`${d.name}练一级，花 ${price} 张券`}>
-            <i>+{rank * 5}%</i><span><Icon id="ticket" />{price}</span>
+            <i>+{Math.round(rank * RANK_POWER * 100)}%</i><span><Icon id="ticket" />{price}</span>
           </button>
         ) : <i className="up">练满了</i>)}
       </div>
