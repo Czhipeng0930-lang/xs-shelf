@@ -1,52 +1,65 @@
-import { useEffect } from 'react';
-import { chiptune } from './chiptune';
+import { useEffect, useState } from 'react';
+import { useStore } from '../game/store';
+import { engine } from './engine';
+import { pickTrack } from './pick';
 import { TRACKS, type TrackId } from './tracks';
 
-/**
- * 按当前场景播放对应 BGM。
- * 浏览器要求先有用户手势，所以第一次交互后才真正出声。
- */
-export function useMusic(trackId: TrackId, enabled: boolean) {
-  useEffect(() => {
-    if (!enabled) {
-      try {
-        chiptune.stop();
-      } catch {
-        /* 音频节点状态异常时忽略 */
-      }
-      return;
-    }
-    let started = false;
-    const start = () => {
-      if (started) return;
-      started = true;
-      try {
-        chiptune.play(TRACKS[trackId]);
-      } catch {
-        started = false;
-      }
-    };
-    start();
-    // 没拿到音频权限时，等第一次点击/按键再补一次
-    window.addEventListener('pointerdown', start, { once: true });
-    window.addEventListener('keydown', start, { once: true });
-    return () => {
-      window.removeEventListener('pointerdown', start);
-      window.removeEventListener('keydown', start);
-    };
-  }, [trackId, enabled]);
+function trackNow(): TrackId {
+  const { screen, mode, battle: b, result } = useStore.getState();
+  return pickTrack({
+    screen,
+    mode,
+    wave: b?.wave ?? 0,
+    waves: b?.def.waves ?? 1,
+    hearts: b?.hearts ?? 1,
+    heartsMax: b?.heartsMax ?? 1,
+    boss: !!b?.guests.some((g) => g.kind === 'boss'),
+    won: screen === 'result' ? !!result?.won : b?.phase === 'won' ? true : b?.phase === 'lost' ? false : null,
+  });
+}
 
-  // 切后台静音，回前台恢复
+/** 该放哪首：换画面马上看，营业中每半秒看一眼 */
+export function useTrack(): TrackId {
+  const [track, setTrack] = useState(trackNow);
   useEffect(() => {
-    const onVis = () => {
-      try {
-        if (document.hidden) chiptune.stop();
-        else if (enabled) chiptune.play(TRACKS[trackId]);
-      } catch {
-        /* 切后台时音频上下文可能已挂 */
-      }
+    const look = () => setTrack(trackNow());
+    const timer = setInterval(look, 500);
+    const unsub = useStore.subscribe((s, p) => {
+      if (s.screen !== p.screen || s.battle !== p.battle) look();
+    });
+    return () => {
+      clearInterval(timer);
+      unsub();
     };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [trackId, enabled]);
+  }, []);
+  return track;
+}
+
+/** 放音乐，顺便管着整套声音什么时候醒、什么时候停 */
+export function useMusic(track: TrackId, enabled: boolean) {
+  useEffect(() => {
+    engine.setMuted(!enabled);
+  }, [enabled]);
+
+  useEffect(() => {
+    engine.music(TRACKS[track]);
+  }, [track]);
+
+  useEffect(() => {
+    // 按下去就叫一次；有的手机要等手指抬起才算数，所以抬起也叫
+    const wake = () => engine.touch();
+    const events = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+    for (const e of events) window.addEventListener(e, wake, { capture: true, passive: true });
+    const look = () => engine.setHidden(document.hidden);
+    const hide = () => engine.setHidden(true);
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', look);
+    return () => {
+      for (const e of events) window.removeEventListener(e, wake, { capture: true });
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', look);
+    };
+  }, []);
 }

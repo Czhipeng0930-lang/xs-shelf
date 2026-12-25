@@ -1,5 +1,4 @@
-import type { TrackId } from './audio/tracks';
-import { useMusic } from './audio/useMusic';
+import { useMusic, useTrack } from './audio/useMusic';
 import { useStore } from './game/store';
 import { Stage } from './stage/Stage';
 import { EdgeGlow, TopBar } from './ui/Hud';
@@ -15,9 +14,7 @@ export default function App() {
   const paused = useStore((s) => s.paused);
   const music = useStore((s) => s.music);
   const toast = useStore((s) => s.toast);
-  const mode = useStore((s) => s.mode);
-  const track: TrackId = screen === 'menu' ? 'menu' : screen === 'battle' ? (mode === 'level' ? 'build' : 'rush') : 'night';
-  useMusic(track, music);
+  useMusic(useTrack(), music);
 
   return (
     <div className={`app s-${screen}`}>
