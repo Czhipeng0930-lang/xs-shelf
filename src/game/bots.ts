@@ -9,12 +9,16 @@ export type Skill = 'random' | 'casual' | 'skilled';
 
 const REACT: Record<Skill, number> = { random: 1.6, casual: 1.5, skilled: 0.6 };
 const SWEEP: Record<Skill, number> = { random: 3, casual: 1.1, skilled: 0.45 };
+/** 看见地上的快递到点下去，快的几秒、慢的几秒（之后还得等手空下来）；乱点的是碰巧点中，六回里一回 */
+const SEE: Record<Skill, [number, number]> = { random: [5, 30], casual: [1, 4], skilled: [0.4, 1.4] };
 const GOOD = ['jump', 'set', 'shine', 'lucky', 'burst', 'relay', 'thrift', 'word', 'opening', 'crit', 'sweep', 'interest', 'cash', 'rush', 'bigfish', 'last', 'bulk', 'drink', 'promo', 'chill', 'snack', 'fresh', 'ice', 'fever', 'echo', 'charge', 'small', 'single', 'daily', 'refund', 'heart'];
 
 /** 换一种打法：比较“两种都说得通”的选择，或者拿掉某样操作看过关率掉多少。游戏里用不到 */
 export interface Policy {
   /** 不用哪几样 */
-  ban?: ('shout' | 'sale' | 'perk' | 'rent' | 'tips' | 'merge' | 'evolve')[];
+  ban?: ('shout' | 'sale' | 'perk' | 'rent' | 'tips' | 'merge' | 'evolve' | 'parcel')[];
+  /** 吆喝怎么喊：随便点一件、挑人多又能卖的、挑好了还等人聚拢 */
+  shout?: 'any' | 'best' | 'wait';
   /** 有空位就先铺开，铺满了才合 */
   wide?: boolean;
   /** 手上总留这么多钱不花 */
@@ -41,6 +45,8 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
   const ban = new Set(how.ban);
   let cd = 0.5;
   let sweepCd = 1;
+  let seen = 0;
+  let box = 0;
   const step = 1 / 20;
   let stuck = 0;
   let forced = how.first;
@@ -92,9 +98,16 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
       const p = b.tips[0];
       b.sweep(p.x, p.y, 1.2);
     }
+    // 快递落地：过一会儿才看见，手空了再去点；拖到收走就错过了
+    if (b.parcels.sent > seen) {
+      seen = b.parcels.sent;
+      const [lo, hi] = SEE[skill];
+      box = b.t + lo + rng.next() * (hi - lo);
+    }
     cd -= step;
     if (cd > 0) continue;
     cd = REACT[skill] * (0.7 + rng.next() * 0.6);
+    if (b.parcel && b.t >= box && !ban.has('parcel') && b.unpack()) continue;
     if (skill === 'random') {
       const r = rng.next();
       if (r < 0.5) b.buy(rng.int(3), b.free().length ? rng.pick(b.free()) : undefined);
@@ -143,29 +156,23 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
     const ripe = b.bays.findIndex((s, i) => b.ripe(i) && (!how.only || s!.kind === how.only));
     if (ripe >= 0 && b.evolve(ripe)) return;
   }
+  // 挑了连轴转就是冲着提前叫去的：人快走完了，先想着叫
+  if (b.has('rush') && how.early !== 'never' && b.wave > 0 && b.canCall && !danger && b.guests.length < 4 && (skill === 'skilled' || r > 0.6) && b.call()) return;
   const boss = b.guests.some((g) => g.kind === 'boss' && g.dist > 3);
   if (!no('sale') && b.fever >= b.feverNeed && (how.sale === 'now' ? true : how.sale === 'wait' || skill === 'skilled' ? boss || danger || b.guests.length >= 10 : r < 0.5)) {
     b.sale();
     return;
   }
   if (!no('shout') && b.shoutT <= 0 && b.guests.length) {
-    if (skill === 'casual') {
+    const way = how.shout ?? (skill === 'casual' ? 'any' : 'wait');
+    if (way === 'any') {
       const own = b.bays.flatMap((s, i) => (s ? [i] : []));
       if (own.length && r < 0.4 && b.shout(own[Math.floor(r * 211) % own.length])) return;
     } else {
-      let at = -1;
-      let top = 0;
-      b.bays.forEach((s, i) => {
-        if (!s) return;
-        const c = { x: b.def.map.bays[i].x + 1, y: b.def.map.bays[i].y + 0.5 };
-        const load = b.guests.filter((g) => Math.hypot(g.x - c.x, g.y - c.y) < b.rangeOf(s.kind, s.tier)).reduce((n, g) => n + g.want * (0.4 + g.dist / b.length), 0);
-        const v = load > 0 ? b.dps(i) * Math.min(1, load / (b.dps(i) * 3)) * (s.stun > 0 ? 1.4 : 1) : 0;
-        if (v > top) {
-          top = v;
-          at = i;
-        }
-      });
-      if (at >= 0 && b.shout(at)) return;
+      const { at, ears } = loudest(b);
+      // 会挑时候的：人聚到三位以上、来了大单、或者眼看要漏人才喊
+      const big = b.guests.some((g) => g.kind === 'boss' || g.kind === 'cart');
+      if (at >= 0 && (way === 'best' || ears >= 3 || big || danger || b.bays[at]!.stun > 0) && b.shout(at)) return;
     }
   }
   const p = no('merge') || (how.wide && b.free().length) ? null : pair(b);
@@ -186,7 +193,7 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
     if (c) b.buy(c.i);
     else if (!free.length && purse > 40 && r < 0.5) b.reroll();
     else if (b.wave > 0 && b.canCall && how.early === 'always') b.call();
-    else if (b.wave > 0 && b.canCall && how.early !== 'never' && b.hearts >= 3 && !danger && b.guests.length < 4 && r > (b.has('rush') ? 0.4 : 0.8)) b.call();
+    else if (b.wave > 0 && b.canCall && how.early !== 'never' && b.hearts >= 3 && !danger && b.guests.length < 4 && r > 0.8) b.call();
     if (b.wave === 0 && !c) b.call();
     return;
   }
@@ -216,6 +223,27 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
   }
   if (b.wave === 0) b.call();
   else if (how.early !== 'never' && b.canCall && (how.early === 'always' || (b.guests.length < 3 && b.hearts === b.heartsMax))) b.call();
+}
+
+/** 对着哪件喊最划算：当场那一份乘人数，加上后面几秒多卖的；快走到门口的人更要紧 */
+function loudest(b: Battle): { at: number; ears: number } {
+  let at = -1;
+  let top = 0;
+  let ears = 0;
+  b.bays.forEach((s, i) => {
+    if (!s) return;
+    const c = { x: b.def.map.bays[i].x + 1, y: b.def.map.bays[i].y + 0.5 };
+    const near = b.guests.filter((g) => Math.hypot(g.x - c.x, g.y - c.y) < b.rangeOf(s.kind, s.tier));
+    if (!near.length) return;
+    const each = b.dps(i);
+    const v = near.reduce((n, g) => n + Math.min(g.want, each * RULES.shoutGrab) * (0.6 + g.dist / b.length), 0) + each * RULES.shout * (RULES.shoutRate - 1) + (s.stun > 0 ? each * 2 : 0);
+    if (v > top) {
+      top = v;
+      at = i;
+      ears = near.length;
+    }
+  });
+  return { at, ears };
 }
 
 function value(b: Battle, k: KindId) {

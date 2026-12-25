@@ -66,16 +66,32 @@ function read(): SaveData {
 }
 
 let cache: SaveData | null = null;
+/** cache 是照哪一段文字读出来的：别的标签页改过存档，这里就对不上，要重新读 */
+let from: string | null = null;
+
+function rawSave(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return from;
+  }
+}
 
 export function getSave(): SaveData {
-  cache ??= read();
+  const raw = rawSave();
+  if (!cache || raw !== from) {
+    cache = read();
+    from = raw;
+  }
   return cache;
 }
 
 export function patchSave(p: Partial<SaveData>) {
   cache = { ...getSave(), ...p };
   try {
-    localStorage.setItem(KEY, JSON.stringify(cache));
+    const raw = JSON.stringify(cache);
+    localStorage.setItem(KEY, raw);
+    from = raw;
   } catch {
     // 无痕模式写不进去时，本次打开期间仍然有效
   }
@@ -96,6 +112,11 @@ export function writeRun(raw: string | null) {
   } catch {
     // 写不进去就只是接不上，不影响眼前这一局
   }
+}
+
+/** 别的标签页动了存档（主存档或半局）就叫一声，好让界面重画 */
+export function onOtherTab(f: () => void) {
+  if (typeof window !== 'undefined') window.addEventListener('storage', (e) => (e.key === null || e.key === KEY || e.key === RUN_KEY) && f());
 }
 
 /** 测试用：重新从本地存储读 */
@@ -122,7 +143,9 @@ export const canUse = (k: KindId, level = 0) => KINDS[k].from <= Math.max(reache
 export const endlessOpen = () => openAll() || reached() > 5;
 
 /** 连输几次，下一局开局多给多少钱：最多帮三次 */
-export const helpFor = (level: number) => Math.min(3, getSave().fails[level] ?? 0) * 40;
+export const helpFor = (level: number) => Math.min(3, getSave().fails[level] ?? 0) * 60;
+/** 新货架不从零练起：一解锁就有带着的那几种的平均等级，换上它不吃亏 */
+export const starterRank = (deck: KindId[]) => Math.floor(deck.reduce((n, k) => n + (getSave().ranks[k] ?? 0), 0) / Math.max(1, deck.length));
 /** 连输这么多次，换一种帮法：开局送一件点一下就能变身的黄金货架 */
 export const RESCUE_AT = 3;
 /** 送哪种：带着的里头最扛得住的。没到那一步是 null */

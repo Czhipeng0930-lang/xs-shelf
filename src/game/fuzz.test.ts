@@ -14,6 +14,11 @@ import { createRng, dailySeed } from './rng';
 
 const box = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) });
+/** 假的页面：只收着“切走”“关掉”“别的标签页改了存档”这几种动静 */
+const docs: Record<string, ((e?: unknown) => void)[]> = {};
+const listen = { addEventListener: (k: string, f: () => void) => void (docs[k] ??= []).push(f) };
+vi.stubGlobal('document', { visibilityState: 'visible', ...listen });
+vi.stubGlobal('window', listen);
 const KEY = 'xs-shelf-merge-v1';
 const { useStore, nextStreak, deckNow, savedRun } = await import('./store');
 const { getSave, patchSave, reloadSave, reached, totalStars, decorNow } = await import('./save');
@@ -38,7 +43,7 @@ const guest = (kind: GuestKind, want = 1e9, id = 1) => ({ id, kind, want, full: 
 function sick(b: Battle): string | null {
   if (!whole(b.coins)) return `钱 ${b.coins}`;
   if (!whole(b.hearts) || b.hearts > b.heartsMax) return `口碑 ${b.hearts}/${b.heartsMax}`;
-  if (b.offers.length !== 3 || b.offers.some((o) => !b.deck.includes(o.kind) || !(o.tier >= 1 && o.tier <= 4) || !whole(b.priceOf(o)) || b.priceOf(o) < 1)) return '卡片';
+  if (b.offers.length !== 3 || b.offers.some((o) => !b.deck.includes(o.kind) || !(o.tier >= 1 && o.tier <= 4) || !whole(b.priceOf(o)) || (o.free ? b.priceOf(o) !== 0 : b.priceOf(o) < 1))) return '卡片';
   const ids = new Set<number>();
   const sigs = new Set<string>();
   for (let i = 0; i < b.bays.length; i++) {
@@ -57,6 +62,8 @@ function sick(b: Battle): string | null {
   if (b.bays.length !== b.def.map.bays.length) return '货位数变了';
   if (!Number.isFinite(b.fever) || b.fever < 0 || !Number.isFinite(b.feverT) || !(b.shoutT >= 0) || !whole(b.callBonus)) return '大促、嗓子';
   for (const g of b.guests) if (![g.want, g.x, g.y, g.dist, g.slow, g.stop].every(Number.isFinite) || g.want > g.full) return '顾客的数';
+  if (b.parcel && !(b.parcel.t > 0 && b.parcel.x > 0 && b.parcel.y > 0)) return '快递';
+  if (b.parcels.opened > b.parcels.sent) return '快递拆多了';
   for (const p of b.tips) if (!whole(p.coins) || p.coins < 1) return '小费';
   if (b.phase === 'perk' && (!b.choice.length || new Set(b.choice).size !== b.choice.length)) return '没得挑，卡死';
   if (b.phase === 'gift' && !b.bays.some((s) => s && s.tier < 5)) return '没得送，卡死';
@@ -68,6 +75,7 @@ function sick(b: Battle): string | null {
 /** 随手来一下，三分之一是瞎填的参数 */
 function poke(b: Battle, r: ReturnType<typeof createRng>, drag = true) {
   const wild = () => (r.next() < 0.3 ? r.pick([-1, 99, 1.5, NaN, Infinity]) : r.int(b.bays.length));
+  if (r.next() < 0.05) b.unpack();
   const n = r.int(drag ? 15 : 13);
   if (n < 3) b.buy(r.next() < 0.1 ? r.pick([-1, 7, NaN]) : r.int(3), r.next() < 0.5 ? undefined : wild());
   else if (n === 3) b.sell(wild());
@@ -85,7 +93,7 @@ function poke(b: Battle, r: ReturnType<typeof createRng>, drag = true) {
     if (r.next() < 0.1) b.plead();
   } else b.drag(wild(), wild());
 }
-const shot = (b: Battle) => JSON.stringify([b.t, b.phase, b.wave, b.coins, b.hearts, b.bays, b.rented, b.guests, b.offers, b.perks, b.choice, b.risk, b.tips, b.order, b.stats, b.fever, b.served]);
+const shot = (b: Battle) => JSON.stringify([b.t, b.phase, b.wave, b.coins, b.hearts, b.bays, b.rented, b.guests, b.offers, b.perks, b.choice, b.risk, b.tips, b.order, b.parcel, b.parcels, b.loud, b.stats, b.fever, b.served]);
 const setupOf = (seed: number): Setup => {
   const r = createRng(seed ^ 0xabc);
   const long = seed % 4 === 0;
@@ -162,6 +170,7 @@ describe('乱点一局', () => {
       b.fever = 99;
       b.wave = 2;
       b.tips.push({ id: 1, x: 2, y: 2, coins: 3, t: 0 });
+      b.parcel = { x: 0.5, y: 1.5, t: 5 };
       b.phase = phase;
       b.choice = ['jump', 'set', 'word'];
       const before = shot(b);
@@ -176,6 +185,7 @@ describe('乱点一局', () => {
       b.sale();
       b.call();
       b.sweep(2, 2, 9);
+      b.unpack();
       b.update(1);
       if (phase !== 'perk') { b.pick(0); b.gamble(); }
       if (phase !== 'gift') b.gift(0);
@@ -406,7 +416,7 @@ describe('打到一半存下来', () => {
     expect(savedRun()).toBeNull();
     S().battle!.buy(0);
     S().battle!.call();
-    expect(savedRun()).toEqual({ mode: 'level', level: 3, wave: 1, name: levelDef(3).name });
+    expect(savedRun()).toEqual({ mode: 'level', level: 3, wave: 1, name: levelDef(3).name, day: null, old: false });
     const coins = S().battle!.coins;
     useStore.setState({ screen: 'menu', battle: null });
     expect(S().resume()).toBe(true);
@@ -464,7 +474,7 @@ describe('修过的毛病，别再回来', () => {
     b.order = { id: 1, kind: 'merge', need: 1, have: 0, reward: 'card', t: 9, life: 14, coins: 11 };
     expect(b.buy(0, 0)).toBe('ok');
     expect(b.stats.orders).toBe(1);
-    expect(b.offers.some((o) => o.tier === 2)).toBe(true);
+    expect(b.offers.some((o) => o.tier === 2 && o.free)).toBe(true);
   });
 
   it('二号：冰雪屋旁边摆会员柜台，不能把一圈人永远定在原地', () => {
@@ -587,5 +597,127 @@ describe('修过的毛病，别再回来', () => {
   it('十号：不存在的货位不能白租（rent 传错编号会多出一个幽灵货位，再摆货架就崩）', () => {
     const b = new Battle({ def: levelDef(6), seed: 5, deck: ['snack', 'drink', 'promo'] });
     expect(b.rent(99)).toBe(false);
+  });
+
+  it('十二号：分出胜负就切走，当场结账：赢的不白打，输的赖不掉', () => {
+    for (const phase of ['won', 'lost'] as const) {
+      wipe();
+      S().start('level', 1);
+      const b = S().battle!;
+      Object.assign(b, { wave: 4, served: 9, phase: 'ready' });
+      b.call();
+      expect(savedRun()).not.toBeNull();
+      b.phase = phase;
+      for (const f of docs.pagehide) f();
+      expect(savedRun()).toBeNull();
+      expect(getSave().tickets).toBeGreaterThan(0);
+      expect(!!getSave().stars[1]).toBe(phase === 'won');
+      expect(S().screen).toBe('result');
+      // 切走好几次也只结一次
+      const { tickets } = getSave();
+      for (const f of docs.pagehide) f();
+      expect(getSave().tickets).toBe(tickets);
+    }
+  });
+
+  it('十三号：昨天的每日没打完，今天点每日：昨天的结账，开今天的；今天的打到一半再点，是接着打', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 20, 12));
+    S().start('daily');
+    Object.assign(S().battle!, { wave: 5, served: 9, phase: 'ready' });
+    S().battle!.call();
+    const home = () => useStore.setState({ screen: 'menu', battle: null });
+    home();
+    expect(savedRun()).toMatchObject({ mode: 'daily', wave: 6, day: 20261220, old: false });
+    S().start('daily');
+    expect(S().battle!).toMatchObject({ wave: 6, seed: 20261220 });
+    expect(S().paused).toBe(true);
+    home();
+    vi.setSystemTime(new Date(2026, 11, 21, 9));
+    expect(savedRun()).toMatchObject({ day: 20261220, old: true });
+    S().start('daily');
+    expect(S().battle!).toMatchObject({ wave: 0, seed: 20261221 });
+    // 昨天的照样记：五波、连着第一天、券也给了，还说了一声
+    expect(getSave().daily).toEqual({ seed: 20261220, wave: 5, streak: 1 });
+    expect(getSave().tickets).toBeGreaterThan(0);
+    expect(S().toast).toContain('昨天的每日');
+    Object.assign(S().battle!, { wave: 4, served: 9, phase: 'lost' });
+    S().finish();
+    expect(S().result!.streak).toMatchObject({ days: 2 });
+  });
+
+  it('十四号：来回改手机日期，连打奖只给一次', () => {
+    vi.useFakeTimers();
+    let paid = 0;
+    for (let i = 0; i < 12; i++) {
+      vi.setSystemTime(new Date(2026, 11, i % 2 ? 24 : 25, 12));
+      S().start('daily');
+      Object.assign(S().battle!, { wave: 2, served: 9, phase: 'lost' });
+      S().finish();
+      if (S().result!.streak) paid++;
+    }
+    expect(paid).toBe(1);
+    expect(getSave().daily).toMatchObject({ seed: 20261225, streak: 1 });
+  });
+
+  it('十五号：另一个标签页打完了一局，这一页再动存档不能把它盖掉', async () => {
+    patchSave({ tickets: 10, runs: 5 });
+    vi.resetModules();
+    const other = await import('./store');
+    const { getSave: theirs } = await import('./save');
+    theirs();
+    S().start('level', 1);
+    Object.assign(S().battle!, { wave: 5, served: 30, phase: 'won' });
+    S().finish();
+    const { tickets } = getSave();
+    other.useStore.getState().toggleMusic();
+    expect(theirs()).toMatchObject({ tickets, stars: { 1: 3 } });
+    expect(getSave()).toMatchObject({ tickets, stars: { 1: 3 }, music: theirs().music });
+  });
+
+  it('十六号：过一波就故意输，每分钟的券不能比好好打的多', () => {
+    patchSave({ stars: Object.fromEntries(LEVELS.map((l) => [l.id, 3])) });
+    for (const level of [1, 6, 12, 20]) {
+      const ranks = level === 1 ? {} : { snack: 4, promo: 4, bulk: 4, chill: 4 };
+      const rate = (lose: boolean) => {
+        let time = 0;
+        const from = getSave().tickets;
+        for (let k = 1; k <= 3; k++) {
+          S().start('level', level);
+          const b = new Battle({ def: levelDef(level), seed: level * 1000, luck: k * 91, deck: ['snack', 'promo', 'bulk', 'chill'], ranks });
+          useStore.setState({ battle: b });
+          playBot({} as Setup, 'skilled', k, 900, !lose, { battle: b, watch: (x) => {
+            if (lose && x.wave > 1) x.bays.forEach((_, i) => x.sell(i));
+            if (lose && x.wave > 1) x.coins = 0;
+          } });
+          time += b.t;
+          S().finish();
+          patchSave({ fails: {} });
+        }
+        return (getSave().tickets - from) / time;
+      };
+      expect(rate(true), `${level}`).toBeLessThan(rate(false));
+    }
+  });
+
+  it('十七号：到点自己开门的那一波，存的也是还没走时间的开头', () => {
+    S().start('level', 3);
+    const b = S().battle!;
+    Object.assign(b, { wave: 1, phase: 'ready', rest: 0.01, served: 1 });
+    b.coins = 0;
+    b.update(1 / 60);
+    expect(b.wave).toBe(2);
+    useStore.setState({ screen: 'menu', battle: null });
+    S().resume();
+    expect(S().battle!).toMatchObject({ wave: 2, waveT: 0 });
+  });
+
+  it('十八号：新货架一解锁就有带着的那几种的平均等级，不用从零练', () => {
+    patchSave({ stars: { 1: 3, 2: 3 }, ranks: { snack: 3, drink: 2, promo: 3, chill: 2 }, deck: ['snack', 'drink', 'promo', 'chill'] });
+    S().start('level', 3);
+    Object.assign(S().battle!, { wave: 7, served: 30, phase: 'won' });
+    S().finish();
+    expect(S().result!.unlock).toBe('bulk');
+    expect(getSave().ranks.bulk).toBe(2);
   });
 });

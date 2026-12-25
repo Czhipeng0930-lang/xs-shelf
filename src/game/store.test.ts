@@ -47,10 +47,11 @@ describe('存档与成长', () => {
     b.wave = 4;
     b.phase = 'lost';
     useStore.getState().finish();
-    // 三波各 3 张，再安慰 5 张
-    expect(getSave().tickets).toBe(14);
+    // 三波各 3 张，安慰的按撑过的波数给，三波 3 张（原来不管撑几波都给 5 张，故意输反而更赚）
+    expect(getSave().tickets).toBe(12);
     useStore.getState().start('level', 1);
-    expect(useStore.getState().battle!.coins).toBe(130);
+    // 输一次多给 60（原来 40）
+    expect(useStore.getState().battle!.coins).toBe(150);
     expect(reached()).toBe(1);
   });
 
