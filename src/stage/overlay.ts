@@ -146,7 +146,8 @@ export class Overlay {
       const p = 'z' in b.at ? view.project(b.at) : id === 'warn' ? { x: view.width / 2, y: box.y0 + (box.y1 - box.y0) * 0.2 } : { x: b.at.x, y: b.at.y - 58 };
       const half = b.el.offsetWidth / 2;
       const tx = Math.max(half + 6, Math.min(box.x1 + 28 - half, p.x));
-      const ty = Math.max(box.y0, Math.min(box.y1 - 20, p.y));
+      // 顶上那一行留给街坊小单，连招牌子往下让
+      const ty = Math.max(box.y0 + 28, Math.min(box.y1 - 20, p.y));
       const k = Number.isNaN(b.x) ? 1 : Math.min(1, dt * 14);
       b.x = k === 1 ? tx : b.x + (tx - b.x) * k;
       b.y = k === 1 ? ty : b.y + (ty - b.y) * k;
