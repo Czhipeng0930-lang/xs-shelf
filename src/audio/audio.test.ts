@@ -92,12 +92,12 @@ describe('音效', () => {
   const list = (key: string): Effect[] => {
     const s = scaleOf(key);
     return [
-      FX.tap(s), FX.place(s), FX.no(s), FX.coin(s, false), FX.coin(s, true), FX.shout(s), FX.alarm(s), FX.over(s), FX.lost(s), FX.gold(s), FX.order(s), FX.evolve(s), FX.freeze(s), FX.risk(s), FX.bell(s),
+      FX.tap(s), FX.place(s), FX.no(s), FX.coin(s, false), FX.coin(s, true), FX.shout(s), FX.alarm(s), FX.over(s), FX.lost(s), FX.gold(s), FX.order(s), FX.evolve(s), FX.freeze(s), FX.risk(s), FX.bell(s), FX.ready(s), FX.parcel(s), FX.unpack(s), FX.warn(s), ...[1, 2, 3, 4, 5].map((l) => FX.lift(s, l)),
       ...[0, 1, 2].map((i) => FX.star(s, i)),
       ...[1, 2, 3, 4, 5].map((l) => FX.upgrade(s, l)),
       ...Array.from({ length: 40 }, (_, n) => FX.sweep(s, n + 1)),
       ...Array.from({ length: 40 }, (_, n) => FX.streak(s, n + 1, n % 8 === 7)),
-      ...KIND_IDS.flatMap((k) => [0, 0.3, 0.6, 0.99].map((d) => FX.hit(s, false, k, d))),
+      ...KIND_IDS.flatMap((k) => Array.from({ length: 32 }, (_, i) => FX.hit(s, false, k, (i * 0.37) % 1, i))),
     ];
   };
 
@@ -132,6 +132,23 @@ describe('音效', () => {
       expect(evo.duck![0]).toBeLessThan(e.duck?.[0] ?? 1);
     }
     expect(ring(evo)).toBeGreaterThan(ring(up[4]));
+  });
+
+  it('递货的声音：连着 32 下没有一模一样的一段，也没有哪一下突然变响', () => {
+    const s = scaleOf('F');
+    for (const k of KIND_IDS) {
+      const row = Array.from({ length: 32 }, (_, i) => FX.hit(s, false, k, 0.4, i));
+      const key = (e: Effect) => e.notes.map((n) => `${n.inst}${n.midi}/${n.vol.toFixed(3)}`).join();
+      expect(new Set(Array.from({ length: 8 }, (_, i) => row.slice(i * 4, i * 4 + 4).map(key).join('|'))).size, k).toBe(8);
+      const loud = row.map((e) => db(louder(e)));
+      expect(Math.max(...loud) - Math.min(...loud), k).toBeLessThan(9);
+    }
+  });
+
+  it('白送的升级比自己合的轻，吆喝比平常的操作隆重', () => {
+    const s = scaleOf('F');
+    for (const l of [2, 3, 4, 5]) expect(louder(FX.lift(s, l))).toBeLessThan(louder(FX.upgrade(s, l)));
+    for (const e of [FX.place(s), FX.tap(s), FX.order(s), FX.bell(s), FX.upgrade(s, 2)]) expect(louder(FX.shout(s))).toBeGreaterThan(louder(e));
   });
 
   it('连着来就一级级往上，到顶绕回去也不出圈', () => {
@@ -170,7 +187,7 @@ describe('响度', () => {
 
   it('最坏的一秒：老板曲子加 20 个音效，不过 −1 分贝', () => {
     const s = scaleOf('F');
-    const big = [FX.evolve(s), FX.gold(s), FX.alarm(s), FX.upgrade(s, 5), FX.upgrade(s, 4), FX.coin(s, true), FX.order(s), FX.risk(s), FX.lost(s), FX.shout(s)];
+    const big = [FX.evolve(s), FX.gold(s), FX.alarm(s), FX.upgrade(s, 5), FX.upgrade(s, 4), FX.coin(s, true), FX.order(s), FX.risk(s), FX.lost(s), FX.shout(s), FX.unpack(s), FX.warn(s)];
     const fx = [...big, ...big].flatMap((e, i) => e.notes.map((n) => ({ ...n, at: 3 + i * 0.05 + n.at })));
     const music = trackNotes(TRACKS.boss, 7).map((n) => ({ ...n, vol: n.vol * MIX.music }));
     const raw = mix([...music, ...fx], 7);

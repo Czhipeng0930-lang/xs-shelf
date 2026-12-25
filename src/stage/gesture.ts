@@ -12,10 +12,19 @@ export const COIN_PX = 18;
 /** 厂家刚来的这一会儿不收点击，免得正在点的货架被白白升掉 */
 export const GIFT_GUARD = 400;
 
-/** 按下去抓到的是什么：一件货架、一块没租的货位、还是地板（扫小费） */
-export type Grab = 'shelf' | 'pad' | 'sweep';
+/** 快递箱自己有多大（离箱子中心多少像素）；外面再放宽到多大，手指粗也点得中 */
+export const BOX_PX = 19;
+export const BOX_REACH = 30;
 
-export function grabOf(p: { shelf: boolean; locked: boolean; coin: number; gift: boolean }): Grab {
+/** 点中快递箱了吗：点在箱子身上一定算；边上放宽的那一圈，真点在货架身上就还给货架 */
+export function parcelHit(gap: number, shelf: boolean): boolean {
+  return gap <= BOX_PX || (!shelf && gap <= BOX_REACH);
+}
+
+/** 按下去抓到的是什么：一件货架、一块没租的货位、快递箱、还是地板（扫小费） */
+export type Grab = 'shelf' | 'pad' | 'sweep' | 'parcel';
+
+export function grabOf(p: { shelf: boolean; locked: boolean; coin: number; gift: boolean }): Exclude<Grab, 'parcel'> {
   // 厂家来的时候地上捡不了钱，只管点货架
   if (!p.gift && p.coin <= COIN_PX) return 'sweep';
   return p.shelf ? 'shelf' : p.locked ? 'pad' : 'sweep';

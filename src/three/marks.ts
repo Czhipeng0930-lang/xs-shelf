@@ -8,7 +8,7 @@ export interface Spot {
   d: number;
 }
 
-/** 贴着地面的记号：货架脚下的柔影，还有缺货时框住货架的四个角 */
+/** 贴着地面的记号：货架脚下的柔影，还有框住货架的四个角 */
 export class FloorMarks {
   group = new THREE.Group();
   private shade: THREE.InstancedMesh;
@@ -66,22 +66,23 @@ export class FloorMarks {
     this.shade.instanceMatrix.needsUpdate = true;
   }
 
-  /** need：empty 已经空了，low 快卖完，order 大客户单子上的那几架 */
-  setNeeds(list: (Spot & { need: 'empty' | 'low' | 'order' })[], t: number) {
+  /** need：mess 被弄乱了，pair 最该合的一对，also 别的也能合（只画淡淡的角） */
+  setNeeds(list: (Spot & { need: 'mess' | 'pair' | 'also' })[], t: number) {
     let n = 0;
     let k = 0;
     for (const f of list) {
       if (k >= 48) break;
-      const hot = f.need === 'empty';
+      const hot = f.need === 'mess';
       const beat = hot ? Math.abs(Math.sin(t * 5)) : 0.5 + 0.5 * Math.sin(t * 3);
       const grow = 0.1 + beat * (hot ? 0.13 : 0.05);
-      const color = hot ? '#ff5a26' : f.need === 'low' ? '#ffb01f' : '#1fb573';
+      const color = hot ? '#ff5a26' : f.need === 'also' ? '#a9d8b4' : '#12b06a';
       for (const [sx, sz, a] of [[-1, 1, 0], [1, 1, Math.PI / 2], [1, -1, Math.PI], [-1, -1, -Math.PI / 2]]) {
         this.q.setFromAxisAngle(this.up, a);
         this.m.compose(new THREE.Vector3(f.x + sx * (f.w / 2 + grow), 0.03, f.z + sz * (f.d / 2 + grow)), this.q, new THREE.Vector3(1, 1, 1));
         this.corners.setMatrixAt(n, this.m);
         this.corners.setColorAt(n++, this.c.set(color));
       }
+      if (f.need === 'also') continue;
       this.m.makeScale(f.w + grow * 1.6, 1, f.d + grow * 1.6).setPosition(f.x, 0.024, f.z);
       this.pads.setMatrixAt(k, this.m);
       this.pads.setColorAt(k++, this.c.set(color));

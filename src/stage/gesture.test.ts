@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { between, GIFT_GUARD, grabOf, isTap, overOf, stale } from './gesture';
+import { between, GIFT_GUARD, grabOf, isTap, overOf, parcelHit, stale } from './gesture';
 
 describe('点、拖、扫分得清', () => {
   it('手抖不算拖：没挪出 24 像素，或者很快的一下，都是点', () => {
@@ -28,6 +28,14 @@ describe('点、拖、扫分得清', () => {
     expect(grabOf({ ...p, shelf: true, coin: 12 })).toBe('sweep');
     expect(grabOf({ ...p, locked: true })).toBe('pad');
     expect(grabOf({ ...p, shelf: true, coin: 12, gift: true })).toBe('shelf');
+  });
+
+  it('快递箱：够得着的一圈不小于 48 像素；真点在货架上的，除非正点着箱子，都还给货架', () => {
+    expect(parcelHit(24, false)).toBe(true);
+    expect(parcelHit(24, true)).toBe(false);
+    expect(parcelHit(10, true)).toBe(true);
+    expect(parcelHit(40, false)).toBe(false);
+    expect(parcelHit(Infinity, false)).toBe(false);
   });
 
   it('按着的时候换了阶段，松手不作数；摆货变营业不影响', () => {

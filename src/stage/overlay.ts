@@ -14,6 +14,7 @@ export class Overlay {
   private pool: HTMLDivElement[] = [];
   private tags = new Map<string, { el: HTMLDivElement; at: THREE.Vector3; key: string }>();
   private hand: HTMLDivElement | null = null;
+  private dial: { el: HTMLDivElement; at: THREE.Vector3 } | null = null;
   /** 一直在原地长大的数：连招、扫小费。同一个 id 只有一块 */
   private badges = new Map<string, { el: HTMLDivElement; at: THREE.Vector3 | { x: number; y: number }; x: number; y: number; t: number; hold: number }>();
 
@@ -46,7 +47,26 @@ export class Overlay {
     this.floats = [];
     for (const b of this.badges.values()) b.el.remove();
     this.badges.clear();
+    this.timer(null);
     this.point(null);
+  }
+
+  /** 快递箱外面那圈倒计时；k 是还剩几成，null 就撤掉 */
+  timer(at: THREE.Vector3 | null, k = 0) {
+    if (!at) {
+      this.dial?.el.remove();
+      this.dial = null;
+      return;
+    }
+    if (!this.dial) {
+      const el = document.createElement('div');
+      this.root.append(el);
+      this.dial = { el, at };
+    }
+    const { el } = this.dial;
+    this.dial.at = at;
+    el.className = `dial${k > 0.5 ? '' : k > 0.25 ? ' mid' : ' low'}`;
+    el.style.backgroundImage = `conic-gradient(currentColor ${(k * 360).toFixed(0)}deg, rgba(70, 38, 12, 0.5) 0)`;
   }
 
   /** 新手引导的小手：从 a 划到 b；a、b 一样就是原地点 */
@@ -89,6 +109,11 @@ export class Overlay {
     b.hold = hold;
   }
 
+  /** 要紧的话：横在店面上三分之一的红横幅，几秒后自己收 */
+  warn(text: string, hold = 2.4) {
+    this.badge('warn', `<b>!</b>${text}`, { x: -1, y: -1 }, 'warn', hold);
+  }
+
   float(text: string, at: THREE.Vector3, cls = '', max = 1.1) {
     if (this.floats.length > 16) return;
     const el = this.pool.pop() ?? document.createElement('div');
@@ -105,6 +130,10 @@ export class Overlay {
       // 里面那排货架高，牌子别钻到顶栏底下
       t.el.style.transform = `translate(${p.x.toFixed(1)}px,${Math.max(box.y0 - 8, p.y).toFixed(1)}px) translate(-50%,-50%)`;
     }
+    if (this.dial) {
+      const p = view.project(this.dial.at);
+      this.dial.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`;
+    }
     for (const [id, b] of this.badges) {
       b.t += dt;
       if (b.t >= b.hold) {
@@ -112,7 +141,7 @@ export class Overlay {
         this.badges.delete(id);
         continue;
       }
-      const p = 'z' in b.at ? view.project(b.at) : { x: b.at.x, y: b.at.y - 58 };
+      const p = 'z' in b.at ? view.project(b.at) : id === 'warn' ? { x: view.width / 2, y: box.y0 + (box.y1 - box.y0) * 0.2 } : { x: b.at.x, y: b.at.y - 58 };
       const half = b.el.offsetWidth / 2;
       const tx = Math.max(half + 6, Math.min(box.x1 + 28 - half, p.x));
       const ty = Math.max(box.y0, Math.min(box.y1 - 20, p.y));

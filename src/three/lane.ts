@@ -72,8 +72,8 @@ export class Lane {
     this.exit.position.set(doorX + doorW / 2 - cols / 2, 0.02, rows / 2 - 0.45);
   }
 
-  /** pads：空货位 / 没租的 / 能放的 */
-  update(t: number, pads: { bay: number; look: 'empty' | 'locked' | 'ok' | 'hot' }[], danger: number) {
+  /** pads：空货位 / 没租的 / 能放的；arrows 是地上箭头多浓 */
+  update(t: number, arrows: number, pads: { bay: number; look: 'empty' | 'locked' | 'ok' | 'hot' }[], danger: number) {
     const map = this.map;
     if (!map) return;
     const { cols, rows } = map.board;
@@ -90,7 +90,10 @@ export class Lane {
       this.arrows.setColorAt(n++, this.c.set('#ffc27a').lerp(new THREE.Color('#ff5a36'), Math.max(0, d / this.len - 0.45) * 1.8));
     }
     this.arrows.count = n;
-    (this.arrows.material as THREE.MeshBasicMaterial).color.set('#ffffff');
+    const ink = this.arrows.material as THREE.MeshBasicMaterial;
+    ink.color.set('#ffffff');
+    ink.opacity = arrows;
+    this.arrows.visible = arrows > 0.02;
     let k = 0;
     for (const p of pads) {
       const b = map.bays[p.bay];
