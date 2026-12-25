@@ -64,7 +64,7 @@ export const RISKS: Record<RiskId, RiskDef> = {
   dare: { id: 'dare', name: '三样全要', gain: '上面三项本事一起拿', cost: '掉 2 点口碑，下一次没得挑', hearts: 2 },
   stake: { id: 'stake', name: '押上招牌', gain: '最高级的两件货架各升一级', cost: '掉 1 点口碑', hearts: 1 },
   boast: { id: 'boast', name: '放出话去', gain: '伺候好了，连挑两项本事', cost: '下一波多来一位更难缠的大老板', hearts: 0 },
-  loan: { id: 'loan', name: '先赊一批', gain: '马上到手一笔钱', cost: '后面进货都贵一成', hearts: 0 },
+  loan: { id: 'loan', name: '先赊一批', gain: '马上到手一笔钱，本事照挑', cost: '后面进货都贵一成', hearts: 0 },
 };
 export const RISK_IDS = Object.keys(RISKS) as RiskId[];
 

@@ -750,10 +750,10 @@ export class Battle {
 
   /** 先赊一批能到手多少 */
   get loanCoins() {
-    return 300 + this.wave * 80;
+    return 120 + this.wave * 40;
   }
 
-  /** 接下冒险牌：不挑那三样，换这个（三样全要除外） */
+  /** 接下冒险牌：不挑那三样，换这个（三样全要、赊货除外） */
   gamble(): boolean {
     const r = this.risk;
     if (this.phase !== 'perk' || !r || this.hearts <= RISKS[r].hearts) return false;
@@ -771,6 +771,11 @@ export class Battle {
       this.taxed = true;
     }
     this.events.push({ kind: 'risk', risk: r });
+    // 赊货不耽误挑本事
+    if (r === 'loan') {
+      this.risk = null;
+      return true;
+    }
     this.resume();
     return true;
   }

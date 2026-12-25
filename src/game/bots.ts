@@ -40,6 +40,7 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
   const step = 1 / 20;
   let stuck = 0;
   let forced = how.first;
+  let shown = false;
   while (!b.over && b.t < limit && stuck < 400) {
     if (b.phase === 'down') {
       if (plead) b.plead();
@@ -65,7 +66,10 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
         continue;
       }
       // 比较某张冒险牌时，让它一定出现
-      if (how.risk && how.risk in RISKS && b.wave === 4) b.risk = how.risk as RiskId;
+      if (how.risk && how.risk in RISKS && b.wave === 4 && !shown) {
+        b.risk = how.risk as RiskId;
+        shown = true;
+      }
       const calm = b.risk ? b.hearts - RISKS[b.risk].hearts >= 3 : false;
       const dare = how.risk === 'never' ? false : how.risk === 'always' ? true : how.risk === 'safe' ? calm : how.risk ? b.risk === how.risk && b.wave === 4 && calm : skill === 'skilled' ? calm && b.hearts >= 4 : rng.next() < 0.25;
       if (b.risk && dare && b.gamble()) continue;

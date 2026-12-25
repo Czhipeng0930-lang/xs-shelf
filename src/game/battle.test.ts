@@ -235,6 +235,26 @@ describe('变身、小费、小单和冒险', () => {
     expect(b.phase).toBe('ready');
   });
 
+  it('赊货：钱马上到手，本事照挑，后面都贵一成；三样全要以后，下一次没得挑', () => {
+    const b = make(6);
+    b.wave = 4;
+    b.phase = 'perk';
+    b.choice = ['jump', 'set', 'word'];
+    b.risk = 'loan';
+    const [coins, price] = [b.coins, b.priceOf({ kind: 'bulk', tier: 1 })];
+    b.gamble();
+    expect(b.coins).toBe(coins + b.loanCoins);
+    expect(b.priceOf({ kind: 'bulk', tier: 1 })).toBeGreaterThan(price);
+    expect(b.risk).toBeNull();
+    expect(b.phase).toBe('perk');
+    b.risk = 'dare';
+    b.gamble();
+    b.wave = 6;
+    b.phase = 'wave';
+    b.update(0.01);
+    expect(b.phase).not.toBe('perk');
+  });
+
   it('放出话去：下一波多一位老板，伺候好了连挑两次', () => {
     const b = make(6);
     b.wave = 4;
