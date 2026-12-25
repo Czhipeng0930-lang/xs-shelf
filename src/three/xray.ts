@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Geo } from './geo';
 
 /** 描边里认人用的部件：身子和头人人都有，别的看打扮 */
-export const WEAR = ['base', 'bun', 'bob', 'hat', 'tail', 'boss', 'cart'] as const;
+export const WEAR = ['base', 'bun', 'bob', 'hat', 'tail', 'cart', 'corner', 'fresh', 'bulk', 'flagship'] as const;
 export type Wear = (typeof WEAR)[number];
 
 export interface Limb {

@@ -3,7 +3,7 @@ import { FONT, type MakeCanvas } from './atlas';
 
 const MAX = 420;
 
-const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'star', 'dot', 'corn', 'horn', 'arc'] as const;
+const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'star', 'dot', 'corn', 'horn', 'arc', 'key', 'fork', 'helmet', 'bag', 'top', 'gift'] as const;
 export type IconId = (typeof ICONS)[number];
 
 function iconSheet(make: MakeCanvas) {
@@ -162,6 +162,111 @@ function iconSheet(make: MakeCanvas) {
       c.arc(x, y, r, 0, 7);
       c.fill();
     }
+  });
+  // ---- 四位老板的徽章：血条左边挂着，使招的时候也冒它 ----
+  const badge = (fill: string, fn: () => void) => () => {
+    c.fillStyle = 'rgba(70,45,20,.3)';
+    c.beginPath();
+    c.arc(0, 4, 58, 0, 7);
+    c.fill();
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.arc(0, 0, 57, 0, 7);
+    c.fill();
+    c.fillStyle = fill;
+    c.beginPath();
+    c.arc(0, 0, 49, 0, 7);
+    c.fill();
+    fn();
+  };
+  const rr = (x: number, y: number, w: number, h: number, r: number) => {
+    c.beginPath();
+    c.roundRect(x, y, w, h, r);
+    c.fill();
+  };
+  cell('key', badge('#e0468c', () => {
+    c.rotate(-0.7);
+    c.strokeStyle = '#ffe27a';
+    c.lineWidth = 11;
+    c.beginPath();
+    c.arc(-20, 0, 14, 0, 7);
+    c.stroke();
+    c.fillStyle = '#ffe27a';
+    rr(-7, -6, 46, 12, 3);
+    rr(16, 0, 9, 18, 2);
+    rr(30, 0, 9, 20, 2);
+  }));
+  cell('fork', badge('#2f9e44', () => {
+    c.rotate(0.6);
+    c.fillStyle = '#ffe27a';
+    for (let i = 0; i < 4; i++) rr(-19 + i * 10.6, -38, 6.5, 30, 3);
+    rr(-19, -16, 38.5, 13, 6);
+    rr(-5, -8, 10, 46, 5);
+  }));
+  cell('helmet', badge('#3d4a5e', () => {
+    c.fillStyle = '#ffcf1f';
+    c.beginPath();
+    c.arc(0, 10, 32, Math.PI, 0);
+    c.fill();
+    rr(-41, 9, 82, 11, 5);
+    c.fillStyle = '#ffffff';
+    rr(-6, -26, 12, 34, 5);
+  }));
+  cell('bag', badge('#c22338', () => {
+    c.fillStyle = '#ffd23f';
+    c.beginPath();
+    c.ellipse(0, 11, 30, 25, 0, 0, 7);
+    c.fill();
+    c.beginPath();
+    c.moveTo(-12, -12);
+    c.lineTo(-20, -33);
+    c.lineTo(20, -33);
+    c.lineTo(12, -12);
+    c.fill();
+    c.fillStyle = '#a3123c';
+    rr(-15, -17, 30, 7, 3);
+    c.font = `900 34px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('¥', 0, 13);
+  }));
+  // 合到头了：一顶小冠压着红底金边的“顶级”
+  cell('top', () => {
+    c.fillStyle = 'rgba(60,20,0,.35)';
+    rr(-61, -14, 122, 68, 16);
+    c.fillStyle = '#ffd23f';
+    c.beginPath();
+    c.moveTo(-34, -14);
+    c.lineTo(-42, -50);
+    c.lineTo(-20, -34);
+    c.lineTo(0, -60);
+    c.lineTo(20, -34);
+    c.lineTo(42, -50);
+    c.lineTo(34, -14);
+    c.fill();
+    rr(-61, -19, 122, 68, 16);
+    c.fillStyle = '#b3122e';
+    rr(-54, -12, 108, 54, 11);
+    c.fillStyle = '#fff3b0';
+    c.font = `900 47px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('顶', -25, 17);
+    c.fillText('级', 25, 17);
+  });
+  // 能收下快递的货架：往上的绿箭头
+  cell('gift', () => {
+    bubble('#1fa868');
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.moveTo(0, -38);
+    c.lineTo(28, -6);
+    c.lineTo(11, -6);
+    c.lineTo(11, 24);
+    c.lineTo(-11, 24);
+    c.lineTo(-11, -6);
+    c.lineTo(-28, -6);
+    c.fill();
   });
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;

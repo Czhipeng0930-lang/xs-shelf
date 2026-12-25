@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { Battle, Guest } from '../game/battle';
 import { GUESTS, KINDS, type KindId, type Tier } from '../game/kinds';
-import type { LevelDef } from '../game/levels';
+import type { LevelDef, Theme } from '../game/levels';
 import { along, bayCenter } from '../game/maps';
 import type { FixtureTypeId } from '../game/types';
+import { canUnpack, maxTierOf, shoutTip, type Trick } from '../stage/coming';
 import { makeAtlas, type Atlas, type MakeCanvas } from './atlas';
 import { Bars } from './bars';
+import { BOSS_LOOKS } from './bosses';
 import { Column, Fx, Halos } from './fx';
 import { fixtureModel, type FixtureModel } from './fixtures';
 import { Gems, gemGeometry } from './gems';
@@ -18,6 +20,7 @@ import { FloorMarks } from './marks';
 import { makeEnvironment, makeMaterials, shine, type Materials } from './materials';
 import { FLY, Parcel } from './parcel';
 import { MAX_PEOPLE, PeopleMesh, type Pose } from './people';
+import { Seals } from './seal';
 import { sigModel } from './sigs';
 import { Shop, Street, blobTexture, floorTexture, frontOf } from './world';
 
@@ -40,6 +43,8 @@ interface Node {
   pop: number;
   popFull: number;
   kick: number;
+  /** 刚合到顶：“顶级”那块牌子啪地盖下来，还差几秒盖稳 */
+  stamp: number;
   x: number;
   z: number;
 }
@@ -70,6 +75,8 @@ const SKY = [
   { sun: '#ffc68c', k: 2.8, hemi: '#f4e6ee', low: '#c0a48e', h: 1.25, env: 0.28, glow: 0.04 },
   { sun: '#8398f2', k: 0.9, hemi: '#a09fe2', low: '#a5847c', h: 1.34, env: 0.22, glow: 0.42 },
 ];
+/** 难一档：一整局都是掌灯时分。太阳压得低，红灯笼的光从上面漫下来 */
+const DUSK = { sun: new THREE.Color('#ff9a5e'), hemi: new THREE.Color('#c8a2e6'), low: new THREE.Color('#b0604e') };
 
 export interface Hold {
   /** 从哪个货位拿起来的；从卡片拖出来的是 -1 */
@@ -176,6 +183,19 @@ export class ShopView {
   /** 东西还在路上，这几件先不换新样子 */
   private enroute = new Map<number, number>();
   readonly parcel: Parcel;
+  /** 难一档：换灯光、挂灯笼 */
+  private hard = false;
+  /** 哪位老板正在使招：举手、蹦一下，头上冒徽章 */
+  private cast = { id: -1, t: 0, who: 'corner' as Theme };
+  /** 被房东太太贴了封条的货架，贴上几秒了 */
+  private sealed = new Map<number, number>();
+  private seals: Seals;
+  /** 包工头喊来的工友，戴安全帽 */
+  private mates = new Set<number>();
+  /** 嗓子歇好了：店员在门口举一下喇叭，还举几秒 */
+  private callout = 0;
+  /** 手里拎着快递：能收的货架都亮起来，over 是手底下那件 */
+  gift: { over: number | null } | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -224,7 +244,8 @@ export class ShopView {
     this.column = new Column(make);
     this.life = new Life(this.mats.body);
     this.parcel = new Parcel(this.mats.body, make);
-    this.scene.add(this.parcel.group);
+    this.seals = new Seals(this.mats.body);
+    this.scene.add(this.parcel.group, this.seals.mesh);
     this.scene.add(this.rings.mesh, this.tips.group, this.gems.mesh, this.column.mesh, this.life.group);
     this.scene.add(this.people.group, this.fx.group, this.halos.group, this.marks.group, this.bars.mesh, this.lane.group);
     for (const [k, o] of Object.entries(THROW)) {
@@ -397,6 +418,10 @@ export class ShopView {
     this.pull.t = 0;
     this.toss.length = this.waves.length = 0;
     this.enroute.clear();
+    this.sealed.clear();
+    this.mates.clear();
+    this.cast.t = this.callout = 0;
+    this.gift = null;
     this.parcel.clear();
     this.arrows = 0.75;
     this.hold = null;
@@ -412,6 +437,7 @@ export class ShopView {
       this.shop = new Shop(board, this.mats, this.make, this.floorTex, b.def.theme);
       this.shop.group.userData.flat = 'floor';
       this.shop.setDecor(this.decor);
+      this.shop.setHard(this.hard);
       this.scene.add(this.shop.group);
       if (this.street) {
         this.scene.remove(this.street.group);
@@ -443,6 +469,32 @@ export class ShopView {
   topOf(bay: number): THREE.Vector3 {
     const n = this.nodes.get(bay);
     return this.bayWorld(bay, n ? n.model.height * n.fit[1] : 0.4);
+  }
+
+  /** 后墙上那条空地在屏幕哪儿：大字都写在这儿，不压货架也不压人。避开进门口 */
+  get wall(): { x: number; y: number; w: number } {
+    const { board } = this.def!.map;
+    const X = board.cols / 2;
+    const door = board.entryX + 0.5 - X;
+    const [a, b] = door < 0 ? [door + 0.75, X] : [-X, door - 0.75];
+    const z = -board.rows / 2;
+    const p = this.project(new THREE.Vector3(a, 0.95, z));
+    const q = this.project(new THREE.Vector3(b, 0.95, z));
+    const x0 = Math.max(8, p.x);
+    const x1 = Math.min(this.W - 8, q.x);
+    return { x: (x0 + x1) / 2, y: (p.y + q.y) / 2, w: Math.max(150, x1 - x0) };
+  }
+
+  /** 店员在门口举喇叭：嗓子歇好了 */
+  hail() {
+    this.callout = 1.3;
+  }
+
+  /** 难一档的打扮：傍晚的光，后墙一排红灯笼，门头一顶金冠 */
+  setHard(on: boolean) {
+    if (on === this.hard) return;
+    this.hard = on;
+    this.shop?.setHard(on);
   }
 
   private fitOf(kind: KindId, sig = false): [number, number, number] {
@@ -493,7 +545,7 @@ export class ShopView {
       group.userData.flat = ['', '#dfe5e2', '#d29a5b', '#2f7a68', '#ffc62e', '#a99bff'][s.tier];
       group.userData.tag = KINDS[s.kind].name.slice(0, 2) + s.tier + (s.sig ? '★' : '');
       this.scene.add(group);
-      this.nodes.set(i, { id: s.id, bay: i, kind: s.kind, tier: s.tier, sig: s.sig, ripe: false, fit: this.fitOf(s.kind, s.sig), group, model, pop: pop ? 0.42 : 0, popFull: 0.42, kick: 0, x: at.x, z: at.z });
+      this.nodes.set(i, { id: s.id, bay: i, kind: s.kind, tier: s.tier, sig: s.sig, ripe: false, fit: this.fitOf(s.kind, s.sig), group, model, pop: pop ? 0.42 : 0, popFull: 0.42, kick: 0, stamp: 0, x: at.x, z: at.z });
       this.renderer.shadowMap.needsUpdate = true;
     });
   }
@@ -545,7 +597,8 @@ export class ShopView {
     if (instant) this.phase = p;
   }
 
-  private applySky(p: number) {
+  private applySky(to: number) {
+    const p = this.hard ? Math.max(to, 2.05) : to;
     const i = Math.min(SKY.length - 2, Math.floor(p));
     const f = p - i;
     const a = SKY[i];
@@ -556,6 +609,13 @@ export class ShopView {
     mix(a.hemi, b.hemi, this.hemi.color);
     mix(a.low, b.low, this.hemi.groundColor);
     this.hemi.intensity = a.h + (b.h - a.h) * f;
+    if (this.hard) {
+      this.sun.color.lerp(DUSK.sun, 0.55);
+      this.hemi.color.lerp(DUSK.hemi, 0.6);
+      this.hemi.groundColor.lerp(DUSK.low, 0.45);
+      this.sun.intensity *= 0.86;
+      this.hemi.intensity *= 0.9;
+    }
     if (this.gold > 0) {
       this.sun.color.lerp(new THREE.Color('#ffc94a'), this.gold * 0.7);
       this.hemi.color.lerp(new THREE.Color('#ffd98a'), this.gold * 0.6);
@@ -564,8 +624,8 @@ export class ShopView {
       this.sun.intensity *= 1 - this.dark * 0.6;
       this.hemi.intensity *= 1 - this.dark * 0.4;
     }
-    this.street?.setNight(Math.max(0, p - 1.6) / 1.4, this.sun.color, this.hemi.color);
-    this.shop?.setGlow(a.glow + (b.glow - a.glow) * f);
+    this.street?.setNight(Math.max(this.hard ? 0.8 : 0, (p - 1.6) / 1.4), this.sun.color, this.hemi.color);
+    this.shop?.setGlow(Math.max(this.hard ? 0.2 : 0, a.glow + (b.glow - a.glow) * f));
     this.scene.environmentIntensity = a.env + (b.env - a.env) * f;
   }
 
@@ -582,6 +642,8 @@ export class ShopView {
       this.ringWave('zone', p.x, p.z, 2.3, '#fff3d6', 0.35);
       return;
     }
+    const n = this.nodes.get(bay);
+    if (n && tier >= maxTierOf(this.battle!)) n.stamp = 0.5;
     const grand = scale === 'grand';
     this.fx.burst(p.x, 0.8, p.z, grand ? [0, 0, 22, 34, 58, 84][tier] : [0, 0, 20, 26, 30, 36][tier], colors, tier >= 4 ? (grand ? 1.5 : 1.25) : 1.1, tier >= 4 ? 'star' : 'spark');
     this.ringWave(grand ? 'rays' : 'zone', p.x, p.z, grand ? [0, 0, 2.6, 3.2, 4.6, 5.6][tier] : [0, 0, 2.6, 3, 3.4, 3.8][tier], colors[0], grand ? 0.7 : 0.4);
@@ -589,6 +651,25 @@ export class ShopView {
       this.shake = 0.7;
       this.column.fire(p.x, p.z, tier === 5 ? '#c9b4ff' : '#ffc83a', 0.95, 0.6);
     } else if (tier >= 4) this.bump(0.22);
+  }
+
+  /** 一局里头一件璀璨：全店跟着荡一圈，七彩的光从它脚下一圈圈铺到墙根 */
+  peakFx(bay: number) {
+    const p = this.bayWorld(bay);
+    PRISM.forEach((c, i) => this.ringWave('zone', p.x, p.z, 9 + i * 1.6, c, 0.9, undefined, i * 0.11));
+    this.ringWave('rays', p.x, p.z, 8.5, '#d9c8ff', 1.5);
+    const top = this.topOf(bay).y;
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const k = 1.4 + (i % 5) * 0.55;
+      this.fx.emit({ icon: i % 3 ? 'star' : 'spark', x: p.x, y: top, z: p.z, vx: Math.cos(a) * k, vz: Math.sin(a) * k, vy: 2.8 + (i % 4) * 0.5, g: 4.6, size: 0.24 + (i % 3) * 0.12, color: i % 6 ? PRISM[i % 5] : '#ffffff', max: 1.3, vr: 5 });
+    }
+    // 别的货架按远近一件件跟着蹦一下
+    for (const n of this.nodes.values()) if (n.bay !== bay) {
+      n.popFull = 0.42;
+      n.pop = 0.42 + Math.hypot(n.x - p.x, n.z - p.z) * 0.07;
+    }
+    this.shake = 0.9;
   }
 
   /** 快递落地那一下：扬一圈灰 */
@@ -604,7 +685,7 @@ export class ShopView {
 
   /** 拆快递：盖子弹开、纸屑乱飞，一团光飞到 bay 那件货架；返回几秒后到 */
   unpackFx(x: number, y: number, bay: number | null): number {
-    const p = this.cellWorld(x, y);
+    const p = this.parcel.at ? this.parcel.group.position.clone().setY(0) : this.cellWorld(x, y);
     this.parcel.open();
     for (let i = 0; i < 16; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -662,9 +743,9 @@ export class ShopView {
   }
 
   /** 一个圈从中间往外撑开再淡掉；给了 who 就一直跟着他走 */
-  ringWave(look: RingLook, x: number, z: number, r: number, color: string, max: number, who?: Guest) {
-    if (this.waves.length > 10) this.waves.shift();
-    this.waves.push({ look, x, z, r, color, t: 0, max, who });
+  ringWave(look: RingLook, x: number, z: number, r: number, color: string, max: number, who?: Guest, wait = 0) {
+    if (this.waves.length > 12) this.waves.shift();
+    this.waves.push({ look, x, z, r, color, t: -wait, max, who });
   }
 
   /** 货架出货时往前一顶 */
@@ -678,19 +759,61 @@ export class ShopView {
     this.shake = Math.max(this.shake, k);
   }
 
-  /** 大老板进门：金光从他脚下铺开，跟着他走 */
+  /** 老板进门，一人一个排场：钥匙哗啦啦、菜叶满天、三声重脚步、金光铺地。圈都跟着他走 */
   bossFx(g: Guest) {
+    const who = this.def!.theme;
+    const look = BOSS_LOOKS[who];
     const p = this.cellWorld(g.x, g.y);
-    this.ringWave('rays', p.x, p.z, 5, '#ffb300', 1.3, g);
-    this.ringWave('zone', p.x, p.z, 3.4, '#ff5a3c', 0.6, g);
-    // 星星往两边溅，不糊他的脸
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const k = 1.8 + (i % 3) * 0.7;
-      this.fx.emit({ icon: 'star', x: p.x + Math.cos(a) * 0.5, y: 0.3, z: p.z + Math.sin(a) * 0.4, vx: Math.cos(a) * k, vz: Math.sin(a) * k, vy: 1.6 + (i % 4) * 0.5, g: 5, size: 0.24 + (i % 3) * 0.08, color: ['#ffd23f', '#ffffff', '#ff8a3d'][i % 3], max: 0.9, vr: 4 });
+    const [a, b, c] = look.sparks;
+    if (who === 'flagship') {
+      this.ringWave('rays', p.x, p.z, 5, a, 1.4, g);
+      this.ringWave('zone', p.x, p.z, 3.4, '#ff5a3c', 0.6, g);
+    } else if (who === 'bulk') for (let i = 0; i < 3; i++) {
+      this.ringWave('zone', p.x, p.z, 2.6 + i * 1.1, i === 2 ? b : a, 0.5, g, i * 0.24);
+      for (let k = 0; k < 8; k++) {
+        const u = (k / 8) * Math.PI * 2;
+        this.fx.emit({ icon: 'dot', x: p.x + Math.cos(u) * 0.4, y: 0.12, z: p.z + Math.sin(u) * 0.3, vx: Math.cos(u) * 1.8, vz: Math.sin(u) * 1.4, vy: 0.6, g: 1.2, size: 0.3, color: '#d9c4a0', max: 0.5, alpha: 0.7, wait: i * 0.24 });
+      }
+    } else {
+      this.ringWave('rays', p.x, p.z, 4.4, look.color, 1.2, g);
+      this.ringWave('zone', p.x, p.z, 3.2, b, 0.6, g);
     }
+    // 往两边溅，不糊他的脸
+    for (let i = 0; i < 26; i++) {
+      const u = (i / 26) * Math.PI * 2;
+      const k = 1.8 + (i % 3) * 0.7;
+      this.fx.emit({ icon: i % 5 === 0 ? look.icon : who === 'fresh' ? 'dot' : 'star', x: p.x + Math.cos(u) * 0.5, y: 0.3, z: p.z + Math.sin(u) * 0.4, vx: Math.cos(u) * k, vz: Math.sin(u) * k, vy: 1.6 + (i % 4) * 0.5, g: 5, size: (i % 5 === 0 ? 0.42 : 0.22) + (i % 3) * 0.06, color: i % 5 === 0 ? '#ffffff' : [a, b, c][i % 3], max: 0.95, vr: i % 5 === 0 ? 2 : 5 });
+    }
+    this.cast = { id: g.id, t: 1.3, who };
     this.shake = 0.8;
     this.life.startle();
+  }
+
+  /** 老板使招：举手一蹦，头上冒徽章，脚下炸一圈；冲着货架去的，徽章一枚枚飞过去 */
+  trickFx(e: Trick) {
+    const b = this.battle!;
+    const look = BOSS_LOOKS[e.who];
+    const g = b.guests.filter((q) => q.kind === 'boss').sort((p, q) => Math.hypot(p.x - e.x, p.y - e.y) - Math.hypot(q.x - e.x, q.y - e.y))[0];
+    if (g) this.cast = { id: g.id, t: 1.1, who: e.who };
+    const p = this.cellWorld(e.x, e.y);
+    this.ringWave('zone', p.x, p.z, 3, look.color, 0.55, g);
+    this.fx.burst(p.x, 1.2, p.z, 10, look.sparks, 0.8, 'star');
+    if (e.bay !== undefined) {
+      const to = this.topOf(e.bay);
+      for (let i = 0; i < 4; i++) this.fx.emit({ icon: i ? 'star' : look.icon, x: p.x, y: 1.7, z: p.z, vy: 1.6, size: i ? 0.3 : 0.62, color: i ? look.color : '#ffffff', max: 0.34 + i * 0.03, home: { x: to.x, y: to.y * 0.6, z: to.z + 0.3 } });
+      if (e.who === 'corner') this.sealed.set(e.bay, -0.32);
+    }
+    // 喊来的那几位刚排进队尾
+    if (e.who === 'bulk') for (const m of b.guests.slice(-(e.n ?? 0) || b.guests.length)) if (m.kind === 'normal') this.mates.add(m.id);
+    this.bump(0.25);
+  }
+
+  /** 钱从账上被抽走，飞进他手里 */
+  coinFrom(px: number, py: number, to: { x: number; y: number }, late = 0) {
+    this.aim(px, py);
+    const from = this.ray.ray.at(this.dist * 0.8, new THREE.Vector3());
+    const p = this.cellWorld(to.x, to.y, 1.1);
+    this.fx.emit({ icon: 'coin', x: from.x, y: from.y, z: from.z, size: 0.36, color: '#ffffff', max: 0.5, wait: late, vr: 4, home: p });
   }
 
   goldFx(n = 80) {
@@ -880,7 +1003,7 @@ export class ShopView {
     this.call.t -= dt;
     if (this.call.t > 0) return;
     this.call.t = 0.3;
-    this.call.bay = b.phase === 'wave' && !b.over && b.shoutT <= 0 && !this.hold ? this.loudest() : -1;
+    this.call.bay = b.phase === 'wave' && !b.over && b.shoutT <= 0 && !this.hold && shoutTip(b) ? this.loudest() : -1;
   }
 
   /** 现在喊哪件最值：身边等着的人越多、本来就越能卖的越该喊 */
@@ -925,7 +1048,7 @@ export class ShopView {
       let sy = 1;
       if (n.pop > 0) {
         n.pop = Math.max(0, n.pop - dt);
-        const e = 1 - n.pop / n.popFull;
+        const e = Math.max(0, 1 - n.pop / n.popFull);
         const w = Math.sin(e * Math.PI * 2.4) * (1 - e) * 0.42;
         sy += w;
         sx -= w * 0.45;
@@ -941,7 +1064,7 @@ export class ShopView {
       // 能变身的一直在憋着劲儿往上蹦
       if (n.ripe) sy += Math.max(0, Math.sin(this.t * 6)) * 0.07;
       n.group.scale.set(fx * sx * big, fy * sy * big, fz * sx * big);
-      n.group.rotation.z = s.stun > 0 ? Math.sin(this.t * 22) * 0.045 : 0;
+      n.group.rotation.z = s.stun > 0 && !this.sealed.has(n.bay) ? Math.sin(this.t * 22) * 0.045 : 0;
       n.group.visible = !(this.hold && this.hold.from === n.bay);
     }
   }
@@ -965,8 +1088,9 @@ export class ShopView {
     const b = this.battle!;
     const h = this.hold;
     const pads: Parameters<Lane['update']>[2] = [];
+    const top = maxTierOf(b);
     b.bays.forEach((s, i) => {
-      const twin = !!h && !!s && i !== h.from && s.kind === h.kind && s.tier === h.tier && s.tier < 5;
+      const twin = !!h && !!s && i !== h.from && s.kind === h.kind && s.tier === h.tier && s.tier < top;
       if (!b.rented[i]) pads.push({ bay: i, look: 'locked' });
       else if (twin) pads.push({ bay: i, look: 'hot' });
       else if (!s || h?.from === i) pads.push({ bay: i, look: h ? 'ok' : 'empty' });
@@ -977,13 +1101,14 @@ export class ShopView {
     const shade: { x: number; z: number; w: number; d: number }[] = [];
     const needs: Parameters<FloorMarks['setNeeds']>[0] = [];
     // 没拿东西的时候，把最该合的一对框出来，别的能合的只画淡淡的角；店里挤的时候连淡的也收起来
-    const pair = h || b.phase === 'gift' ? [] : this.bestPair();
+    const { gift } = this;
+    const pair = h || gift || b.phase === 'gift' ? [] : this.bestPair();
     for (const n of this.nodes.values()) {
       if (h?.from === n.bay) continue;
       if (n.tier < 4) shade.push({ x: n.x, z: n.z, w: n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.15 : 1.9, d: 0.9 });
       const s = b.bays[n.bay]!;
-      const twin = h ? s.kind === h.kind && s.tier === h.tier && s.tier < 5 : b.phase === 'gift' ? s.tier < 5 : b.twins(n.bay).length > 0;
-      if (s.stun > 0) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'mess' });
+      const twin = gift ? canUnpack(b, n.bay) : h ? s.kind === h.kind && s.tier === h.tier && s.tier < top : b.phase === 'gift' ? s.tier < top : b.twins(n.bay).length > 0;
+      if (s.stun > 0 && !gift) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'mess' });
       else if (twin && (pair.length === 0 || pair.includes(n.bay))) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'pair' });
       else if (twin && this.busy < 0.5) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'also' });
     }
@@ -1009,6 +1134,12 @@ export class ShopView {
         g.add('rays', n.x, n.z, 3.3 + beat * 0.5, 3.3 + beat * 0.5, '#ffb300', 0.75, -this.t * 0.8);
         g.add('frame', n.x, n.z, 2.3 + beat * 0.28, 1.35 + beat * 0.28, '#ff9d00', 0.95);
       }
+      if (this.gift && canUnpack(b, n.bay)) {
+        const on = this.gift.over === n.bay;
+        const beat = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(this.t * (on ? 12 : 6));
+        if (on) g.add('rays', n.x, n.z, 3.6, 3.6, '#ffd23f', 0.9, this.t);
+        g.add('frame', n.x, n.z, 2.3 + beat * 0.25, 1.35 + beat * 0.25, on ? '#ffc21a' : '#1fd08a', 1);
+      }
       // 嗓子好了，最该喊的这件脚下亮一圈
       if (n.bay === this.call.bay && !this.calm) g.add('frame', n.x, n.z, 2.25 + 0.14 * Math.sin(this.t * 8), 1.3 + 0.14 * Math.sin(this.t * 8), '#ff6a2e', 0.9);
       else if (n.bay === this.call.bay) g.add('frame', n.x, n.z, 2.3, 1.35, '#ff6a2e', 0.9);
@@ -1029,10 +1160,11 @@ export class ShopView {
       g.add('late', q.x - cols / 2, q.y - rows / 2, d, d, '#ff2f1c', 0.95);
     }
     // 大老板脚下一直有一圈光，隔着人堆也找得到
-    for (const q of b.guests) if (q.kind === 'boss' && q.dist > 1.7) g.add('rays', q.x - cols / 2, q.y - rows / 2, 2.1, 2.1, '#ffb300', 0.7, this.t * 0.6);
+    for (const q of b.guests) if (q.kind === 'boss' && q.dist > 1.7) g.add('rays', q.x - cols / 2, q.y - rows / 2, 2.1, 2.1, BOSS_LOOKS[this.def!.theme].color, 0.8, this.t * 0.6);
     for (const q of b.guests) if (q.stop > 0) g.add('ice', q.x - cols / 2, q.y - rows / 2, 0.95, 0.95, '#6fd3ff', 0.9);
     if (this.broom) g.add('zone', this.broom.x - cols / 2, this.broom.y - rows / 2, this.broom.r * 2, this.broom.r * 2, '#ffc62e', 0.55, this.t * 3);
     for (const w of this.waves) {
+      if (w.t < 0) continue;
       const k = w.t / w.max;
       const d = w.r * (0.25 + 0.75 * (1 - (1 - k) ** 3));
       if (w.who) {
@@ -1137,7 +1269,7 @@ export class ShopView {
     const look = { skin: h % 4, shirt: (h >>> 4) % 8, pants: (h >>> 7) % 4, hair: (h >>> 9) % 5, style: (h >>> 12) % 3 };
     const pose: Pose = {
       x: at.x + Math.cos(face) * side, z: at.z - Math.sin(face) * side, face, walk: g.dist * 0.62, moving: g.stop <= 0, ice: g.stop > 0 ? 1 : g.slowT > 0 ? 0.35 : 0, look,
-      vip: g.kind === 'boss', basket: g.kind === 'normal' || g.kind === 'picky', staff: false, reach: 0, hop: g.bump * 0.07,
+      vip: g.kind === 'boss', boss: g.kind === 'boss' ? this.def!.theme : undefined, basket: g.kind === 'normal' || g.kind === 'picky', staff: false, reach: 0, hop: g.bump * 0.07,
     };
     if (g.kind === 'fast') pose.wear = { shirt: '#ff4d3d', hat: false };
     else if (g.kind === 'kid') pose.wear = { kid: true, hat: (h >>> 5) % 2 === 0, shirt: '#ffc62e', tail: (h >>> 5) % 2 === 1 };
@@ -1147,7 +1279,15 @@ export class ShopView {
     } else if (g.kind === 'picky') pose.wear = { glasses: true, shirt: '#7a4fc0', skirt: true };
     else if (g.kind === 'naughty') pose.wear = { hat: true, shirt: '#2f9e5b' };
     else if (g.kind === 'star') pose.wear = { tail: true, skirt: true, shirt: '#ff5fa2', glasses: true, big: 1.1 };
-    else if (g.kind === 'boss') pose.wear = { big: 1.62 };
+    else if (g.kind === 'boss') {
+      pose.wear = { big: 1.62 };
+      const { t } = this.cast;
+      if (this.cast.id === g.id && t > 0) {
+        // 手一扬、身子一拱，一眼看得出是他干的
+        pose.reach = Math.min(1, t / 0.25) * 1.25;
+        if (!this.calm) pose.hop += Math.abs(Math.sin(t * 9)) * 0.14 * Math.min(1, t / 0.4);
+      }
+    } else if (this.mates.has(g.id)) pose.wear = { helmet: true, shirt: '#ff6a14' };
     // 刚吆喝过：够得着的人扭头、举手、往货架这边凑半步
     const u = this.pull;
     if (u.t > 0 && g.want > 0 && g.stop <= 0 && !cart) {
@@ -1169,7 +1309,7 @@ export class ShopView {
     if (g.dist > 1.75) {
       // 一圈细亮边；快走掉的描成红的
       pose.late = g.dist / this.battle!.length > LATE;
-      pose.ghost = pose.late ? (Math.sin(this.t * 9) > 0 ? '#ff4326' : '#ff8a5a') : g.kind === 'boss' ? '#ffd84a' : '#fffdf2';
+      pose.ghost = pose.late ? (Math.sin(this.t * 9) > 0 ? '#ff4326' : '#ff8a5a') : g.kind === 'boss' ? BOSS_LOOKS[this.def!.theme].color : '#fffdf2';
     }
     return pose;
   }
@@ -1198,7 +1338,11 @@ export class ShopView {
     const face = far > 0.2 ? Math.atan2(goal.x - c.x, goal.z - c.z) : 0;
     c.x += (goal.x - c.x) * k;
     c.z += (goal.z - c.z) * k;
-    poses.push({ x: c.x, z: c.z, face, walk: this.t * (far > 0.2 ? 1.5 : 1), moving: far > 0.2, look: { skin: 1, shirt: 0, pants: 0, hair: 0, style: 0 }, vip: false, basket: false, staff: true, reach: spot ? 0.9 + Math.sin(this.t * 14) * 0.3 : 0, hop: spot ? Math.abs(Math.sin(this.t * 10)) * 0.12 : 0 });
+    poses.push({ x: c.x, z: c.z, face, walk: this.t * (far > 0.2 ? 1.5 : 1), moving: far > 0.2, look: { skin: 1, shirt: 0, pants: 0, hair: 0, style: 0 }, vip: false, basket: false, staff: true, reach: spot || this.callout > 0 ? 0.9 + Math.sin(this.t * 14) * 0.3 : 0, hop: spot || (this.callout > 0 && !this.calm) ? Math.abs(Math.sin(this.t * 10)) * 0.12 : 0 });
+    // 嗓子歇好了：他在门口举一下喇叭，不替玩家挑货架
+    this.callout = Math.max(0, this.callout - dt);
+    if (this.callout > 0 && !spot) this.fx.icons.add('horn', c.x, 1.62, c.z, 0.8 * Math.min(1, this.callout / 0.2, (1.3 - this.callout) / 0.12 + 0.3), '#ffffff');
+    this.cast.t = Math.max(0, this.cast.t - dt);
     if (spot) this.fx.icons.add('horn', c.x + 0.1, 1.6, c.z, 0.86 + 0.1 * Math.sin(this.t * 22), '#ffffff', 1, 0.12 * Math.sin(this.t * 15));
 
     // 走在前面的先画
@@ -1214,12 +1358,17 @@ export class ShopView {
       const late = way > LATE;
       if (g.dist < 1.2) continue;
       if (g.kind === 'boss') {
-        // 大老板：头顶一条长的，左边挂着钱
-        const y = 2.42;
-        const lim = this.def!.map.board.cols / 2 - 0.55;
-        const bx = Math.max(-lim, Math.min(lim, p.x));
-        this.bars.bar(bx, y, p.z, 1.75, 0.36, done, late ? '#ff5a2e' : '#ffb300');
-        this.fx.icons.add('coin', bx - right.x * 0.98, y - right.y * 0.98, p.z - right.z * 0.98, 0.56, '#ffffff');
+        // 老板：头顶一条长的，左边挂着他自己的徽章。再靠边也整条露着
+        const look = BOSS_LOOKS[this.def!.theme];
+        const y = 2.55;
+        // 往后挪一截，帽子整顶露出来：认人全靠它
+        const z = p.z - 0.62;
+        const lim = this.def!.map.board.cols / 2;
+        const bx = Math.max(1.32 - lim, Math.min(lim - 1.0, p.x));
+        this.bars.bar(bx, y, z, 1.8, 0.4, done, late ? '#ff3d22' : look.color);
+        const big = this.cast.id === g.id && this.cast.t > 0;
+        const s = big ? 0.98 + 0.1 * Math.sin(this.t * 16) : 0.66;
+        this.fx.icons.add(look.icon, bx - right.x * 1.0, y - right.y * 1.0, z - right.z * 1.0, s, '#ffffff');
         continue;
       }
       // 没开始买的不挂东西；挂着篮子的就是正在买，越满越快成。店里挤的时候，只挂快买够的和快走掉的
@@ -1240,7 +1389,7 @@ export class ShopView {
     // 被弄乱的货架：哭脸贴在自己身前，不糊后面的人；挨着的几件合成一个
     const messy: { x: number; z: number; n: number }[] = [];
     for (const n of this.nodes.values()) {
-      if (!(b.bays[n.bay]!.stun > 0)) continue;
+      if (!(b.bays[n.bay]!.stun > 0) || this.sealed.has(n.bay)) continue;
       const m = messy.find((o) => Math.abs(o.x / o.n - n.x) < 2.6 && Math.abs(o.z / o.n - n.z) < 0.6);
       if (m) {
         m.x += n.x;
@@ -1249,7 +1398,16 @@ export class ShopView {
       } else messy.push({ x: n.x, z: n.z, n: 1 });
     }
     for (const m of messy) this.fx.icons.add('sad', m.x / m.n, 0.55, m.z / m.n + 0.6, 0.5, '#ffffff');
-    // 嗓子歇好了：小喇叭在最该喊的那件身前一蹦一蹦
+    this.animateSeals(b, dt);
+    // 合到头的：招牌角上一块“顶级”
+    for (const n of this.nodes.values()) {
+      if (n.tier < maxTierOf(b) || !n.group.visible) continue;
+      n.stamp = Math.max(0, n.stamp - dt);
+      const wide = n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 0.5 : 0.82;
+      const h = n.model.height * n.fit[1];
+      this.fx.icons.add('top', n.x + wide, Math.max(0.5, h * 0.62), n.z + 0.42, 0.62 * (1 + 5 * n.stamp ** 1.5), '#ffffff', Math.min(1, (0.5 - n.stamp) * 6));
+    }
+    // 头几关教吆喝：小喇叭在最该喊的那件身前一蹦一蹦
     const loud = this.nodes.get(this.call.bay);
     if (loud?.group.visible) {
       const hop = this.calm ? 0 : Math.abs(Math.sin(this.t * 5)) * 0.16;
@@ -1259,6 +1417,23 @@ export class ShopView {
     this.bars.end();
     this.scene.userData.poses = poses;
     this.people.update(poses.slice(0, MAX_PEOPLE));
+  }
+
+  /** 封条贴着就一直画，撕掉那一下崩一把碎纸 */
+  private animateSeals(b: Battle, dt: number) {
+    this.seals.begin();
+    for (const [bay, t] of this.sealed) {
+      const n = this.nodes.get(bay);
+      if (!n || !(b.bays[bay]!.stun > 0)) {
+        this.sealed.delete(bay);
+        if (n && t > 0) this.fx.burst(n.x, 0.9, n.z + 0.4, 16, ['#e8262f', '#ffffff'], 1, 'dot');
+        continue;
+      }
+      this.sealed.set(bay, t + dt);
+      // 徽章飞到了才贴上
+      if (t > 0) this.seals.add(n.x, n.model.height * n.fit[1] * 0.52, n.z + 0.56, n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.05 : 1.7, Math.min(1, t / 0.16));
+    }
+    this.seals.end();
   }
 
   private animateHalos(dt: number) {

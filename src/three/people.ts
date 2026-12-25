@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import type { Theme } from '../game/levels';
+import { BOSS_LOOKS } from './bosses';
 import { Geo } from './geo';
 import { Xray, type Limb, type Wear } from './xray';
 
 export const MAX_PEOPLE = 72;
+const MAX_BOSS = 16;
 
 const SKIN = ['#ffd9b8', '#f6c49a', '#e0a272', '#b87850'];
 const SHIRT = ['#f2603f', '#ff93ab', '#ffb930', '#4a90e2', '#8a5cc9', '#3cb4a4', '#7cc04a', '#f4f1e6'];
@@ -17,6 +20,8 @@ export interface Pose {
   moving: boolean;
   look: { skin: number; shirt: number; pants: number; hair: number; style: number };
   vip: boolean;
+  /** 是哪家店的老板；vip 才看 */
+  boss?: Theme;
   basket: boolean;
   staff: boolean;
   /** 伸手拿货 0~1 */
@@ -33,7 +38,7 @@ export interface Pose {
   /** 推着购物车，装了几成 0~1 */
   cart?: number;
   /** 指定打扮；不给就按长相算 */
-  wear?: { tail?: boolean; hat?: boolean; glasses?: boolean; skirt?: boolean; kid?: boolean; shirt?: string; big?: number };
+  wear?: { tail?: boolean; hat?: boolean; glasses?: boolean; skirt?: boolean; kid?: boolean; shirt?: string; big?: number; helmet?: boolean };
 }
 
 const HIP = 0.25;
@@ -50,6 +55,7 @@ export class PeopleMesh {
   private counts: Record<string, number> = {};
   private m = new THREE.Matrix4();
   private root = new THREE.Matrix4();
+  private hand = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
   private p = new THREE.Vector3();
@@ -61,11 +67,11 @@ export class PeopleMesh {
 
   constructor(mat: THREE.Material, blobTex: THREE.Texture) {
     const shapes: Record<string, (g: Geo) => void> = {};
-    const add = (id: string, fn: (g: Geo) => void, material: THREE.Material = mat) => {
+    const add = (id: string, fn: (g: Geo) => void, material: THREE.Material = mat, max = MAX_PEOPLE) => {
       shapes[id] = fn;
       const g = new Geo();
       fn(g);
-      const mesh = new THREE.InstancedMesh(g.build(), material, MAX_PEOPLE);
+      const mesh = new THREE.InstancedMesh(g.build(), material, max);
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.setColorAt(0, this.c.set('#fff'));
@@ -130,13 +136,6 @@ export class PeopleMesh {
       g.box(0.07, 0.05, 0.012, 0, 0.09, 0.2, '#ffe3a3');
       g.box(0.24, 0.3, 0.05, 0, -0.52, 0.145, '#17755a', 0.02);
     });
-    add('crown', (g) => {
-      g.lathe([[0.13, 0.17, '#ffc62e'], [0.14, 0.23, '#ffc62e'], [0.12, 0.23, '#e09a1a']], 0, 0, 0, 10);
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        g.lathe([[0.042, 0.21, '#ffc62e'], [0.006, 0.32, '#fff0a8']], Math.sin(a) * 0.125, 0, Math.cos(a) * 0.125, 5);
-      }
-    });
     add('tail', (g) => {
       g.ball(0.05, 0.05, 0.04, 0, 0.06, -0.2, '#ff6a5c', 6, 5);
       g.at(0, -0.03, -0.265, 0, () => g.ball(0.068, 0.15, 0.07, 0, 0, 0, '#ffffff', 8, 7), 1, 0.35);
@@ -174,31 +173,21 @@ export class PeopleMesh {
         g.box(0.13, h as number, 0.14, x as number, 0, z + (dz as number), c as string, 0.015),
       );
     });
-    add('robe', (g) => {
-      // 大老板的行头：滚圆的肚子、红绸腰带、披风和一串大金链子
-      g.ball(0.225, 0.2, 0.22, 0, 0.13, 0.02, '#ffffff', 12, 8);
-      g.lathe([[0.232, 0.06, '#c22338'], [0.236, 0.12, '#c22338']], 0, 0, 0.018, 14);
-      g.box(0.1, 0.07, 0.03, 0, 0.055, 0.235, '#ffd23f', 0.01);
-      g.at(0, 0.3, -0.15, 0, () => {
-        for (let i = 0; i < 5; i++) {
-          const x = (i - 2) * 0.1;
-          const z = -0.02 - (2 - Math.abs(i - 2)) * 0.03;
-          g.box(0.108, 0.46, 0.03, x, -0.46, z - 0.03, i % 2 ? '#c22338' : '#a81a30', 0.008);
-        }
-      }, 1, 0.16);
-      for (let i = 0; i < 9; i++) {
-        const a = ((i - 4) / 4) * 1.15;
-        g.ball(0.026, 0.026, 0.026, Math.sin(a) * 0.15, 0.27 - Math.cos(a) * 0.075, 0.12 + Math.cos(a) * 0.075, '#ffd23f', 6, 5);
-      }
-    });
+    // 四位老板的行头：帽子、身上、手里各一块，只有在场的那位会画
+    const themes = Object.keys(BOSS_LOOKS) as Theme[];
+    for (const t of themes) {
+      add(`hat-${t}`, BOSS_LOOKS[t].hat, mat, MAX_BOSS);
+      add(`robe-${t}`, BOSS_LOOKS[t].robe, mat, MAX_BOSS);
+      add(`prop-${t}`, BOSS_LOOKS[t].prop, mat, MAX_BOSS);
+    }
     // 描边用的整个人：头和帽子跟真人一样，身子收成一个圆墩墩的棋子，线条才干净
     const pawn = (g: Geo) => g.lathe([[0, 0.02, '#fff'], [0.13, 0.03, '#fff'], [0.17, 0.12, '#fff'], [0.205, 0.3, '#fff'], [0.2, 0.44, '#fff'], [0.13, 0.56, '#fff'], [0, 0.62, '#fff']], 0, 0, 0, 14);
     const limb = (wear: Wear, id: string, y: number): Limb => ({ wear, build: shapes[id], y });
     this.xray = new Xray(
       [
         { wear: 'base', build: pawn, y: 0 }, { wear: 'base', build: (g) => g.ball(0.224, 0.214, 0.212, 0, 0.012, -0.01, '#fff', 14, 9), y: HEAD },
-        limb('bun', 'hair1', HEAD), limb('bob', 'hair2', HEAD), limb('hat', 'hat', HEAD), limb('tail', 'tail', HEAD), limb('boss', 'crown', HEAD),
-        { wear: 'boss', build: (g) => g.ball(0.235, 0.21, 0.23, 0, 0.13, 0.02, '#fff', 14, 8), y: HIP },
+        limb('bun', 'hair1', HEAD), limb('bob', 'hair2', HEAD), limb('hat', 'hat', HEAD), limb('tail', 'tail', HEAD),
+        ...themes.flatMap((t): Limb[] => [{ wear: t, build: BOSS_LOOKS[t].hatLine, y: HEAD }, { wear: t, build: BOSS_LOOKS[t].robeLine, y: HIP }]),
         { wear: 'cart', build: (g) => {
           g.box(0.48, 0.28, 0.66, 0, 0.29, 0.56, '#fff', 0.03);
           g.box(0.4, 0.3, 0.42, 0, 0, 0.56, '#fff');
@@ -221,7 +210,9 @@ export class PeopleMesh {
 
   private put(id: string, color?: string) {
     const mesh = this.parts[id];
-    const i = this.counts[id]++;
+    const i = this.counts[id];
+    if (i >= mesh.instanceMatrix.count) return;
+    this.counts[id]++;
     mesh.setMatrixAt(i, this.m);
     if (color) mesh.setColorAt(i, this.ice > 0 ? this.c.set(color).lerp(this.frost, this.ice * 0.6) : this.c.set(color));
   }
@@ -247,29 +238,33 @@ export class PeopleMesh {
       const bob = (o.moving ? Math.abs(Math.sin(o.walk * 11)) * 0.035 : Math.sin(o.walk * 2.4) * 0.006) + o.hop;
       const d = o.wear ? { tail: false, hat: false, glasses: false, skirt: false, kid: false, ...o.wear } : this.dress(o.look);
       const plain = !o.staff && !o.vip;
+      const lord = o.vip ? BOSS_LOOKS[o.boss ?? 'flagship'] : null;
+      const who = o.boss ?? 'flagship';
+      const helmet = plain && !!o.wear?.helmet;
       const hat = plain && d.hat;
       const scale = o.vip ? 1.12 : plain && d.kid && o.cart === undefined ? 0.8 : 1.04;
       const grow = scale * (o.wear?.big ?? 1);
       this.root.compose(this.p.set(o.x, bob, o.z), this.q.setFromEuler(this.e.set(0, o.face, o.moving ? Math.sin(o.walk * 11) * 0.05 : 0)), this.s.set(grow, grow, grow));
-      const shirt = o.staff ? '#f7f3e6' : o.wear?.shirt ?? (o.vip ? '#ffce3a' : SHIRT[o.look.shirt % SHIRT.length]);
-      const pants = o.staff ? '#2f3a38' : o.vip ? '#6a3f9a' : PANTS[o.look.pants % PANTS.length];
+      const shirt = o.staff ? '#f7f3e6' : lord?.shirt ?? o.wear?.shirt ?? SHIRT[o.look.shirt % SHIRT.length];
+      const pants = o.staff ? '#2f3a38' : lord ? lord.pants : PANTS[o.look.pants % PANTS.length];
       if (o.ghost) {
         const on: Wear[] = [];
-        if (o.vip) on.push('boss');
+        if (o.vip) on.push(who);
+        else if (helmet) on.push('bun');
         else if (hat) on.push('hat');
         else {
           if (o.look.style % 3) on.push(o.look.style % 3 === 1 ? 'bun' : 'bob');
           if (d.tail) on.push('tail');
         }
         if (o.cart !== undefined) on.push('cart');
-        this.xray.add(this.root, on, o.x, o.z, (o.cart === undefined ? 1.1 : 2.4) * grow, 1.25 * grow, o.ghost, !!o.late);
+        this.xray.add(this.root, on, o.x, o.z, (o.cart !== undefined ? 2.4 : lord ? 1.4 : 1.1) * grow, (lord ? 1.4 : 1.25) * grow, o.ghost, !!o.late);
       }
       this.joint(0, HEAD, 0.005, 0);
-      this.put('head', SKIN[o.look.skin % SKIN.length]);
+      this.put('head', lord?.skin ?? SKIN[o.look.skin % SKIN.length]);
       if (o.staff) this.put('cap');
-      // 戴帽子、戴皇冠的不扎丸子头，不然会从帽顶戳出来
-      else this.put(`hair${hat || o.vip ? 0 : o.look.style % 3}`, HAIR[o.look.hair % HAIR.length]);
-      if (o.vip) this.put('crown');
+      else if (lord || helmet) this.put(`hat-${lord ? who : 'bulk'}`, '#ffffff');
+      // 戴帽子的不扎丸子头，不然会从帽顶戳出来
+      else this.put(`hair${hat ? 0 : o.look.style % 3}`, HAIR[o.look.hair % HAIR.length]);
       if (plain) {
         if (hat) this.put('hat', d.skirt ? '#ffe9b8' : SHIRT[(o.look.shirt + 3) % SHIRT.length]);
         else if (d.tail) this.put('tail', HAIR[o.look.hair % HAIR.length]);
@@ -277,14 +272,23 @@ export class PeopleMesh {
       }
       this.joint(0, HIP, 0, 0);
       this.put('body', shirt);
-      if (o.vip) this.put('robe', shirt);
+      if (lord) this.put(`robe-${who}`, '#ffffff');
       if (plain && d.skirt) this.put('skirt', shirt);
       const push = o.cart !== undefined;
       const reach = o.box ? -1.25 : push ? -0.75 : -1.5 * o.reach;
-      this.joint(-0.165, SHOULDER, 0, o.box || push ? reach : -sw + reach, o.box ? 0 : -0.28);
+      // 老板拿东西的那只手：朝着镜头的那边，转身也看得见
+      const near = lord ? (Math.sin(o.face) > 0.2 ? -1 : 1) : 0;
+      this.joint(-0.165, SHOULDER, 0, near < 0 ? -0.45 + reach : o.box || push ? reach : -sw + reach, o.box ? 0 : near < 0 ? -0.5 : -0.28);
+      if (near < 0) this.hand.copy(this.m);
       this.put('armL', shirt);
-      this.joint(0.165, SHOULDER, 0, o.basket ? -0.45 : o.box || push ? reach : sw + reach, o.box ? 0 : 0.28);
+      this.joint(0.165, SHOULDER, 0, o.basket || near > 0 ? -0.45 + reach : o.box || push ? reach : sw + reach, o.box ? 0 : near > 0 ? 0.5 : 0.28);
+      if (near > 0) this.hand.copy(this.m);
       this.put('armR', shirt);
+      if (lord) {
+        // 手里的东西跟着手走，但总是微微往外、往前甩，不扎进肚子里
+        this.m.compose(this.p.set(0, -0.215, 0), this.q.setFromEuler(this.e.set(-reach * 0.35 - 0.35 + (o.moving ? Math.sin(o.walk * 11) * 0.16 : 0), 0, 0.22 * near)), this.s.set(1.15, 1.15, 1.15)).premultiply(this.hand);
+        this.put(`prop-${who}`, '#ffffff');
+      }
       if (o.box) {
         this.joint(0, SHOULDER - 0.08, 0, 0);
         this.put('box');
