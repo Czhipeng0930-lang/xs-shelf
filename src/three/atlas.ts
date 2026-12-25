@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import type { KindId } from '../game/kinds';
 import { setWhite, type Uv } from './geo';
+import { TONES } from './tones';
 
 export const FONT = '"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Zen Hei",sans-serif';
 const SIZE = 2048;
@@ -54,12 +56,14 @@ export type LabelId = keyof typeof LABELS;
 
 const HEADS = ['休闲零食', '清凉饮料', '日用百货', '冷藏鲜饮', '生鲜果蔬', '量贩仓储', '冰爽冻品'] as const;
 export type HeadId = (typeof HEADS)[number];
+/** 每块灯箱是哪种货架的：旗舰、黄金的底色跟着它走 */
+const HEAD_KIND: Record<HeadId, KindId> = { 休闲零食: 'snack', 清凉饮料: 'drink', 日用百货: 'daily', 冷藏鲜饮: 'chill', 生鲜果蔬: 'fresh', 量贩仓储: 'bulk', 冰爽冻品: 'ice' };
 /** 灯箱的四种款式：1 级没有灯箱，留给促销纸牌 */
 const HEAD_STYLE = [
   { bg: '#ffffff', ink: '#5c6a66', edge: '#d6ddd9' },
   { bg: '#fff0cf', ink: '#e4572e', edge: '#fff0cf' },
-  { bg: '#17554a', ink: '#ffe3a3', edge: '#dcb879' },
-  { bg: '#7d1a2c', ink: '#ffd75e', edge: '#ffb51f' },
+  { bg: '#17554a', ink: '#fff6df', edge: '#dcb879' },
+  { bg: '#7d1a2c', ink: '#fff1a6', edge: '#ffb51f' },
   { bg: '#4a35b4', ink: '#ffffff', edge: '#fff0c8' },
 ];
 /** 招牌货架的灯箱字，和 kinds.ts 的 SIGS 一一对应 */
@@ -246,10 +250,12 @@ export function makeAtlas(make: MakeCanvas): Atlas {
       if (l === 0) return;
       const x = (l % 4) * 512;
       const y = 1024 + i * 96;
+      const tone = TONES[HEAD_KIND[t]];
+      const bg = l === 2 ? (tone.stripe ?? tone.three) : l === 3 ? (tone.stripe ?? tone.four) : s.bg;
       draw(x, y, 512, 96, () => {
         c.fillStyle = s.edge;
         c.fillRect(0, 0, 512, 96);
-        c.fillStyle = s.bg;
+        c.fillStyle = bg;
         c.fillRect(8, 8, 496, 80);
         const chars = [...t];
         chars.forEach((ch, k) => text(c, ch, 256 + (k - (chars.length - 1) / 2) * 96, 50, 66, s.ink));
