@@ -58,7 +58,7 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
       continue;
     }
     if (b.phase === 'gift') {
-      const own = b.bays.flatMap((s, i) => (s && s.tier < 5 ? [i] : []));
+      const own = b.bays.flatMap((s, i) => (s && s.tier < b.maxTier ? [i] : []));
       b.gift(skill === 'random' ? rng.pick(own) : own.reduce((x, y) => (b.bays[y]!.tier > b.bays[x]!.tier ? y : x)));
       continue;
     }
@@ -107,7 +107,7 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
     cd -= step;
     if (cd > 0) continue;
     cd = REACT[skill] * (0.7 + rng.next() * 0.6);
-    if (b.parcel && b.t >= box && !ban.has('parcel') && b.unpack()) continue;
+    if (b.parcel && b.t >= box && !ban.has('parcel') && b.unpack(skill === 'skilled' ? lift(b) : undefined)) continue;
     if (skill === 'random') {
       const r = rng.next();
       if (r < 0.5) b.buy(rng.int(3), b.free().length ? rng.pick(b.free()) : undefined);
@@ -119,6 +119,12 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
     act(b, skill, rng.next(), how);
   }
   return b;
+}
+
+/** 熟练的把快递拖给谁：能升到旗舰的先来，其次卖得最多的；都够大了就点一下换钱 */
+function lift(b: Battle): number | undefined {
+  const own = b.bays.flatMap((_, i) => (b.canUnpack(i) ? [i] : []));
+  return own.length ? own.reduce((x, y) => (b.bays[y]!.tier - b.bays[x]!.tier || b.dps(y) - b.dps(x)) > 0 ? y : x) : undefined;
 }
 
 /** 熟练的怎么挑本事：能凑变身的先拿，缺口碑先补 */
@@ -230,13 +236,15 @@ function loudest(b: Battle): { at: number; ears: number } {
   let at = -1;
   let top = 0;
   let ears = 0;
+  const all = b.bays.flatMap((s, i) => (s ? [b.dps(i)] : []));
+  const mean = all.reduce((x, y) => x + y, 0) / Math.max(1, all.length);
   b.bays.forEach((s, i) => {
     if (!s) return;
     const c = { x: b.def.map.bays[i].x + 1, y: b.def.map.bays[i].y + 0.5 };
     const near = b.guests.filter((g) => Math.hypot(g.x - c.x, g.y - c.y) < b.rangeOf(s.kind, s.tier));
     if (!near.length) return;
     const each = b.dps(i);
-    const v = near.reduce((n, g) => n + Math.min(g.want, each * RULES.shoutGrab) * (0.6 + g.dist / b.length), 0) + each * RULES.shout * (RULES.shoutRate - 1) + (s.stun > 0 ? each * 2 : 0);
+    const v = near.reduce((n, g) => n + Math.min(g.want, (each * (1 - RULES.shoutShare) + mean * RULES.shoutShare) * RULES.shoutGrab) * (0.6 + g.dist / b.length) * (g.heard ? RULES.shoutStale : 1) * (g.bored === s.kind ? RULES.bored : 1), 0) + each * RULES.shout * (RULES.shoutRate - 1) + (s.stun > 0 ? each * 2 : 0);
     if (v > top) {
       top = v;
       at = i;

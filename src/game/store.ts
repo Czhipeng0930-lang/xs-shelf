@@ -3,11 +3,11 @@ import { Battle, type BattleSave } from './battle';
 import { act } from './bots';
 import { KIND_IDS, KINDS, type GuestKind, type KindId } from './kinds';
 import { endlessDef, levelDef, LEVELS } from './levels';
-import { BOON_IDS, type BoonId } from './perks';
+import { BOON_IDS, PERK_IDS, PERKS, RISK_IDS, RISKS, type BoonId, type PerkId, type RiskId } from './perks';
 import { orderOpen } from './coach';
 import { claimQuest } from './quests';
 import { createRng, dailySeed } from './rng';
-import { canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, onOtherTab, patchSave, RANK_MAX, rankPrice, reached, readRun, rescueFor, starterRank, writeRun } from './save';
+import { canHard, canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, onOtherTab, patchSave, RANK_MAX, rankPrice, reached, reachOf, readRun, rescueFor, starterRank, writeRun } from './save';
 
 export type Screen = 'menu' | 'battle' | 'result';
 export type Mode = 'level' | 'daily' | 'endless';
@@ -23,6 +23,12 @@ export interface Result {
   best: number;
   /** 新解锁的货架 */
   unlock: KindId | null;
+  /** 新解锁的本事、冒险牌：下一局起进池子 */
+  unlockPerk: PerkId | null;
+  unlockRisk: RiskId | null;
+  /** 这一局打的是难一档；crown 是头一回过，得了皇冠 */
+  hard: boolean;
+  crown: boolean;
   decor: string | null;
   /** 最后没招呼好的是谁、还差几成 */
   left: number;
@@ -42,6 +48,8 @@ interface Store {
   screen: Screen;
   mode: Mode;
   level: number;
+  /** 正在打的（刚打完的）是不是难一档 */
+  hard: boolean;
   /** 正在打的这一局；画面和界面直接读它 */
   battle: Battle | null;
   result: Result | null;
@@ -55,7 +63,9 @@ interface Store {
   tick: number;
 
   setLevel: (n: number) => void;
-  start: (mode: Mode, level?: number, boon?: BoonId) => void;
+  /** hard 只对闯关有用：开这一关的难一档，没过普通的就还是普通 */
+  start: (mode: Mode, level?: number, hard?: boolean, boon?: BoonId) => void;
+  /** 再来一局，难度不变 */
   retry: (boon?: BoonId) => void;
   /** 领首页第几个目标 */
   claim: (slot: number) => number;
@@ -132,6 +142,8 @@ interface Run {
   v: 1;
   mode: Mode;
   level: number;
+  /** 难一档；老的半局没有这一项 */
+  hard?: boolean;
   battle: BattleSave;
 }
 const MODES: Mode[] = ['level', 'daily', 'endless'];
@@ -151,24 +163,24 @@ function run(): Run | null {
   known = { raw, run: out };
   return out;
 }
-const defOf = (mode: Mode, level: number, seed: number) => (mode === 'level' ? levelDef(level) : endlessDef(seed, mode === 'daily'));
+const defOf = (mode: Mode, level: number, seed: number, hard = false) => (mode === 'level' ? levelDef(level, hard) : endlessDef(seed, mode === 'daily'));
 
 /**
  * 有没有打到一半的局。首页用它问“接着打？”
  * day：每日挑战是哪一天的（YYYYMMDD），别的玩法是 null；old：那是以前某天的每日，不是今天的。
  */
-export function savedRun(): { mode: Mode; level: number; wave: number; name: string; day: number | null; old: boolean } | null {
+export function savedRun(): { mode: Mode; level: number; wave: number; name: string; day: number | null; old: boolean; hard: boolean } | null {
   const r = run();
   if (!r) return null;
   const seed = Number(r.battle.seed) || 0;
   const daily = r.mode === 'daily';
-  return { mode: r.mode, level: r.level, wave: r.battle.wave as number, name: defOf(r.mode, r.level, seed).name, day: daily ? seed : null, old: daily && seed !== dailySeed() };
+  return { mode: r.mode, level: r.level, wave: r.battle.wave as number, name: defOf(r.mode, r.level, seed).name, day: daily ? seed : null, old: daily && seed !== dailySeed(), hard: r.mode === 'level' && r.hard === true };
 }
 
 /** 把眼前这一局存下来。还没开门的不存 */
 function keep(mode: Mode, level: number, b: Battle) {
   if (b.over || b.wave < 1) return;
-  writeRun(JSON.stringify({ v: 1, mode, level, battle: b.save() } satisfies Run));
+  writeRun(JSON.stringify({ v: 1, mode, level, hard: b.hard, battle: b.save() } satisfies Run));
 }
 const watch = (mode: Mode, level: number, b: Battle) => {
   b.onMark = () => keep(mode, level, b);
@@ -176,6 +188,9 @@ const watch = (mode: Mode, level: number, b: Battle) => {
 
 /** 真打过一场才有券、才算今天打过每日：输了至少撑过一波，自己退至少撑过三波 */
 const fairOf = (b: Battle, done: number) => b.phase === 'won' || (b.phase === 'lost' ? done >= 1 : done >= 3);
+
+/** 头一回过难一档，多给几张券 */
+const CROWN_TICKETS = 30;
 
 /** 结账：给券、记纪录、攒目标。返回结算页要讲的事 */
 function checkout(b: Battle, mode: Mode, level: number): Result {
@@ -194,16 +209,32 @@ function checkout(b: Battle, mode: Mode, level: number): Result {
   let record = false;
   let best = 0;
   let unlock: KindId | null = null;
+  let unlockPerk: PerkId | null = null;
+  let unlockRisk: RiskId | null = null;
+  let crown = false;
   let streak: Result['streak'] = null;
   if (mode === 'level') {
     best = s.stars[level] ?? 0;
-    patchSave({ fails: { ...s.fails, [level]: won ? 0 : (s.fails[level] ?? 0) + (done >= 2 || b.over ? 1 : 0) } });
+    // 难一档输赢都不动普通那档的帮衬
+    if (!b.hard) patchSave({ fails: { ...s.fails, [level]: won ? 0 : (s.fails[level] ?? 0) + (done >= 2 || b.over ? 1 : 0) } });
+    if (b.hard && won && !s.crowns[level]) {
+      crown = true;
+      tickets += CROWN_TICKETS;
+      patchSave({ crowns: { ...s.crowns, [level]: true } });
+    }
     if (won) tickets += 6 + Math.max(0, b.stars - best) * 14;
     if (b.stars > best) {
       patchSave({ stars: { ...s.stars, [level]: b.stars } });
       record = true;
     }
-    if (won && reached() > before) unlock = KIND_IDS.find((k) => KINDS[k].from === reached()) ?? null;
+    if (won && reached() > before) {
+      unlock = KIND_IDS.find((k) => KINDS[k].from === reached()) ?? null;
+      // 老玩家早都开着，不再说一遍
+      if (!s.veteran) {
+        unlockPerk = PERK_IDS.find((p) => PERKS[p].from === reached()) ?? null;
+        unlockRisk = RISK_IDS.find((r) => RISKS[r].from === reached()) ?? null;
+      }
+    }
     if (unlock) patchSave({ ranks: { ...s.ranks, [unlock]: Math.max(s.ranks[unlock] ?? 0, starterRank(b.deck)) } });
     if (unlock && s.deck.length < DECK_SIZE) patchSave({ deck: [...s.deck, unlock] });
   } else if (mode === 'endless') {
@@ -229,7 +260,8 @@ function checkout(b: Battle, mode: Mode, level: number): Result {
   bank(b, done);
   patchSave({ tickets: getSave().tickets + tickets });
   const now = decorNow();
-  return { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: mode === 'level' && !won ? helpFor(level) : 0, rescue: mode === 'level' && !won ? rescueFor(level, b.deck) : null,
+  const easy = mode === 'level' && !won && !b.hard;
+  return { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, unlockPerk, unlockRisk, hard: b.hard, crown, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: easy ? helpFor(level) : 0, rescue: easy ? rescueFor(level, b.deck) : null,
     boons: mode === 'level' && !won ? createRng((Math.random() * 0xffffffff) >>> 0).shuffle([...BOON_IDS]).slice(0, 3) : [],
     streak, short: b.lastLeak && { kind: b.lastLeak.kind, part: b.lastLeak.short } };
 }
@@ -246,6 +278,7 @@ export const useStore = create<Store>((set, get) => ({
   screen: 'menu',
   mode: 'level',
   level: Math.min(reached(), LEVELS.length),
+  hard: false,
   battle: null,
   result: null,
   paused: false,
@@ -259,8 +292,9 @@ export const useStore = create<Store>((set, get) => ({
     set({ level });
   },
 
-  start(mode, level = get().level, boon) {
+  start(mode, level = get().level, hard = false, boon) {
     settle(get);
+    hard = hard && mode === 'level' && canHard(level);
     const half = savedRun();
     // 今天的每日打到一半，再点每日就是接着打；昨天的先结账，开今天的
     if (mode === 'daily' && half?.mode === 'daily' && !half.old && get().resume()) return;
@@ -270,7 +304,7 @@ export const useStore = create<Store>((set, get) => ({
       if (n) get().showToast(`${half.old ? '昨天的每日' : '没打完的那局'}结账了，得 ${n} 张券`);
     }
     const seed = mode === 'level' ? level * 1000 : mode === 'daily' ? dailySeed() : (Math.random() * 0xffffffff) >>> 0;
-    const def = defOf(mode, level, seed);
+    const def = defOf(mode, level, seed, hard);
     let deck = deckNow(mode === 'endless' ? LEVELS.length : level);
     let ranks = getSave().ranks;
     if (mode === 'daily') {
@@ -279,14 +313,14 @@ export const useStore = create<Store>((set, get) => ({
       ranks = Object.fromEntries(deck.map((k) => [k, 3]));
     }
     // 顾客每次一样，方便背板；货和本事每次重抽，局局不同
-    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' ? helpFor(level) : 0, orders: orderOpen(level, mode), boon: mode === 'level' ? boon : undefined, rescue: (mode === 'level' && rescueFor(level, deck)) || undefined });
+    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' && !hard ? helpFor(level) : 0, orders: orderOpen(level, mode), boon: mode === 'level' ? boon : undefined, rescue: (mode === 'level' && !hard && rescueFor(level, deck)) || undefined, reach: mode === 'daily' ? LEVELS.length : Math.max(level, reachOf(level)) });
     watch(mode, level, battle);
-    set({ screen: 'battle', mode, level, battle, result: null, paused: false, holding: null });
+    set({ screen: 'battle', mode, level, hard, battle, result: null, paused: false, holding: null });
     patchSave({ runs: getSave().runs + 1 });
   },
 
   retry(boon) {
-    get().start(get().mode, get().level, boon);
+    get().start(get().mode, get().level, get().hard, boon);
   },
 
   claim(slot) {
@@ -298,7 +332,7 @@ export const useStore = create<Store>((set, get) => ({
   resume() {
     const r = run();
     if (!r) return false;
-    const b = Battle.load(defOf(r.mode, r.level, Number(r.battle.seed) || 0), r.battle);
+    const b = Battle.load(defOf(r.mode, r.level, Number(r.battle.seed) || 0, r.hard === true), r.battle);
     if (!b) {
       // 接不上（改过版、存坏了）：别让首页一直问
       writeRun(null);
@@ -306,14 +340,14 @@ export const useStore = create<Store>((set, get) => ({
       return false;
     }
     watch(r.mode, r.level, b);
-    set({ screen: 'battle', mode: r.mode, level: r.level, battle: b, result: null, paused: true, holding: null });
+    set({ screen: 'battle', mode: r.mode, level: r.level, hard: b.hard, battle: b, result: null, paused: true, holding: null });
     return true;
   },
 
   dropRun() {
     const r = run();
     if (!r) return 0;
-    const b = Battle.load(defOf(r.mode, r.level, Number(r.battle.seed) || 0), r.battle);
+    const b = Battle.load(defOf(r.mode, r.level, Number(r.battle.seed) || 0, r.hard === true), r.battle);
     const n = b && b.served > 0 ? checkout(b, r.mode, r.level).tickets : 0;
     writeRun(null);
     set({ tick: get().tick + 1 });
@@ -330,7 +364,7 @@ export const useStore = create<Store>((set, get) => ({
   toMenu() {
     settle(get);
     const { mode, level, battle } = get();
-    const next = mode === 'level' && battle?.phase === 'won' ? Math.min(LEVELS.length, Math.max(level, Math.min(level + 1, reached()))) : level;
+    const next = mode === 'level' && battle?.phase === 'won' && !battle.hard ? Math.min(LEVELS.length, Math.max(level, Math.min(level + 1, reached()))) : level;
     set({ screen: 'menu', battle: null, result: null, paused: false, holding: null, level: next });
   },
 

@@ -1,8 +1,9 @@
-import { GUESTS, type GuestKind } from './kinds';
+import { GUESTS, MAX_TIER, type GuestKind, type Tier } from './kinds';
 import { snake, type ShopMap } from './maps';
 import { createRng } from './rng';
+import type { Theme } from './types';
 
-export type Theme = 'corner' | 'fresh' | 'bulk' | 'flagship';
+export type { Theme };
 
 /** 这一批来谁、来几位、隔多久一位 */
 export interface Group {
@@ -34,7 +35,43 @@ export interface LevelDef {
   test: number;
   /** 打法提示，开门前和输了以后都给看 */
   hint: string;
+  /** 货架最高合到几级：头五关到黄金，第 6 关起能合璀璨 */
+  maxTier: Tier;
+  /** 难一档的附加规矩；普通局没有 */
+  twist?: TwistId;
 }
+
+/** 难一档：每关一条附加规矩，逼人换打法，不只是要得更多 */
+export type TwistId = 'crowd' | 'whale' | 'stay' | 'hasty' | 'norent' | 'twin' | 'slowsale' | 'picky' | 'mess' | 'mute' | 'broke' | 'hearts' | 'tests';
+export interface Twist {
+  id: TwistId;
+  name: string;
+  /** 十六个字以内 */
+  desc: string;
+}
+export const TWISTS: Record<TwistId, Twist> = {
+  crowd: { id: 'crowd', name: '人山人海', desc: '人多一半，每位少要三分之一' },
+  whale: { id: 'whale', name: '大单专场', desc: '人少一半，每位要双份' },
+  stay: { id: 'stay', name: '落地生根', desc: '摆下就不能挪，只能合' },
+  hasty: { id: 'hasty', name: '全是急性子', desc: '人人走得快两成半' },
+  norent: { id: 'norent', name: '旺铺停租', desc: '旺铺租不到，货位更紧' },
+  twin: { id: 'twin', name: '老板成双', desc: '压轴多来一位老板' },
+  slowsale: { id: 'slowsale', name: '人气难攒', desc: '大促攒得慢一倍' },
+  picky: { id: 'picky', name: '人人挑剔', desc: '人人看不上小件，快合大件' },
+  mess: { id: 'mess', name: '捣蛋鬼串门', desc: '每一波都混进两个捣蛋鬼' },
+  mute: { id: 'mute', name: '嗓子哑了', desc: '吆喝要歇两倍久' },
+  broke: { id: 'broke', name: '清波没赏钱', desc: '清波不给钱，提前叫给双份' },
+  hearts: { id: 'hearts', name: '漏不起', desc: '口碑只有 2 点' },
+  tests: { id: 'tests', name: '大考两回', desc: '中场大考要来两回' },
+};
+/** 哪一关用哪一条、要得有平常几倍多 */
+export const HARD: [TwistId, number][] = [
+  ['crowd', 1.5], ['stay', 1.3], ['hasty', 1.2], ['norent', 1.2], ['twin', 1.1],
+  ['slowsale', 1.3], ['picky', 1.2], ['whale', 1.2], ['mess', 1.2], ['mute', 1.2],
+  ['broke', 1.2], ['crowd', 1.3], ['norent', 1.2], ['stay', 1.3], ['slowsale', 1.2],
+  ['hearts', 1.1], ['tests', 1.2], ['whale', 1.2], ['hasty', 1.2], ['twin', 1.1],
+];
+export const twistOf = (level: number): Twist => TWISTS[HARD[Math.max(1, Math.min(HARD.length, level)) - 1][0]];
 
 const A = snake(2, 2, false);
 const B = snake(2, 3, true);
@@ -69,7 +106,7 @@ const ROWS: [Theme, Row[]][] = [
     ['仓库开放日', G, 9, 49.5, 1.40, ['normal', 'kid', 'cart', 'picky'], '通道很长，让人走慢的冷柜更值钱'],
     ['直播带货', F2, 9, 89.3, 1.40, ['normal', 'fast', 'star', 'kid'], '主播走到哪儿，就吆喝哪儿的货架'],
     ['整车整车买', H, 9, 52.2, 1.40, ['normal', 'cart', 'picky', 'star'], '地方大，前后两头都要摆上货架'],
-    ['一团乱', G, 10, 22.7, 1.47, ['fast', 'naughty', 'kid', 'star'], '出货快的多摆几件，乱了一件还有别的'],
+    ['一团乱', G, 10, 22.7, 1.47, ['fast', 'naughty', 'kid', 'star'], '卖得快的多摆几件，乱了一件还有别的'],
     ['大老板团建', F, 9, 62.8, 1.40, ['normal', 'cart', 'picky', 'naughty', 'boss'], '三位老板，大促要省着用'],
   ]],
   ['flagship', [
@@ -91,11 +128,31 @@ const TEST: Record<number, number> = { 1: 1, 2: 1.1, 3: 1.5, 5: 1.35, 8: 2.1, 10
 export const LEVELS: LevelDef[] = ROWS.flatMap(([theme, rows], t) =>
   rows.map(([name, map, waves, hard, grow, cast, hint], i) => ({
     id: t * 5 + i + 1, name, theme, map, waves, hard, grow, cast, hint, boss: BOSS[t * 5 + i + 1] ?? 1, test: TEST[t * 5 + i + 1] ?? 1.5,
-    coins: 90 + t * 15, hearts: 5,
+    coins: 90 + t * 15, hearts: 5, maxTier: (t ? MAX_TIER : 4) as Tier,
   })),
 );
 
-export const levelDef = (id: number): LevelDef => LEVELS[Math.max(1, Math.min(LEVELS.length, id)) - 1];
+/** 难一档的关：同一间店、同一批人，加一条规矩，要得也多一点 */
+export function harder(def: LevelDef, id: TwistId, more: number): LevelDef {
+  const map = id === 'norent' ? bare(def.map) : def.map;
+  return { ...def, map, twist: id, hard: def.hard * more, hearts: id === 'hearts' ? 2 : def.hearts };
+}
+/** 同一间店，租位都不在了 */
+const bares = new Map<ShopMap, ShopMap>();
+function bare(map: ShopMap): ShopMap {
+  let out = bares.get(map);
+  if (!out) bares.set(map, (out = { ...map, bays: map.bays.filter((b) => b.rent === 0) }));
+  return out;
+}
+const hards = new Map<number, LevelDef>();
+
+export function levelDef(id: number, hard = false): LevelDef {
+  const n = Math.max(1, Math.min(LEVELS.length, id));
+  if (!hard) return LEVELS[n - 1];
+  let out = hards.get(n);
+  if (!out) hards.set(n, (out = harder(LEVELS[n - 1], ...HARD[n - 1])));
+  return out;
+}
 
 /** 无尽的松紧：起步、每波涨多少、十二波以后越涨越凶；老板五波一位，要得比闯关少 */
 export const ENDLESS = { hard: 6, grow: 1.27, bend: 1.003, boss: 0.62 };
@@ -105,7 +162,7 @@ export function endlessDef(seed: number, daily: boolean): LevelDef {
   const rng = createRng(seed ^ 0x5bd1);
   const map = daily ? [E, F, G, H][rng.int(4)] : H;
   const theme = daily ? (['corner', 'fresh', 'bulk', 'flagship'] as const)[rng.int(4)] : 'flagship';
-  return { id: 0, name: daily ? '每日挑战' : '无尽营业', theme, map, waves: 999, hard: ENDLESS.hard, grow: ENDLESS.grow, boss: 1, test: 1, cast: ['normal', 'kid', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], hint: '撑得越久越好', coins: 120, hearts: 5 };
+  return { id: 0, name: daily ? '每日挑战' : '无尽营业', theme, map, waves: 999, hard: ENDLESS.hard, grow: ENDLESS.grow, boss: 1, test: 1, cast: ['normal', 'kid', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], hint: '撑得越久越好', coins: 120, hearts: 5, maxTier: MAX_TIER };
 }
 
 /** 第 w 波（从 1 数）来哪些人。同一关同一个种子，来的人永远一样，可以背板 */
@@ -124,7 +181,7 @@ const made = new WeakMap<LevelDef, Map<string, Wave>>();
 const heads = (w: Wave) => w.reduce((n, g) => n + g.n, 0);
 
 function draw(def: LevelDef, seed: number, w: number): Wave {
-  const out = plan(def, seed, w);
+  let out = plan(def, seed, w);
   // 压轴那一波，人一定是全场最多的：不够就再来一群跟着凑热闹的
   if (w === def.waves) {
     let most = 0;
@@ -137,7 +194,12 @@ function draw(def: LevelDef, seed: number, w: number): Wave {
     out.splice(at, 0, { kind, n: more, gap, wait: 0.3 });
     const after = out[at + 1];
     if (after) out[at + 1] = { ...after, wait: after.wait - more * gap * 0.75 };
+    if (def.twist === 'twin') out.push({ kind: 'boss', n: 1, gap: 2, wait: 3 });
   }
+  if (def.twist === 'mess' && w > 1) out.push({ kind: 'naughty', n: 2, gap: 1.5, wait: 0.3 });
+  // 人多一半：进门也密一点；孩子本来就多，少加些。人少一半：隔得开一点
+  if (def.twist === 'crowd') out = out.map((g) => (g.kind === 'boss' ? g : { ...g, n: Math.ceil(g.n * (g.kind === 'kid' ? 1.3 : 1.5)), gap: g.gap * 0.72 }));
+  if (def.twist === 'whale') out = out.map((g) => (g.kind === 'boss' ? g : { ...g, n: Math.ceil(g.n / 2), gap: g.gap * 1.8 }));
   return out;
 }
 
@@ -186,9 +248,12 @@ function plan(def: LevelDef, seed: number, w: number): Wave {
 /** 各种顾客有多难招呼：跑得快、挑剔、会捣乱的更费劲 */
 const BOTHER: Record<GuestKind, number> = { normal: 1, fast: 1.5, kid: 1, cart: 0.95, picky: 1.35, naughty: 1.4, star: 2, boss: 1 };
 
+/** 难一档的“人多一半”“人少一半”：每位要的跟着少、跟着多。老板不变 */
+export const shareOf = (def: LevelDef, kind: GuestKind): number => (kind === 'boss' ? 1 : def.twist === 'crowd' ? (kind === 'kid' ? 1 / 1.3 : 1 / 1.5) : def.twist === 'whale' ? 2 : 1);
+
 /** 这一波来的人比平常费劲，每位就少要一点；省劲就多要一点。免得半路冒出一波特别狠的 */
 export function evenOf(def: LevelDef, wave: Wave, w: number): number {
-  const load = wave.reduce((n, g) => n + g.n * GUESTS[g.kind].hp * BOTHER[g.kind], 0);
+  const load = wave.reduce((n, g) => n + g.n * shareOf(def, g.kind) * GUESTS[g.kind].hp * BOTHER[g.kind], 0);
   const usual = (wave.some((g) => g.kind === 'boss') ? 22 : 11) * (1 + Math.min(1.1, w * 0.06)) * (w === def.waves ? 1.2 : 1);
   const soft = def.waves > 100 && wave.some((g) => g.kind === 'boss') ? ENDLESS.boss : 1;
   // 压轴人多，每位少要一点：难在人挤，不是干等
@@ -202,12 +267,20 @@ export const giftWave = (def: LevelDef): number => {
 };
 
 /** 第 6 关以后的老板关，中场就来头一位老板 */
-const midBoss = (def: LevelDef, w: number) => def.id > 5 && w === Math.ceil(def.waves / 2) && def.cast.includes('boss');
+export const midBoss = (def: LevelDef, w: number) => def.id > 5 && w === Math.ceil(def.waves / 2) && def.cast.includes('boss');
 
-/** 中场大考是第几波：厂家来之前的那一波，熬过去就有奖。第一关、无尽没有；中场来头一位老板的那几关，老板就是考验，不另外报，是 0 */
+/** 中场大考从第几关开始有 */
+export const TEST_FROM = 3;
+
+/** 中场大考是第几波：厂家来之前的那一波，熬过去就有奖。头两关、无尽没有；中场来头一位老板的那几关，老板就是考验，不另外报，是 0 */
 export const testWave = (def: LevelDef): number => {
   const w = giftWave(def);
-  return def.id === 1 || def.waves > 100 || midBoss(def, w) ? 0 : w;
+  return def.id < TEST_FROM || def.waves > 100 || midBoss(def, w) ? 0 : w;
+};
+/** 这一波是不是中场大考。难一档的“大考两回”：隔三波再来一回 */
+export const isTest = (def: LevelDef, w: number): boolean => {
+  const t = testWave(def);
+  return t > 0 && (w === t || (def.twist === 'tests' && w === Math.min(def.waves - 1, t + 3)));
 };
 
 /** 一关之内的松紧：开头只有压轴的几成，越往后收得越快 */
@@ -221,5 +294,5 @@ export function demandOf(def: LevelDef, w: number): number {
   // 一关之内先松后紧：前半场练摊，最后几波才见真章
   const p = def.waves > 100 ? 1 : (w - 1) / Math.max(1, def.waves - 1);
   const ease = (CURVE.first[w - 1] ?? 1) * (CURVE.early + (1 - CURVE.early) * p ** CURVE.bend);
-  return 26 * def.hard * Math.pow(def.grow, w - 1) * late * ease * (def.waves <= 100 && w === giftWave(def) ? def.test : 1);
+  return 26 * def.hard * Math.pow(def.grow, w - 1) * late * ease * (def.waves <= 100 && (w === giftWave(def) || isTest(def, w)) && def.id >= TEST_FROM ? def.test : 1);
 }

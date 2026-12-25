@@ -300,7 +300,7 @@ describe('乱按按钮', () => {
     let tickets = 0;
     for (let i = 0; i < 1500; i++) {
       const n = r.int(9);
-      if (n === 0) S().start('level', 1 + r.int(20), r.next() < 0.3 ? r.pick(BOON_IDS) : undefined);
+      if (n === 0) S().start('level', 1 + r.int(20), false, r.next() < 0.3 ? r.pick(BOON_IDS) : undefined);
       else if (n === 1) S().start(r.pick(['daily', 'endless'] as const));
       else if (n === 2) S().retry(r.next() < 0.5 ? r.pick(BOON_IDS) : undefined);
       else if (n === 3) S().toMenu();
