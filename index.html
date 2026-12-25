@@ -10,10 +10,21 @@
     <link rel="icon" type="image/svg+xml" href="./brand/runda.svg" />
     <title>润达便利店 3D</title>
     <meta name="claude:search" content="A 3D merge-and-defend shop game in Chinese, playable one-handed on a phone. Twenty levels, a daily challenge and an endless mode. Merge two matching shelves into a stronger tier, up to glowing gold, and serve waves of customers before they walk out. Also: 货架游戏, 便利店经营, store management sim." />
-    <script type="module" crossorigin src="./assets/index-DlZZTqXf.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-VIjWOrKK.css">
+    <style>
+      /* 脚本还没到之前先挂上招牌，免得一片空白；React 起来会把它换掉 */
+      html, body, #root { height: 100%; margin: 0; background: #f1e2c4; }
+      .boot { height: 100%; display: grid; place-content: center; justify-items: center; gap: 18px; color: #17463c; font: 800 17px/1.4 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'Microsoft YaHei', sans-serif; }
+      .boot-shop { width: 236px; border-radius: 16px; overflow: hidden; background: #17554a; box-shadow: 0 10px 30px rgba(74, 45, 14, 0.32); }
+      .boot-shop b { display: block; padding: 14px 0 12px; color: #fffaf0; font-size: 34px; font-weight: 900; line-height: 1.1; text-align: center; }
+      .boot-shop i { display: block; height: 26px; background: repeating-linear-gradient(90deg, #1e8a5c 0 23.6px, #fffaf0 23.6px 47.2px); }
+      .boot span::after { content: '…'; animation: boot 1.2s steps(1) infinite; }
+      @keyframes boot { 50% { opacity: 0.2; } }
+      @media (prefers-reduced-motion: reduce) { .boot span::after { animation: none; } }
+    </style>
+    <script type="module" crossorigin src="./assets/index-rSrt-NOX.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BbxzsNHu.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot"><div class="boot-shop"><b>润达便利店</b><i></i></div><span>正在开门</span></div></div>
   </body>
 </html>
