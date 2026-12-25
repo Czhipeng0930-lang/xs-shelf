@@ -226,6 +226,69 @@ describe('手指按在店里', () => {
   });
 });
 
+describe('厂家快递', () => {
+  /** 规则那边还没合过来，先照约定搭一个：点了就给 1 号货架升一级 */
+  const drop = (x: number, y: number) => {
+    const box = b as unknown as { parcel: { x: number; y: number; t: number } | null; unpack: () => boolean };
+    box.parcel = { x, y, t: 8 };
+    b.events.push({ kind: 'parcel', x, y } as never);
+    box.unpack = () => {
+      if (!box.parcel) return false;
+      box.parcel = null;
+      const s = b.bays[1]!;
+      s.tier = (s.tier + 1) as Tier;
+      s.id += 100;
+      b.events.push({ kind: 'merge', bay: 1, tier: s.tier, jump: false }, { kind: 'unpack', x, y, bay: 1, shelf: s.kind } as never);
+      return true;
+    };
+    return box;
+  };
+
+  it('点一下就拆，点偏一点也中；升级等光飞到了才显出来', () => {
+    put(1, 'snack', 2);
+    const box = drop(3, 2.5);
+    run(60);
+    const p = lane(3, 2.5);
+    press(p.x + 20, p.y + 4);
+    lift(p.x + 20, p.y + 4);
+    expect(box.parcel).toBeNull();
+    expect(b.bays[1]!.tier).toBe(3);
+    const nodes = (bridge.getView() as unknown as { nodes: Map<number, { tier: number }> }).nodes;
+    run(10);
+    expect(nodes.get(1)!.tier).toBe(2);
+    run(40);
+    expect(nodes.get(1)!.tier).toBe(3);
+    run(60);
+    expect(bridge.getView()!.parcel.group.visible).toBe(false);
+  });
+
+  it('箱子再近，真点在货架身上还是货架', () => {
+    for (let i = 0; i < b.bays.length; i++) put(i, 'snack', 3);
+    const c = b.def.map.bays[1];
+    const box = drop(c.x + 1, c.y - 0.5);
+    run(60);
+    b.shoutT = 0;
+    const p = spot(1, 0.6);
+    press(p.x, p.y);
+    lift(p.x, p.y);
+    expect(box.parcel).not.toBeNull();
+    expect(b.shoutT).toBeGreaterThan(0);
+  });
+
+  it('从箱子上划过去是扫小费，不是拆', () => {
+    const box = drop(3, 2.5);
+    run(60);
+    const p = lane(3, 2.5);
+    press(p.x, p.y);
+    slide(p.x + 90, p.y);
+    lift(p.x + 90, p.y);
+    expect(box.parcel).not.toBeNull();
+    box.parcel = null;
+    run(30);
+    expect(bridge.getView()!.parcel.group.visible).toBe(false);
+  });
+});
+
 describe('整局跑一遍', () => {
   it('八件招牌货架、老板、连招、小单、冒险牌，什么场面都不出错', async () => {
     const { act } = await import('../game/bots');

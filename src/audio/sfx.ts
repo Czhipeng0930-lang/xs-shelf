@@ -6,6 +6,8 @@ import { engine } from './engine';
 class Sfx {
   private last: Record<string, number> = {};
   private enabled = true;
+  /** 每种货架递到第几下了 */
+  private beats: Record<string, number> = {};
 
   /** 总开关：音乐音效一起管 */
   get on() {
@@ -58,7 +60,30 @@ class Sfx {
   }
   /** 货递到手上：很轻的一声，密了就少响几下。kind 不给就用通用的 */
   hit(heavy: boolean, kind?: KindId) {
-    if (this.rare(`hit${kind ?? heavy}`, heavy ? 0.12 : 0.11) && this.rare('hit', 0.045)) this.play(FX.hit(engine.scale, heavy, kind, Math.random()));
+    const id = kind ?? String(heavy);
+    if (!this.rare(`hit${id}`, heavy ? 0.12 : 0.11) || !this.rare('hit', 0.045)) return;
+    const beat = (this.beats[id] = (this.beats[id] ?? Math.floor(Math.random() * 32)) + 1);
+    this.play(FX.hit(engine.scale, heavy, kind, Math.random(), beat));
+  }
+  /** 嗓子歇好了 */
+  ready() {
+    if (this.rare('ready', 2)) this.play(FX.ready(engine.scale));
+  }
+  /** 厂家快递掉下来，0.36 秒后落地 */
+  parcel() {
+    this.play(FX.parcel(engine.scale));
+  }
+  /** 拆快递 */
+  unpack() {
+    this.play(FX.unpack(engine.scale));
+  }
+  /** 白送的升级 */
+  lift(level: number) {
+    this.play(FX.lift(engine.scale, level));
+  }
+  /** 要紧的话：难的一波要来了 */
+  warn() {
+    if (this.rare('warn', 1.5)) this.play(FX.warn(engine.scale));
   }
   shout() {
     this.play(FX.shout(engine.scale));

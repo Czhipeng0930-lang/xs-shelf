@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { Geo } from './geo';
+import { Xray, type Limb, type Wear } from './xray';
 
 export const MAX_PEOPLE = 72;
 
 const SKIN = ['#ffd9b8', '#f6c49a', '#e0a272', '#b87850'];
-export const SHIRT = ['#f2603f', '#ff93ab', '#ffb930', '#4a90e2', '#8a5cc9', '#3cb4a4', '#7cc04a', '#f4f1e6'];
+const SHIRT = ['#f2603f', '#ff93ab', '#ffb930', '#4a90e2', '#8a5cc9', '#3cb4a4', '#7cc04a', '#f4f1e6'];
 const PANTS = ['#39506e', '#5c4a3c', '#2f3540', '#7a5a8c'];
 const HAIR = ['#2b211d', '#5a3822', '#8a5a2e', '#1f2230', '#c8c3bd'];
 
@@ -21,8 +22,10 @@ export interface Pose {
   /** 伸手拿货 0~1 */
   reach: number;
   hop: number;
-  /** 被货架挡住时隔着货架画的那层影子：什么颜色；不给就不画 */
+  /** 被货架挡住时隔着货架描的那圈边：什么颜色；不给就不描 */
   ghost?: string;
+  /** 快走掉了：那圈边描粗一点 */
+  late?: boolean;
   /** 冻住 1，走慢 0.35：身上泛冰蓝 */
   ice?: number;
   /** 抱着一箱货 */
@@ -37,7 +40,7 @@ const HIP = 0.25;
 const SHOULDER = 0.52;
 const HEAD = 0.76;
 
-/** 画的先后：货架先画，影子只画在被挡住的地方，最后才画真人 */
+/** 画的先后：货架先画，再描被挡住的人，最后才画真人 */
 export const BEHIND = 3;
 
 /** 店里的小人：按部位做实例化，四十来个人一共十来次绘制 */
@@ -54,11 +57,12 @@ export class PeopleMesh {
   private c = new THREE.Color();
   private frost = new THREE.Color('#8fdcff');
   private ice = 0;
-  private hull: THREE.InstancedMesh;
-  private core: THREE.InstancedMesh;
+  readonly xray: Xray;
 
   constructor(mat: THREE.Material, blobTex: THREE.Texture) {
+    const shapes: Record<string, (g: Geo) => void> = {};
     const add = (id: string, fn: (g: Geo) => void, material: THREE.Material = mat) => {
+      shapes[id] = fn;
       const g = new Geo();
       fn(g);
       const mesh = new THREE.InstancedMesh(g.build(), material, MAX_PEOPLE);
@@ -187,23 +191,23 @@ export class PeopleMesh {
         g.ball(0.026, 0.026, 0.026, Math.sin(a) * 0.15, 0.27 - Math.cos(a) * 0.075, 0.12 + Math.cos(a) * 0.075, '#ffd23f', 6, 5);
       }
     });
-    const cv = (n: number) => {
-      const g = new Geo();
-      g.ball(0.2 + n, 0.2 + n, 0.19 + n, 0, HEAD + 0.02, 0, '#ffffff', 12, 8);
-      g.lathe([[0.09 + n, 0.03, '#ffffff'], [0.14 + n, 0.24, '#ffffff'], [0.18 + n, 0.3, '#ffffff'], [0.17 + n, 0.46, '#ffffff'], [0.07 + n, 0.6, '#ffffff']], 0, 0, 0, 10);
-      return g.build();
-    };
-    /** 只画在比货架深的地方：真人露出来的部分由真人自己盖住 */
-    const ghost = (n: number, order: number) => {
-      const mesh = new THREE.InstancedMesh(cv(n), new THREE.MeshBasicMaterial({ toneMapped: false, depthFunc: THREE.GreaterDepth, depthWrite: false }), MAX_PEOPLE);
-      mesh.setColorAt(0, this.c.set('#fff'));
-      mesh.frustumCulled = false;
-      mesh.renderOrder = order;
-      this.group.add(mesh);
-      return mesh;
-    };
-    this.hull = ghost(0.036, 1);
-    this.core = ghost(0, 2);
+    // 描边用的整个人：头和帽子跟真人一样，身子收成一个圆墩墩的棋子，线条才干净
+    const pawn = (g: Geo) => g.lathe([[0, 0.02, '#fff'], [0.13, 0.03, '#fff'], [0.17, 0.12, '#fff'], [0.205, 0.3, '#fff'], [0.2, 0.44, '#fff'], [0.13, 0.56, '#fff'], [0, 0.62, '#fff']], 0, 0, 0, 14);
+    const limb = (wear: Wear, id: string, y: number): Limb => ({ wear, build: shapes[id], y });
+    this.xray = new Xray(
+      [
+        { wear: 'base', build: pawn, y: 0 }, { wear: 'base', build: (g) => g.ball(0.224, 0.214, 0.212, 0, 0.012, -0.01, '#fff', 14, 9), y: HEAD },
+        limb('bun', 'hair1', HEAD), limb('bob', 'hair2', HEAD), limb('hat', 'hat', HEAD), limb('tail', 'tail', HEAD), limb('boss', 'crown', HEAD),
+        { wear: 'boss', build: (g) => g.ball(0.235, 0.21, 0.23, 0, 0.13, 0.02, '#fff', 14, 8), y: HIP },
+        { wear: 'cart', build: (g) => {
+          g.box(0.48, 0.28, 0.66, 0, 0.29, 0.56, '#fff', 0.03);
+          g.box(0.4, 0.3, 0.42, 0, 0, 0.56, '#fff');
+          g.box(0.46, 0.05, 0.05, 0, 0.62, 0.18, '#fff');
+        }, y: 0 },
+      ],
+      MAX_PEOPLE,
+    );
+    this.group.add(this.xray.mesh);
     const blob = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(0.62, 0.52).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, color: '#5a3c1e', opacity: 0.42 }),
@@ -235,7 +239,7 @@ export class PeopleMesh {
 
   update(poses: Pose[]) {
     for (const k of Object.keys(this.parts)) this.counts[k] = 0;
-    let ghosts = 0;
+    this.xray.begin();
     for (const o of poses) {
       if (this.counts.blob >= MAX_PEOPLE) break;
       this.ice = o.ice ?? 0;
@@ -250,9 +254,15 @@ export class PeopleMesh {
       const shirt = o.staff ? '#f7f3e6' : o.wear?.shirt ?? (o.vip ? '#ffce3a' : SHIRT[o.look.shirt % SHIRT.length]);
       const pants = o.staff ? '#2f3a38' : o.vip ? '#6a3f9a' : PANTS[o.look.pants % PANTS.length];
       if (o.ghost) {
-        this.hull.setMatrixAt(ghosts, this.root);
-        this.core.setMatrixAt(ghosts, this.root);
-        this.core.setColorAt(ghosts++, this.c.set(o.ghost));
+        const on: Wear[] = [];
+        if (o.vip) on.push('boss');
+        else if (hat) on.push('hat');
+        else {
+          if (o.look.style % 3) on.push(o.look.style % 3 === 1 ? 'bun' : 'bob');
+          if (d.tail) on.push('tail');
+        }
+        if (o.cart !== undefined) on.push('cart');
+        this.xray.add(this.root, on, o.x, o.z, (o.cart === undefined ? 1.1 : 2.4) * grow, 1.25 * grow, o.ghost, !!o.late);
       }
       this.joint(0, HEAD, 0.005, 0);
       this.put('head', SKIN[o.look.skin % SKIN.length]);
@@ -298,11 +308,7 @@ export class PeopleMesh {
       this.m.makeTranslation(o.x, 0.012, o.z);
       this.put('blob');
     }
-    for (const g of [this.hull, this.core]) {
-      g.count = ghosts;
-      g.visible = ghosts > 0;
-      if (ghosts) g.instanceMatrix.needsUpdate = g.instanceColor!.needsUpdate = true;
-    }
+    this.xray.end();
     for (const [k, mesh] of Object.entries(this.parts)) {
       mesh.count = this.counts[k];
       mesh.visible = mesh.count > 0;

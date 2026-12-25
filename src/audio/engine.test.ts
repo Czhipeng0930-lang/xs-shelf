@@ -255,13 +255,14 @@ describe('游戏叫得到的名字', () => {
       f();
       return dev().sources.length - n;
     };
-    const names = ['tap', 'place', 'no', 'coin', 'shout', 'alarm', 'over', 'lost', 'gold', 'order', 'evolve', 'freeze', 'risk', 'bell'] as const;
+    const names = ['tap', 'place', 'no', 'coin', 'shout', 'alarm', 'over', 'lost', 'gold', 'order', 'evolve', 'freeze', 'risk', 'bell', 'ready', 'parcel', 'unpack', 'warn'] as const;
     for (const k of names) {
       dev().run(4);
       expect(count(() => sfx[k]()), k).toBeGreaterThan(0);
     }
     dev().run(4);
-    expect(count(() => { for (let i = 0; i < 50; i++) sfx.hit(false, 'drink'); })).toBe(1);
+    // 只响一下，最多带一个尾音
+    expect(count(() => { for (let i = 0; i < 50; i++) sfx.hit(false, 'drink'); })).toBeLessThanOrEqual(2);
     dev().run(4);
     // 一下扫到 5 份：排成一串
     const at = dev().sources.length;
@@ -270,7 +271,7 @@ describe('游戏叫得到的名字', () => {
     expect(starts).toHaveLength(5);
     for (let i = 1; i < 5; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThan(0.04);
     dev().run(4);
-    expect(count(() => { sfx.upgrade(3); sfx.star(1); sfx.streak(8, true); sfx.hush(1); })).toBeGreaterThan(10);
+    expect(count(() => { sfx.upgrade(3); sfx.star(1); sfx.streak(8, true); sfx.lift(3); sfx.hush(1); })).toBeGreaterThan(10);
     sfx.on = false;
     expect(count(() => { sfx.gold(); sfx.tap(); })).toBe(0);
   });

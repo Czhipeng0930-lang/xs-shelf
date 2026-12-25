@@ -3,7 +3,7 @@ import { FONT, type MakeCanvas } from './atlas';
 
 const MAX = 420;
 
-const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'want', 'star', 'dot', 'snack', 'drink', 'daily', 'cold', 'fresh', 'save', 'corn'] as const;
+const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'star', 'dot', 'corn', 'horn', 'arc'] as const;
 export type IconId = (typeof ICONS)[number];
 
 function iconSheet(make: MakeCanvas) {
@@ -103,15 +103,6 @@ function iconSheet(make: MakeCanvas) {
     c.textBaseline = 'middle';
     c.fillText('¥', 0, 0);
   });
-  cell('want', () => {
-    bubble('#ffffff');
-    c.fillStyle = '#17554a';
-    for (const x of [-18, 0, 18]) {
-      c.beginPath();
-      c.arc(x, -6, 6.5, 0, 7);
-      c.fill();
-    }
-  });
   cell('star', () => {
     c.fillStyle = '#fff';
     star(56, 25, 5);
@@ -122,68 +113,40 @@ function iconSheet(make: MakeCanvas) {
     c.arc(0, 0, 34, 0, 7);
     c.fill();
   });
-  // 顾客想买什么：一眼认得出的五种小图
-  const rr = (x: number, y: number, w: number, h: number, r: number, col: string) => {
-    c.fillStyle = col;
-    c.beginPath();
-    c.roundRect(x, y, w, h, r);
-    c.fill();
-  };
-  cell('snack', () => {
-    bubble('#ffffff');
-    rr(-22, -36, 44, 56, 5, '#f5a623');
-    rr(-22, -36, 44, 9, 3, '#d9480f');
-    c.fillStyle = '#ffe9a8';
-    c.beginPath();
-    c.ellipse(0, -1, 14, 10, -0.4, 0, 7);
-    c.fill();
+  // 店员的大喇叭：能吆喝了就挂在最该喊的那件货架上
+  cell('horn', () => {
+    bubble('#fff8e4');
+    c.save();
+    c.translate(-2, -6);
+    c.rotate(-0.32);
+    c.lineJoin = 'round';
+    c.lineWidth = 9;
+    c.strokeStyle = '#7a2a10';
+    const parts: [string, () => void][] = [
+      ['#ff6a2e', () => [[-14, -8], [16, -24], [16, 24], [-14, 8]].forEach(([x, y]) => c.lineTo(x, y))],
+      ['#ffd23f', () => c.roundRect(-28, -10, 16, 20, 5)],
+      ['#ffd23f', () => c.ellipse(16, 0, 7, 24, 0, 0, 7)],
+      ['#c9461a', () => c.roundRect(-14, 9, 9, 18, 4)],
+    ];
+    // 先一起描边，再一起上色
+    for (const edge of [true, false]) for (const [fill, path] of parts) {
+      c.beginPath();
+      path();
+      c.closePath();
+      c.fillStyle = fill;
+      if (edge) c.stroke();
+      else c.fill();
+    }
+    c.restore();
   });
-  cell('drink', () => {
-    bubble('#ffffff');
-    rr(-7, -43, 14, 12, 3, '#e8590c');
-    rr(-15, -30, 30, 50, 9, '#ff922b');
-    rr(-15, -16, 30, 19, 0, '#fff4e0');
-    rr(-6, -13, 12, 12, 6, '#2b8a3e');
-  });
-  cell('daily', () => {
-    bubble('#ffffff');
-    rr(-9, -42, 18, 12, 3, '#1c7ed6');
-    rr(-20, -30, 40, 50, 8, '#4dabf7');
-    rr(-13, -18, 26, 24, 4, '#ffffff');
-    c.fillStyle = '#1c7ed6';
+  // 一道声浪，弧背朝右
+  cell('arc', () => {
+    c.lineCap = 'round';
+    c.strokeStyle = '#fff';
+    c.lineWidth = 15;
     c.beginPath();
-    c.arc(0, -6, 7, 0, 7);
-    c.fill();
-  });
-  cell('cold', () => {
-    bubble('#ffffff');
-    rr(-17, -26, 34, 46, 3, '#e7f5ff');
-    rr(-17, -8, 34, 20, 0, '#339af0');
-    c.fillStyle = '#74c0fc';
-    c.beginPath();
-    c.moveTo(-17, -26);
-    c.lineTo(-8, -41);
-    c.lineTo(8, -41);
-    c.lineTo(17, -26);
-    c.fill();
-  });
-  cell('fresh', () => {
-    bubble('#ffffff');
-    c.fillStyle = '#e03131';
-    c.beginPath();
-    c.arc(-8, -4, 19, 0, 7);
-    c.arc(8, -4, 19, 0, 7);
-    c.fill();
-    rr(-3, -38, 6, 17, 3, '#7a4a21');
-    c.fillStyle = '#40a02b';
-    c.beginPath();
-    c.ellipse(11, -30, 12, 6, -0.5, 0, 7);
-    c.fill();
-  });
-  cell('save', () => {
-    bubble('#ffd43b');
-    c.fillStyle = '#c92a2a';
-    star(34, 15, 5);
+    c.arc(-34, 0, 78, -0.62, 0.62);
+    c.stroke();
   });
   // 一朵爆米花
   cell('corn', () => {
@@ -288,6 +251,12 @@ interface Particle {
   alpha: number;
   /** 给了就往这儿飞，越飞越快 */
   home: { x: number; y: number; z: number } | null;
+  /** 只是点缀：场上有数，人一多就先不放 */
+  deco: boolean;
+  /** 越飞越大：最后是开头的几倍 */
+  grow: number;
+  /** 过这么久才露面 */
+  wait: number;
 }
 
 export class Fx {
@@ -295,6 +264,9 @@ export class Fx {
   icons: Sprites;
   private sparks: Sprites;
   private list: Particle[] = [];
+  /** 店里多挤 0~1：越挤，撒的星星彩纸越少，把地方让给人和钱 */
+  busy = 0;
+  private decos = 0;
 
   constructor(make: MakeCanvas) {
     const tex = iconSheet(make);
@@ -312,8 +284,10 @@ export class Fx {
 
   emit(p: Partial<Particle> & { x: number; y: number; z: number }) {
     if (this.list.length >= MAX) return;
+    if (p.deco && this.decos >= Math.round(14 - 10 * this.busy)) return;
+    if (p.deco) this.decos++;
     const max = p.max ?? 0.9;
-    this.list.push({ icon: 'spark', vx: 0, vy: 0, vz: 0, g: 0, size: 0.3, color: '#ffe27a', rot: 0, vr: 0, twinkle: false, alpha: 1, home: null, ...p, life: max, max });
+    this.list.push({ icon: 'spark', vx: 0, vy: 0, vz: 0, g: 0, size: 0.3, color: '#ffe27a', rot: 0, vr: 0, twinkle: false, alpha: 1, home: null, deco: false, grow: 1, wait: 0, ...p, life: max, max });
   }
 
   /** 金货架周围一闪一闪 */
@@ -328,10 +302,12 @@ export class Fx {
       max: 0.8 + Math.random() * 0.6,
       vr: 1.2,
       twinkle: true,
+      deco: true,
     });
   }
 
-  burst(x: number, y: number, z: number, n: number, colors: string[], power = 1, icon: IconId = 'spark') {
+  burst(x: number, y: number, z: number, many: number, colors: string[], power = 1, icon: IconId = 'spark') {
+    const n = Math.ceil(many * (1 - 0.6 * this.busy));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = (1.1 + Math.random() * 1.9) * power;
@@ -359,7 +335,13 @@ export class Fx {
   update(dt: number) {
     this.sparks.begin();
     let w = 0;
+    this.decos = 0;
     for (const p of this.list) {
+      if (p.wait > 0) {
+        p.wait -= dt;
+        this.list[w++] = p;
+        continue;
+      }
       p.life -= dt;
       if (p.life <= 0) continue;
       p.vy -= p.g * dt;
@@ -376,7 +358,8 @@ export class Fx {
         p.z += (p.home.z - p.z) * f;
       }
       const a = p.twinkle ? Math.sin(k * Math.PI) : Math.min(1, k * 2.4);
-      this.sparks.add(p.icon, p.x, p.y, p.z, p.size * (p.twinkle ? 0.5 + 0.5 * Math.sin(k * Math.PI) : 0.6 + 0.4 * k), p.color, a * p.alpha, p.rot);
+      this.sparks.add(p.icon, p.x, p.y, p.z, p.size * (p.twinkle ? 0.5 + 0.5 * Math.sin(k * Math.PI) : p.grow > 1 ? 1 + (p.grow - 1) * (1 - k) : 0.6 + 0.4 * k), p.color, a * p.alpha, p.rot);
+      if (p.deco) this.decos++;
       this.list[w++] = p;
     }
     this.list.length = w;

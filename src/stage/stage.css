@@ -145,3 +145,56 @@
   color: #ffffff;
   -webkit-text-stroke-color: #d8431a;
 }
+
+/* 要紧的话：一条红横幅，左边一个大叹号 */
+.spark.warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 18px 7px 8px;
+  border-radius: 22px;
+  border: 2px solid #ffd84a;
+  background: #b3261e;
+  color: #fff;
+  font-size: 18px;
+  box-shadow: 0 0 0 4px rgba(179, 38, 30, 0.3), 0 5px 14px rgba(80, 10, 0, 0.45);
+}
+.spark.warn b {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #ffd84a;
+  color: #8a1a10;
+  font-size: 20px;
+  line-height: 28px;
+  text-align: center;
+}
+
+/* 快递箱外面那圈倒计时，正好是手指点得中的那么大 */
+.dial {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  color: #1fc27d;
+  -webkit-mask: radial-gradient(circle, transparent 24px, #000 25px);
+  mask: radial-gradient(circle, transparent 24px, #000 25px);
+}
+.dial.mid {
+  color: #ffae12;
+}
+.dial.low {
+  color: #ff3d22;
+}
+
+/* 旺铺牌子分两行，不挤到隔壁 */
+.tag.rent {
+  text-align: center;
+  line-height: 1.25;
+}
+.tag.rent i {
+  display: block;
+  margin: 0;
+}

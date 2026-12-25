@@ -3,19 +3,19 @@ import { RULES, type Tip } from '../game/battle';
 import type { MakeCanvas } from './atlas';
 import { Geo } from './geo';
 
-/** 贴地圈的花样：抢购圈、光芒、冰圈、金框 */
-const TILES = ['zone', 'rays', 'ice', 'frame'] as const;
+/** 贴地圈的花样：抢购圈、光芒、冰圈、方框、脚下告急的红饼 */
+const TILES = ['zone', 'rays', 'ice', 'frame', 'late'] as const;
 export type RingLook = (typeof TILES)[number];
-const MAX_RING = 48;
+const MAX_RING = 80;
 
 function ringSheet(make: MakeCanvas) {
   const S = 256;
-  const cv = make(S * 2, S * 2);
+  const cv = make(S * 4, S * 2);
   const c = cv.getContext('2d')!;
   const cell = (id: RingLook, fn: () => void) => {
     const i = TILES.indexOf(id);
     c.save();
-    c.translate((i % 2) * S + S / 2, Math.floor(i / 2) * S + S / 2);
+    c.translate((i % 4) * S + S / 2, Math.floor(i / 4) * S + S / 2);
     c.beginPath();
     c.rect(-S / 2 + 1, -S / 2 + 1, S - 2, S - 2);
     c.clip();
@@ -97,6 +97,17 @@ function ringSheet(make: MakeCanvas) {
     c.strokeStyle = W(1);
     c.stroke();
   });
+  cell('late', () => {
+    c.fillStyle = W(0.62);
+    c.beginPath();
+    c.arc(0, 0, 100, 0, 7);
+    c.fill();
+    c.strokeStyle = W(1);
+    c.lineWidth = 18;
+    c.beginPath();
+    c.arc(0, 0, 108, 0, 7);
+    c.stroke();
+  });
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -128,7 +139,7 @@ export class Rings {
       transparent: true,
       depthWrite: false,
       vertexShader: `attribute vec4 aColor; attribute float aTile; varying vec4 vC; varying vec2 vU; varying vec2 vP;
-        void main(){ vC = aColor; vec4 w = instanceMatrix * vec4(position, 1.0); vP = w.xz; vU = (vec2(mod(aTile, 2.0), 1.0 - floor(aTile / 2.0)) + uv) * 0.5; gl_Position = projectionMatrix * modelViewMatrix * w; }`,
+        void main(){ vC = aColor; vec4 w = instanceMatrix * vec4(position, 1.0); vP = w.xz; vU = (vec2(mod(aTile, 4.0), 1.0 - floor(aTile / 4.0)) + uv) * vec2(0.25, 0.5); gl_Position = projectionMatrix * modelViewMatrix * w; }`,
       fragmentShader: `uniform sampler2D map; uniform vec2 bound; varying vec4 vC; varying vec2 vU; varying vec2 vP;
         void main(){ if (abs(vP.x) > bound.x || abs(vP.y) > bound.y) discard; gl_FragColor = vec4(vC.rgb, texture2D(map, vU).a * vC.a); if (gl_FragColor.a < 0.01) discard;
         #include <colorspace_fragment>
@@ -173,7 +184,7 @@ const MAX_TIP = 64;
 /** 几块钱以上换成钱袋 */
 export const BIG_TIP = 5;
 
-/** 地上的小费：立着转的金币，多的是一只钱袋。快没了就一闪一闪 */
+/** 地上的小费：立着晃的金币，多的是一只钱袋。快没了就一闪一闪 */
 export class Tips {
   readonly group = new THREE.Group();
   private coin: THREE.InstancedMesh;
@@ -219,8 +230,9 @@ export class Tips {
       // 落地：弹两下
       const u = Math.min(1, tip.t / 0.45);
       const hop = Math.abs(Math.cos(u * Math.PI * 1.5)) * (1 - u) * 0.9;
-      const size = (big ? Math.min(1.75, 0.95 + tip.coins * 0.022) : 1 + tip.coins * 0.08) * (0.4 + 0.6 * u) * (left < 1 ? 0.8 + left * 0.2 : 1);
-      const spin = big ? Math.sin(t * 2.4 + tip.id) * 0.5 : t * 3.2 + tip.id * 1.7;
+      const size = (big ? Math.min(1.75, 0.95 + tip.coins * 0.022) : 1.18 + tip.coins * 0.08) * (0.4 + 0.6 * u) * (left < 1 ? 0.8 + left * 0.2 : 1);
+      // 左右晃着亮币面，不整圈转：侧过去那一下就看不见了
+      const spin = Math.sin(t * (big ? 2.4 : 3.6) + tip.id) * (big ? 0.5 : 0.75);
       this.m.compose(this.p.set(tip.x - cols / 2, 0.2 * size + hop + Math.sin(t * 3 + tip.id) * 0.02, tip.y - rows / 2), this.q.setFromEuler(this.e.set(big ? -0.25 : -0.35, spin, 0, 'XYZ')), this.s.set(size, size, size));
       if (big) this.bag.setMatrixAt(k++, this.m);
       else this.coin.setMatrixAt(n++, this.m);

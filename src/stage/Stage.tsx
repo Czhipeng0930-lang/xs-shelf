@@ -3,14 +3,16 @@ import type { WebGLRenderer } from 'three';
 import { sfx } from '../audio/sfx';
 import type { Battle, BattleEvent, Guest, Phase } from '../game/battle';
 import { act } from '../game/bots';
-import { KINDS, SIGS, TIER_NAME } from '../game/kinds';
+import { GUESTS, KINDS, SIGS, TIER_NAME, type Tier } from '../game/kinds';
 import { RISKS } from '../game/perks';
 import { createRng } from '../game/rng';
 import { decorNow } from '../game/save';
 import { coachOf, demoBattle, markSeen, useStore } from '../game/store';
 import { ShopView, type Hold } from '../three/view';
+import { LAND } from '../three/parcel';
 import { setCardHandler, setView, type CardDrag } from './bridge';
-import { between, COIN_PX, grabOf, isTap, overOf, SLOP, stale, type Grab } from './gesture';
+import { coming, freeMerges, parcelOf, primeText, unpack } from './coming';
+import { between, COIN_PX, grabOf, isTap, overOf, parcelHit, SLOP, stale, type Grab } from './gesture';
 import { Overlay } from './overlay';
 import { lean, Rig } from './rig';
 import './stage.css';
@@ -170,13 +172,31 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       tempo.reset();
       view.hush = 0;
       boss = null;
+      todo = [];
+      fresh(s.battle);
     }
     if (s.tick !== p.tick || s.screen !== p.screen) view.setDecor(decorNow());
   });
   view.setDecor(decorNow());
 
   // ---------- 战况 → 画面、声音 ----------
+  /** 过一会儿才放的动静：快递的光飞到了才升级 */
+  let todo: { t: number; run: () => void }[] = [];
+  /** 慢动作加拉近只留给一局里的头一回；接着打的局，出过的不再算 */
+  let first = { gold: true, five: true };
+  function fresh(b: Battle | null) {
+    first = { gold: !b?.stats.golds, five: !Object.values(b?.book ?? {}).some((x) => x.tier === 5) };
+  }
+  fresh(useStore.getState().battle);
+  /** 说一声要紧的：红横幅、一声警铃、门口两圈红光。text 短一点，12 个字以内 */
+  const warn = (text: string) => {
+    overlay.warn(text);
+    view.warnFx();
+    sfx.warn();
+    navigator.vibrate?.([25, 60, 25]);
+  };
   let paidT = 0;
+  let critT = 0;
   /** 正往门口走的大老板；hush 是已经静下来了 */
   let boss: { g: Guest; hush: boolean } | null = null;
   let bossAt = 0;
@@ -189,7 +209,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
   const watchBoss = (b: Battle) => {
     if (!boss) return;
     const { g } = boss;
-    const { path, board } = b.def.map;
+    const { board } = b.def.map;
     if (!b.guests.includes(g)) {
       view.hush = 0;
       boss = null;
@@ -198,19 +218,88 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       boss.hush = true;
       sfx.hush(0.6);
       view.hush = 1;
-      if (tempo.grab(2.2)) tempo.slow(0.7, 0.7);
-      const at = view.cellWorld(path[1].x, path[1].y);
-      focus(at.x, at.z + 0.4, 1.4, 2);
+      tempo.grab(2.2);
     } else if (g.dist >= BOSS_IN) {
       boss = null;
       view.hush = 0;
       sfx.alarm();
       view.bossFx(g);
-      const at = view.cellWorld(g.x, g.y);
-      focus(at.x, at.z + 0.5, 1.45, 1.2);
       overlay.float('大老板来了！', view.cellWorld(g.x + (board.entryX ? -1.6 : 1.6), g.y + 0.9, 0.4), 'hot huge', 1.8);
       navigator.vibrate?.([30, 40, 60]);
     }
+  };
+  /** 升了一级。自己合的比白送的响亮；慢动作和拉近只给头一件黄金、头一件璀璨 */
+  const merged = (bay: number, tier: Tier, jump: boolean, free: boolean, loud: boolean) => {
+    const debut = !free && (tier === 5 ? first.five : tier === 4 && first.gold);
+    const grand = debut && loud && tempo.grab(0.9);
+    view.mergeFx(bay, tier, free ? 'free' : grand ? 'grand' : 'plain');
+    if (!loud) return;
+    const at = view.topOf(bay);
+    if (free) {
+      overlay.float(`升到${TIER_NAME[tier - 1]}`, at, 'gold', 1);
+      sfx.lift(tier);
+      return;
+    }
+    if (tier >= 4) first.gold = false;
+    if (tier === 5) first.five = false;
+    const name = TIER_NAME[tier - 1];
+    overlay.float(jump ? `连跳！${name}` : grand ? `头一件${name}！` : name, at, `${tier === 5 ? 'prism' : tier === 4 ? 'gold' : ''} ${grand ? 'huge' : 'big'}`, grand ? 1.6 : 1.1);
+    sfx.upgrade(tier);
+    navigator.vibrate?.(grand ? [20, 40, 40] : 18);
+    // 越高级顿得越久
+    if (tier >= 3) tempo.hit(0.04 + tier * 0.015);
+    if (grand) {
+      tempo.slow(tier === 5 ? 0.5 : 0.36, 0.28);
+      focus(at.x, at.z, 1.35, 0.8);
+    }
+  };
+  /** 下一波明显比前面的都难，就说一声；老板那波门口自有排场 */
+  const rough = (b: Battle): string | null => {
+    const w = b.wave + 1;
+    if (b.endless || w >= b.def.waves || w < 4) return null;
+    const load = (n: number) => b.preview(n).reduce((k, g) => k + g.n * GUESTS[g.kind].hp, 0);
+    const next = b.preview(w);
+    if (next.some((g) => g.kind === 'boss')) return null;
+    let most = 0;
+    for (let i = Math.max(1, w - 3); i < w; i++) if (!b.preview(i).some((g) => g.kind === 'boss')) most = Math.max(most, load(i));
+    return most > 0 && load(w) > most * 1.2 ? `下一波人多，先备货！` : null;
+  };
+  /** 这一批里白送的升级；gifted 是厂家来那回点的；way 是快递的光还要飞几秒 */
+  let frees = new Set<BattleEvent>();
+  let gifted: BattleEvent | null = null;
+  let way = 0;
+  /** 规则那边新加的几种，单独接 */
+  const onComing = (raw: BattleEvent, b: Battle, loud: boolean): boolean => {
+    const e = coming(raw);
+    if (e.kind === 'parcel') {
+      const { x, y } = e;
+      todo.push({ t: LAND, run: () => view.thudFx(x, y) });
+      if (!loud) return true;
+      sfx.parcel();
+      overlay.float('厂家快递到了，点开它', view.cellWorld(x, y, 1), 'note', 2.2);
+    } else if (e.kind === 'unpack') {
+      const at = view.cellWorld(e.x, e.y, 0.6);
+      way = view.unpackFx(e.x, e.y, e.bay ?? null);
+      if (!loud) return true;
+      sfx.unpack();
+      navigator.vibrate?.([12, 40, 22]);
+      const { coins } = e;
+      if (coins) todo.push({ t: 0.18, run: () => {
+        overlay.float(`+${coins}`, at, 'gold big', 1.1);
+        for (let i = 0; i < 6; i++) view.coinTo(at, cash.x, cash.y, i * 0.06);
+        sfx.coin();
+      } });
+    } else if (e.kind === 'helper') {
+      if (loud && b.bays[e.bay]) overlay.float('店员帮忙升一级', view.bayWorld(e.bay, 0.1), 'note', 1.8);
+    } else return false;
+    return true;
+  };
+  /** 一批事件一起看：先认出哪些升级是白送的，快递要先于它带来的升级 */
+  const digest = (list: BattleEvent[], b: Battle, loud: boolean) => {
+    frees = freeMerges(list);
+    way = 0;
+    for (const e of list) if (coming(e).kind === 'unpack') onComing(e, b, loud);
+    for (const e of list) if (coming(e).kind !== 'unpack' && !onComing(e, b, loud)) onEvent(e, b, loud);
   };
   const onEvent = (e: Seen, b: Battle, loud: boolean) => {
     if (e.kind === 'shot') view.kick(e.bay);
@@ -221,21 +310,25 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       else view.fx.emit({ x: at.x, y: at.y, z: at.z, size: e.crit ? 0.6 : 0.3, color: KINDS[e.shelf].color, max: 0.22 });
       if (e.crit) {
         at.y += 0.7;
-        if (loud) overlay.float('爆单！', at, 'hot', 0.7);
-        view.fx.burst(at.x, at.y, at.z, 7, ['#ff8a2a', '#ffe27a'], 0.8, 'star');
+        if (loud && critT <= 0) {
+          critT = 0.8;
+          overlay.float('爆单！', at, 'hot', 0.7);
+        }
+        view.fx.burst(at.x, at.y, at.z, 5, ['#ff8a2a', '#ffe27a'], 0.7, 'star');
       }
       if (loud) sfx.hit(e.shelf === 'bulk' || e.splash > 0, e.shelf);
     } else if (e.kind === 'pulse') {
       const at = view.bayWorld(e.bay);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
+      const n = view.fx.busy > 0.5 ? 6 : 12;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
         view.fx.emit({ x: at.x, y: 0.25, z: at.z, vx: Math.cos(a) * e.range * 2.1, vz: Math.sin(a) * e.range * 2.1, size: 0.34, color: i % 2 ? '#aeefff' : '#ffffff', max: 0.42 });
       }
     } else if (e.kind === 'paid') {
       const at = view.cellWorld(e.x, e.y, 1.4);
       const boss = e.guest === 'boss';
       view.fx.coins(at.x, 1, at.z, boss ? 22 : e.guest === 'cart' ? 6 : 2);
-      view.fx.emit({ icon: 'heart', x: at.x, y: 1.3, z: at.z, vy: 1.5, size: boss ? 1.1 : 0.55, color: '#ffffff', max: 0.7 });
+      view.fx.emit({ icon: 'heart', x: at.x, y: 1.3, z: at.z, vy: 1.5, size: boss ? 1.2 : 0.66, color: '#ffffff', max: 0.75 });
       if (loud) {
         // 连招牌子亮着的时候，零碎的钱数就不飘了
         if (boss || e.guest === 'cart' || (paidT <= 0 && b.streak < 3)) {
@@ -247,6 +340,11 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       if (boss) {
         view.fx.burst(at.x, 1.4, at.z, 60, ['#ffd23f', '#fff6c8', '#ff8a3d'], 1.7, 'star');
         view.bump(0.6);
+        if (loud) {
+          tempo.grab(1, true);
+          tempo.slow(0.5, 0.28);
+          focus(at.x, at.z, 1.35, 0.9);
+        }
       }
     } else if (e.kind === 'leak' && loud) {
       overlay.float(`口碑 −${e.hearts}`, view.cellWorld(e.x, e.y - 0.6, 1.6), 'bad big', 1.4);
@@ -255,19 +353,11 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       sfx.lost();
     } else if (e.kind === 'place' && loud) sfx.place();
     else if (e.kind === 'merge') {
-      const big = e.tier >= 4 && (!loud || tempo.grab(0.9));
-      view.mergeFx(e.bay, e.tier, e.tier < 4 || big);
-      if (!loud) return;
-      const at = view.topOf(e.bay);
-      overlay.float(e.jump ? `连跳！${TIER_NAME[e.tier - 1]}` : TIER_NAME[e.tier - 1], at, e.tier === 5 ? 'prism huge' : e.tier >= 4 ? 'gold huge' : 'big', e.tier >= 4 ? 1.6 : 1.1);
-      sfx.upgrade(e.tier);
-      navigator.vibrate?.(e.tier >= 4 ? [20, 40, 40] : 18);
-      // 越高级顿得越久，黄金以上再慢半拍
-      if (e.tier >= 3) tempo.hit(0.04 + e.tier * 0.015);
-      if (big) {
-        tempo.slow(e.tier === 5 ? 0.5 : 0.36, 0.28);
-        focus(at.x, at.z, 1.35, 0.8);
-      }
+      const free = e === gifted || frees.has(e);
+      const wait = free && way ? way : 0;
+      const show = () => merged(e.bay, e.tier, e.jump, free, loud);
+      if (wait) todo.push({ t: wait, run: show });
+      else show();
     } else if (e.kind === 'evolve') {
       view.evolveFx(e.bay, KINDS[e.shelf].color);
       if (!loud) return;
@@ -300,8 +390,6 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     } else if (e.kind === 'lure') {
       const at = view.cellWorld(e.x, e.y, 1.9);
       view.fx.burst(at.x, 1.8, at.z, 5, ['#ff8fb0', '#ffd23f'], 0.6, 'star');
-    } else if (e.kind === 'helper') {
-      if (loud) overlay.float('店员帮忙升一级', view.bayWorld(e.bay, 0.1), 'note', 1.8);
     } else if (e.kind === 'rally') {
       if (!loud) return;
       const { cols, rows } = b.def.map.board;
@@ -371,15 +459,25 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     } else if (e.kind === 'clear' && loud) {
       overlay.float(`这一波招呼完了 +${e.coins}`, view.cellWorld(b.def.map.board.cols / 2, b.def.map.board.rows / 2, 1.5), 'gold big', 1.4);
       sfx.star(1);
+      const text = rough(b);
+      if (text) todo.push({ t: 1.5, run: () => warn(text) });
     } else if (e.kind === 'shout') {
-      view.shoutAt(e.bay);
+      view.shoutAt(e.bay, Math.min(3, b.bays[e.bay]?.hot || 2.7), loud);
       if (loud) {
-        overlay.float('走过路过！', view.topOf(e.bay), 'hot', 0.9);
+        overlay.float('走过路过！', view.topOf(e.bay), 'hot big', 0.95);
         sfx.shout();
+        tempo.hit(0.05);
+        navigator.vibrate?.([18, 40, 26]);
         markSeen('shout');
       }
     } else if (e.kind === 'fever') {
-      view.goldFx(!loud || tempo.grab(0.8) ? 80 : 24);
+      // 自己放的大促才慢放、拉一下镜头；求情送的那场不算
+      const mine = loud && e.n !== undefined && tempo.grab(0.9);
+      view.goldFx(!loud || mine ? 50 : 24);
+      if (mine) {
+        tempo.slow(0.4, 0.3);
+        focus(0, 0, 1.12, 0.7);
+      }
       if (loud) {
         sfx.gold();
         navigator.vibrate?.(40);
@@ -401,6 +499,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
   let insetT = 0;
   let panelTop = Infinity;
   let phase: Phase = 'ready';
+  let rest = false;
   let giftT = 0;
   const tagIds: { rent: string; ripe: string }[] = [];
   let endT = 0;
@@ -414,11 +513,23 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     const dt = Math.min(0.1, real);
     const pace = tempo.rate(dt);
     paidT -= dt;
+    critT -= dt;
+    if (todo.length && !useStore.getState().paused) {
+      const due = todo.filter((x) => (x.t -= dt) <= 0);
+      todo = todo.filter((x) => x.t > 0);
+      due.forEach((x) => x.run());
+    }
     if ((sweptT -= dt) <= 0) swept = 0;
     const s = useStore.getState();
     let b = s.battle;
     const playing = s.screen === 'battle' && !!b;
     view.sway = !b;
+    if (playing && b) {
+      // 嗓子歇好、店里又有人的那一下，轻轻叮一声
+      const hoarse = b.shoutT > 0;
+      if (rest && !hoarse && b.phase === 'wave' && b.guests.length > 2) sfx.ready();
+      rest = hoarse;
+    }
     if (playing && b) {
       view.setBattle(b);
       if (!s.paused && !tempo.held) for (let n = stepper.take(dt * pace, s.speed); n > 0; n--) b.update(STEP);
@@ -429,7 +540,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
         // 停下来等玩家拿主意了，手上拖着的先放下
         if (b.halted || b.over) drop();
       }
-      for (const e of b.drain()) onEvent(e, b, true);
+      digest(b.drain(), b, true);
       watchBoss(b);
       view.setTime(b.over ? 3 : Math.min(2.6, 0.4 + (b.wave / Math.min(16, b.def.waves)) * 2.2));
       if (b.over) {
@@ -453,16 +564,23 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
         d.cd = 0.9;
         act(b, 'skilled', d.rng.next());
       }
-      for (const e of b.drain()) onEvent(e, b, false);
+      digest(b.drain(), b, false);
       view.setTime(1);
     }
     if (b) {
       const { cols, rows } = b.def.map.board;
       const look = rig.update(dt, playing ? lean(b.guests.map((g) => ({ x: g.x - cols / 2, z: g.y - rows / 2, k: g.dist / b.length }))) : { x: 0, z: 0, zoom: 1 });
       view.lookAt(look);
+      const box = parcelOf(b);
+      if (box) {
+        const at = view.cellWorld(box.x, box.y);
+        view.parcel.show(at.x, at.z, box.t);
+      } else if (view.parcel.at) view.parcel.take();
+      const left = view.parcel.left;
+      overlay.timer(box && left !== null ? view.cellWorld(box.x, box.y, 0.32) : null, left ?? 0);
       b.def.map.bays.forEach((bay, i) => {
         const { rent, ripe } = tagIds[i] ?? (tagIds[i] = { rent: `rent${i}`, ripe: `ripe${i}` });
-        if (playing && !b.rented[i]) overlay.tag(rent, `<i>旺铺</i><b>租 ¥${bay.rent}</b>`, view.bayWorld(i, 0.1), b.coins >= bay.rent ? 'rent can' : 'rent');
+        if (playing && !b.rented[i]) overlay.tag(rent, `<i>旺铺 ${primeText()}</i><b>租 ¥${bay.rent}</b>`, view.bayWorld(i, 0.1), b.coins >= bay.rent ? 'rent can' : 'rent');
         else overlay.tag(rent, null);
         if (playing && !b.halted && !b.over && drag?.from !== i && b.ripe(i)) overlay.tag(ripe, '<b>点我变身</b>', view.topOf(i), 'ripe');
         else overlay.tag(ripe, null);
@@ -527,7 +645,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
   };
   setView(view);
 
-  // ---------- 手势：点货架吆喝或变身，拖货架合成，从卡片往上拖就是自己挑位置，在地上划就是扫小费 ----------
+  // ---------- 手势：点货架吆喝或变身，点快递箱就拆，拖货架合成，从卡片往上拖就是自己挑位置，在地上划就是扫小费 ----------
   interface Drag {
     id: number;
     grab: Grab | 'card';
@@ -587,7 +705,8 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     const bay = view.pickBay(p.x, p.y);
     const shelf = bay !== null && !!b.bays[bay];
     const gift = b.phase === 'gift';
-    const grab = grabOf({ shelf, locked: bay !== null && !b.rented[bay], coin: b.tips.length ? view.tipGap(p.x, p.y) : Infinity, gift });
+    const box = parcelHit(view.parcelGap(p.x, p.y), view.hitBay(p.x, p.y) !== null);
+    const grab = box && !gift ? 'parcel' : grabOf({ shelf, locked: bay !== null && !b.rented[bay], coin: b.tips.length ? view.tipGap(p.x, p.y) : Infinity, gift });
     grabbed(e, b, { grab, from: bay ?? -1, card: null, rect: null });
     if (grab === 'sweep') sweepTo(b, drag!, p);
   };
@@ -604,10 +723,10 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     if (!b) return drop();
     d.far = Math.max(d.far, Math.hypot(e.clientX - d.sx, e.clientY - d.sy));
     const p = local(e);
-    // 从没租的货位上划出去，也是在扫地
-    if (d.grab === 'pad' && d.far > COIN_PX) d.grab = 'sweep';
+    // 从没租的货位、快递箱上划出去，也是在扫地
+    if ((d.grab === 'pad' || d.grab === 'parcel') && d.far > COIN_PX) d.grab = 'sweep';
     if (d.grab === 'sweep') return sweepTo(b, d, p);
-    if (d.grab === 'pad') return;
+    if (d.grab === 'pad' || d.grab === 'parcel') return;
     if (!d.live) {
       if (d.far < SLOP) return;
       const s = d.card ? null : b.bays[d.from];
@@ -628,7 +747,8 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
   const tapBay = (b: Battle, bay: number) => {
     const { showToast } = useStore.getState();
     if (b.phase === 'gift') {
-      if (!b.gift(bay)) {
+      if (b.gift(bay)) gifted = [...b.events].reverse().find((x) => x.kind === 'merge') ?? null;
+      else {
         sfx.no();
         showToast(b.bays[bay] ? '这件已经到顶了，换一件' : GIFT);
       }
@@ -652,6 +772,10 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     drop();
     if (!b || e.type === 'pointercancel' || stale(d.phase, b.phase, now - giftT)) return;
     const tap = isTap(now - d.at, d.far);
+    if (d.grab === 'parcel') {
+      if (!unpack(b)) sfx.no();
+      return;
+    }
     if (d.grab === 'sweep') {
       // 硬币正好贴着货架：捡了钱，这一点也照样算点货架
       if (tap && d.from >= 0 && b.bays[d.from]) tapBay(b, d.from);

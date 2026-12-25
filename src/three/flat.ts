@@ -96,6 +96,8 @@ export class FlatRenderer {
     };
     for (const z of (scene.userData.zones as { x: number; z: number; r: number }[] | undefined) ?? []) circle(z.x, z.z, z.r, '#ff3b2e', 'rgba(255,59,46,.25)');
     for (const z of (scene.userData.ripe as { x: number; z: number }[] | undefined) ?? []) circle(z.x, z.z, 1.15, '#ff9d00', 'rgba(255,190,0,.2)');
+    const parcel = scene.userData.parcel as { x: number; z: number } | null | undefined;
+    if (parcel) circle(parcel.x, parcel.z, 0.5, '#8a5526', '#d99a55');
     const people = scene.userData.poses as { x: number; z: number; vip: boolean }[] | undefined;
     for (const p of people ?? []) {
       v.set(p.x, 0.5, p.z).project(cam);

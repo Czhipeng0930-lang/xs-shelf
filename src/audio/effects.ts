@@ -1,7 +1,7 @@
 /** 每个音效是一小串音符。音高全从当前曲子的五声音阶里取，所以怎么叠都不跑调 */
 import type { KindId } from '../game/kinds';
 import { climb, scaleOf, step, type Scale } from './scale';
-import type { Inst, Note } from './voices';
+import { isDrum, type Inst, type Note } from './voices';
 
 export interface Effect {
   notes: Note[];
@@ -28,17 +28,21 @@ const drum = (inst: Inst, at: number, vol: number, cents = 0): Note => ({ inst, 
 /** 主音、三音、五音的级数：0、2、3，加 5 是高八度 */
 const TRIAD = [0, 2, 3, 5];
 
-/** 每种货架递货的手感：木、水、纸、冰…… */
-const HITS: Record<KindId, { inst: Inst; low: number; vol: number }> = {
-  snack: { inst: 'kalimba', low: 5, vol: 0.12 },
-  drink: { inst: 'drop', low: 6, vol: 0.17 },
-  promo: { inst: 'poof', low: 0, vol: 0.2 },
-  chill: { inst: 'glass', low: 7, vol: 0.08 },
-  bulk: { inst: 'thud', low: 0, vol: 0.3 },
-  daily: { inst: 'wood', low: 5, vol: 0.2 },
-  fresh: { inst: 'pizz', low: 5, vol: 0.14 },
-  ice: { inst: 'glass', low: 8, vol: 0.08 },
+/** 每种货架递货的手感：木、水、纸、冰……；mate 是隔几下换一次的搭档音色，听久了不腻 */
+const HITS: Record<KindId, { inst: Inst; mate: Inst; low: number; vol: number }> = {
+  snack: { inst: 'kalimba', mate: 'marimba', low: 5, vol: 0.12 },
+  drink: { inst: 'drop', mate: 'pizz', low: 6, vol: 0.17 },
+  promo: { inst: 'poof', mate: 'wood', low: 0, vol: 0.2 },
+  chill: { inst: 'glass', mate: 'vibes', low: 7, vol: 0.08 },
+  bulk: { inst: 'thud', mate: 'tom', low: 0, vol: 0.3 },
+  daily: { inst: 'wood', mate: 'kalimba', low: 5, vol: 0.2 },
+  fresh: { inst: 'pizz', mate: 'drop', low: 5, vol: 0.14 },
+  ice: { inst: 'glass', mate: 'box', low: 8, vol: 0.08 },
 };
+/** 搭档音色本身响不响不一样，折算到差不多 */
+const MATE: Partial<Record<Inst, number>> = { marimba: 0.12, pizz: 0.1, wood: 0.16, vibes: 0.07, tom: 0.16, kalimba: 0.1, drop: 0.13, box: 0.06 };
+/** 递货不是乱敲：八下一句，几句轮着来 */
+const TUNES = [[0, 2, 1, 3, 2, 4, 3, 1], [3, 1, 2, 0, 1, 3, 4, 2], [0, 0, 3, 2, 4, 3, 1, 2], [4, 3, 1, 2, 0, 2, 3, 3]];
 
 export const FX = {
   tap: (s: Scale): Effect => ({ prio: 1, notes: [{ inst: 'wood', midi: step(s, 8), at: 0, vol: 0.3 }] }),
@@ -53,19 +57,89 @@ export const FX = {
       ? { prio: 3, duck: [0.35, 1], clear: 0.8, notes: [...run(s, 'box', [[5, 0, 0.2], [7, 0.06, 0.2], [8, 0.12, 0.21], [10, 0.18, 0.22], [12, 0.24, 0.22], [13, 0.3, 0.22], [15, 0.38, 0.24]]), ...strum(s, 'vibes', [5, 7, 8, 10], 0.38, 0.13), drum('kick', 0, 0.4), drum('crash', 0.38, 0.1)] }
       : { prio: 1, notes: run(s, 'box', [[8, 0, 0.09], [10, 0.055, 0.13]]) },
 
-  hit: (s: Scale, heavy: boolean, kind: KindId | undefined, dice: number): Effect => {
+  /** beat 是这种货架的第几下：照着小句子走，每句换个起点；dice 管轻重和一点点走音 */
+  hit: (s: Scale, heavy: boolean, kind: KindId | undefined, dice: number, beat = Math.floor(dice * 32)): Effect => {
     const h = HITS[kind ?? (heavy ? 'bulk' : 'snack')];
     const cents = (dice * 7919) % 1 * 60 - 30;
-    const notes: Note[] = [{ inst: h.inst, midi: step(s, h.low + Math.floor(dice * 4)), at: 0, vol: h.vol, cents }];
+    const tune = TUNES[Math.floor(beat / 8) % TUNES.length];
+    const at = beat % 8;
+    const mate = at === 3 || at === 6;
+    const inst = mate ? h.mate : h.inst;
+    // 一句里有重音有轻音
+    const vol = (mate ? MATE[h.mate]! : h.vol) * (at === 0 ? 1.1 : at % 2 ? 0.72 : 0.9) * (0.88 + dice * 0.24);
+    const notes: Note[] = [{ inst, midi: step(s, h.low + tune[at]), at: 0, vol, cents }];
+    // 每句末尾偶尔轻轻带一个高八度的尾音
+    if (at === 7 && dice > 0.5 && !isDrum(h.inst)) notes.push({ inst: h.inst, midi: step(s, h.low + tune[at] + 5), at: 0.07, vol: h.vol * 0.45 });
     if (heavy && kind !== 'bulk' && kind) notes.push(drum('thud', 0, 0.16, cents));
     return { prio: 0, notes };
   },
 
-  /** 吆喝："走过——路过！" */
+  /** 吆喝：大喇叭吸一口气，“走过——路过——别错过！”，全店跟着一拍手 */
   shout: (s: Scale): Effect => ({
+    prio: 3,
+    duck: [0.4, 1],
+    clear: 0.5,
+    notes: [
+      ...run(s, 'reed', [[3, 0, 0.13], [5, 0.13, 0.15]], 0.1),
+      ...run(s, 'reed', [[3, 0.29, 0.13], [5, 0.42, 0.15]], 0.1),
+      ...run(s, 'reed', [[8, 0.58, 0.17], [5, 0.58, 0.1]], 0.34),
+      ...run(s, 'marimba', [[3, 0, 0.18], [5, 0.13, 0.2], [3, 0.29, 0.18], [5, 0.42, 0.2], [8, 0.58, 0.24], [10, 0.58, 0.16]]),
+      ...run(s, 'tuba', [[-5, 0.58, 0.13]], 0.3),
+      drum('clap', 0.13, 0.13),
+      drum('clap', 0.42, 0.13),
+      drum('clap', 0.58, 0.18),
+      drum('kick', 0.58, 0.36),
+      ...run(s, 'box', [[10, 0.7, 0.1], [12, 0.78, 0.1], [13, 0.86, 0.11]]),
+    ],
+  }),
+
+  /** 嗓子歇好了：很轻的两声，不催人 */
+  ready: (s: Scale): Effect => ({ prio: 1, notes: run(s, 'kalimba', [[5, 0, 0.09], [8, 0.09, 0.11]]) }),
+
+  /** 快递从天上掉下来：一溜往下滑的音，正好 0.36 秒落地，再弹两下 */
+  parcel: (s: Scale): Effect => ({
     prio: 2,
-    duck: [0.7, 0.35],
-    notes: [...run(s, 'reed', [[3, 0, 0.12]], 0.09), ...run(s, 'reed', [[5, 0.13, 0.14]], 0.2), ...run(s, 'marimba', [[3, 0, 0.18], [5, 0.13, 0.2], [8, 0.13, 0.14]]), drum('clap', 0.13, 0.16)],
+    duck: [0.55, 0.8],
+    notes: [
+      ...run(s, 'drop', [[13, 0, 0.09], [11, 0.09, 0.1], [9, 0.18, 0.11], [7, 0.27, 0.12]]),
+      drum('thud', 0.36, 0.5),
+      drum('tom', 0.36, 0.2),
+      drum('brush', 0.38, 0.1),
+      drum('thud', 0.7, 0.2, 200),
+      drum('thud', 0.88, 0.09, 300),
+      ...run(s, 'marimba', [[0, 0.36, 0.2]]),
+      ...run(s, 'vibes', [[5, 0.98, 0.14], [8, 1.1, 0.16]]),
+    ],
+  }),
+
+  /** 拆快递：胶带“嘶啦”一声，盖子嘣地弹开，东西一路叮叮叮飞过去 */
+  unpack: (s: Scale): Effect => ({
+    prio: 3,
+    duck: [0.45, 0.8],
+    notes: [
+      drum('brush', 0, 0.2, 700),
+      drum('brush', 0.05, 0.17, 900),
+      drum('poof', 0.14, 0.34),
+      ...run(s, 'marimba', [[2, 0.14, 0.24], [5, 0.17, 0.2]]),
+      ...run(s, 'glass', [[8, 0.24, 0.07], [10, 0.33, 0.075], [12, 0.42, 0.08], [13, 0.51, 0.085]]),
+    ],
+  }),
+
+  /** 白送的升级：一声木琴一声铃，比自己合的小 */
+  lift: (s: Scale, level: number): Effect => {
+    const d = 2 + Math.max(1, Math.min(5, Math.round(level)));
+    return { prio: 2, duck: [0.75, 0.3], notes: [...run(s, 'marimba', [[d, 0, 0.18], [d + 2, 0.08, 0.2]]), ...run(s, 'box', [[d + 5, 0.16, 0.11]])] };
+  },
+
+  /** 难的一波要来了：两声闷鼓夹一句往下走的号 */
+  warn: (s: Scale): Effect => ({
+    prio: 3,
+    duck: [0.35, 1],
+    clear: 0.6,
+    notes: [
+      ...[0, 0.32].flatMap((at) => [drum('tom', at, 0.3), ...run(s, 'reed', [[4, at, 0.12]], 0.11), ...run(s, 'reed', [[2, at + 0.13, 0.13]], 0.13), ...run(s, 'marimba', [[4, at, 0.18], [2, at + 0.13, 0.2]])]),
+      ...run(s, 'tuba', [[-6, 0, 0.12], [-6, 0.32, 0.13]], 0.24),
+    ],
   }),
 
   /** 大老板：三声重脚步，第四声压下来 */
@@ -209,11 +283,11 @@ export function allEffects(): (() => Note[])[] {
     () => FX.place(s).notes,
     () => FX.coin(s, false).notes,
     () => [2, 3, 4].flatMap((l) => FX.upgrade(s, l).notes),
-    () => (Object.keys(HITS) as KindId[]).flatMap((k) => [0, 0.3, 0.6, 0.9].flatMap((d) => FX.hit(s, false, k, d).notes)),
+    () => (Object.keys(HITS) as KindId[]).flatMap((k) => Array.from({ length: 32 }, (_, i) => FX.hit(s, false, k, 0.9, i).notes).flat()),
     () => Array.from({ length: 12 }, (_, i) => [...FX.sweep(s, i + 1).notes, ...FX.streak(s, i + 1, i === 7).notes]).flat(),
     () => FX.evolve(s).notes,
     () => FX.alarm(s).notes,
     () => FX.upgrade(s, 5).notes,
-    () => [FX.shout(s), FX.lost(s), FX.gold(s), FX.coin(s, true), FX.star(s, 2), FX.order(s), FX.freeze(s), FX.risk(s), FX.bell(s), FX.no(s), FX.over(s), FX.tap(s)].flatMap((e) => e.notes),
+    () => [FX.shout(s), FX.ready(s), FX.parcel(s), FX.unpack(s), FX.warn(s), ...[2, 3, 4, 5].map((l) => FX.lift(s, l)), FX.lost(s), FX.gold(s), FX.coin(s, true), FX.star(s, 2), FX.order(s), FX.freeze(s), FX.risk(s), FX.bell(s), FX.no(s), FX.over(s), FX.tap(s)].flatMap((e) => e.notes),
   ]);
 }
