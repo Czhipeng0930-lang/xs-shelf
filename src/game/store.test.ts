@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canEnter, canUse, getSave, patchSave, reached, reloadSave } from './save';
 import { questHave, questsNow, questsReady } from './quests';
-import { coachOf, deckNow, nextStreak, useStore } from './store';
+import { act } from './bots';
+import { coachOf, deckNow, markSeen, nextStreak, useStore } from './store';
 
 const box = new Map<string, string>();
 beforeEach(() => {
@@ -130,5 +131,51 @@ describe('存档与成长', () => {
     expect(steps[0]).toBe('buy');
     expect(steps).toContain('merge');
     expect(steps.at(-1)).toBe('call');
+  });
+
+  it('提示只在没做过时出，一句不超过 16 个字，做过就不再说', () => {
+    patchSave({ stars: { 1: 3 }, seen: ['sale'] });
+    const seen = new Map<string, string>();
+    for (const level of [1, 2, 3, 4, 5]) {
+      useStore.getState().start('level', level);
+      const b = useStore.getState().battle!;
+      while (b.wave < b.def.waves && !b.over && b.t < 200) {
+        const c = coachOf(b, level, 'level');
+        if (c && c.id !== 'sale' && !seen.has(c.id)) {
+          seen.set(c.id, c.text);
+          markSeen(c.id);
+          expect(coachOf(b, level, 'level')?.id).not.toBe(c.id);
+        }
+        if (b.phase === 'perk') b.pick(0);
+        else if (b.phase === 'gift') b.gift(b.bays.findIndex((x) => x && x.tier < 5));
+        else if (b.phase === 'down') b.plead();
+        else {
+          b.update(0.05);
+          act(b, 'skilled', 0.5);
+        }
+      }
+    }
+    for (const t of seen.values()) expect(t.length).toBeLessThanOrEqual(16);
+    expect([...seen.keys()]).toEqual(expect.arrayContaining(['shout']));
+  });
+
+  it('第一关地上有小费就教扫一次；货架能变身就指着它', () => {
+    patchSave({ seen: ['merge', 'call', 'sale'] });
+    useStore.getState().start('level', 1);
+    const b = useStore.getState().battle!;
+    b.wave = 1;
+    b.phase = 'wave';
+    b.tips.push({ id: 1, x: 2, y: 1.5, coins: 1, t: 0 });
+    expect(coachOf(b, 1, 'level')).toMatchObject({ id: 'tips', at: { floor: { x: 2, y: 1.5 } } });
+    markSeen('tips');
+    expect(coachOf(b, 1, 'level')).toBeNull();
+    b.coins = 999;
+    b.buy(0);
+    const at = b.bays.findIndex(Boolean);
+    b.bays[at]!.tier = 3;
+    b.perks.push(b.bays[at]!.kind);
+    expect(coachOf(b, 1, 'level')).toMatchObject({ id: 'sig', at: { bay: at } });
+    b.evolve(at);
+    expect(coachOf(b, 1, 'level')).toBeNull();
   });
 });
