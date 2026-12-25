@@ -12,9 +12,9 @@ export function useBeat(ms = 100) {
   }, [ms]);
 }
 
-export function Thumb({ kind, tier = 1 }: { kind: KindId; tier?: Tier }) {
+export function Thumb({ kind, tier = 1, sig = false }: { kind: KindId; tier?: Tier; sig?: boolean }) {
   const [src, setSrc] = useState('');
-  useEffect(() => whenView(() => queueMicrotask(() => setSrc(getView()?.thumbOf(kind, tier) ?? ''))), [kind, tier]);
+  useEffect(() => whenView(() => queueMicrotask(() => setSrc(getView()?.thumbOf(kind, tier, sig) ?? ''))), [kind, tier, sig]);
   return <span className={`thumb t${tier}`}>{src && <img src={src} alt={`${TIER_NAME[tier - 1]}${KINDS[kind].name}`} draggable={false} />}</span>;
 }
 

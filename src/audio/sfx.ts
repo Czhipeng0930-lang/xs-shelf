@@ -85,6 +85,34 @@ class Sfx {
   star(i: number) {
     [659, 784, 1047].slice(0, i + 1).forEach((f, k) => this.tone(f, k * 0.09, 0.4, 'triangle', 0.45));
   }
+  /** 扫到小费：n 是连着第几份，越扫音越高 */
+  sweep(n: number) {
+    this.tone(880 * Math.pow(2, Math.min(24, n) / 24), 0, 0.08, 'triangle', 0.2);
+  }
+  /** 连着招呼到第 n 位；prize = 到了有奖的一档 */
+  streak(n: number, prize: boolean) {
+    if (prize) this.star(Math.min(2, n / 16));
+  }
+  /** 做成一张街坊小单 */
+  order() {
+    this.star(1);
+  }
+  /** 货架变身 */
+  evolve() {
+    this.gold();
+  }
+  /** 冰雪屋定住一圈人 */
+  freeze() {
+    this.tone(1568, 0, 0.3, 'sine', 0.2, 0.6);
+  }
+  /** 接下冒险牌 */
+  risk() {
+    this.alarm();
+  }
+  /** 大事件来之前，音乐收一收 */
+  hush(seconds: number) {
+    void seconds;
+  }
   bell() {
     this.tone(1175, 0, 0.5, 'sine', 0.4);
     this.tone(1568, 0.12, 0.7, 'sine', 0.35);

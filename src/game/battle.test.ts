@@ -199,7 +199,7 @@ describe('变身、小费、小单和冒险', () => {
     expect(b.coins).toBeGreaterThan(coins);
     b.guests.push(guest(3));
     b.update(0.01);
-    for (let i = 0; i < 100; i++) b.tips.length && b.update(0.05);
+    for (let i = 0; i < 100 && b.tips.length; i++) b.update(0.05);
     expect(b.tips).toHaveLength(0);
   });
 

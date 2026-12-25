@@ -836,7 +836,8 @@ export class ShopView {
   }
 
   /** 卡片和图鉴上的小图 */
-  thumbOf(kind: KindId, tier: Tier): string {
+  thumbOf(kind: KindId, tier: Tier, sig = false): string {
+    void sig; // TODO 变身后的样子
     const k = KINDS[kind];
     return this.thumb(k.model, looksOf(tier), k.variant);
   }
