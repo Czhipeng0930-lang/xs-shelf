@@ -28,7 +28,7 @@ function watch(level: number, learn: boolean, each?: (b: Battle, id: string | nu
       if (learn) markSeen(c.id === 'hold' ? 'boss' : c.id);
     }
     if (b.phase === 'perk') b.pick(0);
-    else if (b.phase === 'gift') b.gift(b.bays.findIndex((x) => x && x.tier < 5));
+    else if (b.phase === 'gift') b.bays.some((_, i) => b.gift(i));
     else if (b.phase === 'down') b.plead();
     else {
       b.update(0.1);

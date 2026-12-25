@@ -85,7 +85,7 @@ export function Panel({ b }: { b: Battle }) {
           }}
         >
           <u style={{ transform: `scaleX(${live ? Math.min(1, b.feverT / b.feverLong) : charge})` }} />
-          <span>{live ? '大促中' : '大促'}<small>{live ? '全店卖得快三倍' : ready ? bossSoon(b) ? '留给大老板' : b.saleNow ? '正是时候，点我' : '等人多了再放' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
+          <span>{live ? '大促中' : '大促'}<small>{live ? '全店卖得快三倍' : ready ? bossSoon(b) ? '留给老板' : b.saleNow ? '正是时候，点我' : '等人多了再放' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
         </button>
         <CallButton b={b} />
       </div>
@@ -175,7 +175,7 @@ export function Newcomer({ b }: { b: Battle }) {
     return (
       <div className="newcomer n-boss" role="status">
         <GuestIcon kind="boss" who={b.def.theme} />
-        <div><b>{c.name}来了</b><span>{c.text}</span><span className="how">{c.answer}</span></div>
+        <div><b>{c.name}要来了</b><span>{c.text}</span><span className="how">{c.answer}</span></div>
       </div>
     );
   }

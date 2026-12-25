@@ -137,6 +137,7 @@ export function cureOf(guest: GuestKind, deck: KindId[]): string {
 export interface Fit {
   bring: KindId;
   guest: GuestKind;
+  theme: Theme;
 }
 /** 这一关来的人里，手上这四种最治不住谁、该换上哪种；漏得多的先看。only 是只看真漏过的 */
 export function fitOf(b: Battle, level: number, deck = b.deck, only = false): Fit | null {
@@ -144,7 +145,7 @@ export function fitOf(b: Battle, level: number, deck = b.deck, only = false): Fi
   for (const guest of [...b.def.cast].sort((x, y) => lost(y) - lost(x))) {
     if ((only && !lost(guest)) || !MATCH[guest].length || MATCH[guest].some(([k]) => deck.includes(k))) continue;
     const bring = MATCH[guest].find(([k]) => canUse(k, level))?.[0];
-    if (bring) return { bring, guest };
+    if (bring) return { bring, guest, theme: b.def.theme };
   }
   return null;
 }

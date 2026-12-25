@@ -1,4 +1,4 @@
-import type { Battle, Offer } from './battle';
+import { RULES, type Battle, type Offer } from './battle';
 import { SIGS, type GuestKind } from './kinds';
 import { getSave, patchSave } from './save';
 import type { Mode } from './store';
@@ -153,7 +153,7 @@ function wantOf(b: Battle, level: number, mode: Mode): Coach | null {
     const at = { floor: { x: box.x, y: box.y }, bay: nearest(box.x, box.y) };
     if (!learned('parcel')) return { id: 'parcel', text: '快递到了，点一下拆开', at };
     // 会点了，下一箱再教拖：规则不认拖到哪件的时候（unpack 不收货位）不提
-    if (b.unpack.length > 0 && own.length > 1 && once('haul')) return { id: 'haul', text: '拖到货架上，升哪件你定', at };
+    if (b.unpack.length > 0 && own.filter((i) => b.bays[i]!.tier < RULES.parcelTier).length > 1 && once('haul')) return { id: 'haul', text: '拖到货架上，升哪件你定', at };
   }
   // 两倍速：只在两波之间说；刚求过情、口碑快没了，正手忙脚乱，不提
   const slow = (mode === 'level' && level >= COACH.fastLevel && b.wave >= 2) || b.t >= COACH.fastAfter;
@@ -171,8 +171,8 @@ function lessonOf(b: Battle, level: number, own: number[], fresh: (id: string) =
   if (b.fever >= b.feverNeed) {
     // 第 5 关：大促留给大老板
     if (level === 5 && fresh('boss')) {
-      if (boss && b.saleNow) return { id: 'boss', text: '大老板进门了，放大促', at: { sale: true } };
-      if (bossSoon(b)) return { id: 'hold', text: '大促先留着，等大老板', at: null };
+      if (boss && b.saleNow) return { id: 'boss', text: '老板进门了，放大促', at: { sale: true } };
+      if (bossSoon(b)) return { id: 'hold', text: '大促先留着，等老板来', at: null };
     }
     // 按钮上写着“等人多了再放”的时候，这里不能催人放
     if (level >= 3 && b.saleNow && !bossSoon(b) && fresh('sale')) return { id: 'sale', text: '人正多，快放大促', at: { sale: true } };

@@ -31,6 +31,7 @@ interface Rules {
   twistOf(level: number): Twist;
   BOSSES: Record<Theme, Boss>;
   perkOpen(p: PerkId): boolean;
+  riskOpen(r: RiskId): boolean;
 }
 const rules = { ...battleMod, ...kindsMod, ...levelsMod, ...perksMod, ...saveMod, ...storeMod } as unknown as Partial<Rules>;
 
@@ -51,6 +52,8 @@ export function startLevel(level: number, hard = false) {
   if (hard && canHard(level)) (start as unknown as (mode: 'level', level: number, hard: boolean) => void)('level', level, true);
   else start('level', level);
 }
+/** 这顶皇冠是不是刚得的；早就有了的，再过一遍不算新的 */
+export const newCrown = (r: Result): boolean => (r as { crown?: boolean }).crown ?? true;
 /** 这一局的附加规矩；普通局是 null */
 export const twistIn = (b: Battle): Twist | null => (b as { twist?: Twist | null }).twist ?? null;
 
@@ -64,8 +67,12 @@ export const gemGated = (b: Battle): boolean => 'maxTier' in b;
 export const perkFrom = (p: PerkId): number => (PERKS[p] as { from?: number }).from ?? 1;
 export const riskFrom = (r: RiskId): number => (RISKS[r] as { from?: number }).from ?? 1;
 export const perkOpen = (p: PerkId): boolean => rules.perkOpen?.(p) ?? perkFrom(p) <= reached();
-/** 这回过关新开的本事或冒险牌 */
-export const unlockOf = (r: Result): PerkId | RiskId | null => (r as { unlockPerk?: PerkId | RiskId | null }).unlockPerk ?? null;
+export const riskOpen = (r: RiskId): boolean => rules.riskOpen?.(r) ?? riskFrom(r) <= reached();
+/** 这回过关新开的本事、冒险牌 */
+export const unlockOf = (r: Result): (PerkId | RiskId)[] => {
+  const { unlockPerk, unlockRisk } = r as { unlockPerk?: PerkId | null; unlockRisk?: RiskId | null };
+  return [unlockPerk, unlockRisk].filter((x) => x != null);
+};
 export const isRisk = (id: PerkId | RiskId): id is RiskId => id in RISKS;
 
 // ---------- 四位老板 ----------

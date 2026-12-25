@@ -37,7 +37,9 @@ vi.mock('./coming', async (load) => {
     },
     bossOf: (t: Theme) => ({ name: { corner: '房东太太', fresh: '美食评委', bulk: '包工头', flagship: '大股东' }[t], desc: '路过就贴封条', trick: '吆喝一声就撕掉' }),
     perkFrom: (p: string) => (p === 'echo' ? 12 : 1),
-    unlockOf: () => fresh,
+    perkOpen: (p: string) => p !== 'echo' || save.reached() >= 12,
+    newCrown: () => true,
+    unlockOf: () => (fresh ? [fresh] : []),
   };
 });
 let fresh: string | null = null;
@@ -151,7 +153,7 @@ describe('老板和图鉴', () => {
     b.wave = b.def.waves;
     b.phase = 'wave';
     b.waveT = 1;
-    expect(words(createElement(Newcomer, { b }))).toContain('房东太太来了 路过就贴封条 吆喝一声就撕掉');
+    expect(words(createElement(Newcomer, { b }))).toContain('房东太太要来了 路过就贴封条 吆喝一声就撕掉');
     for (const t of THEMES) for (const s of [bossCard(t).text, bossCard(t).answer]) expect(s.length).toBeLessThanOrEqual(16);
   });
   it('没碰上的只有影子，碰上过就写明白；挑本事时摆出来的都收进去', () => {

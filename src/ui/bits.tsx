@@ -142,8 +142,8 @@ export function Heart({ on }: { on: boolean }) {
 /** 顾客头像：和店里的小人戴一样的东西；shade 是还没见过的剪影。老板按店分四位，who 不给就是戴礼帽的大老板 */
 export function GuestIcon({ kind, who, shade = false }: { kind: GuestKind; who?: Theme; shade?: boolean }) {
   const skin = '#ffd9b8';
-  // 房东太太一头卷发、美食评委戴厨帽、包工头戴安全帽；大股东和“大老板”是礼帽加胡子
-  const boss = kind === 'boss' ? who ?? 'flagship' : null;
+  // 和店里的 3D 小人一致（three/bosses.ts）：粉色卷发筒、鼓鼓的白高帽、黄安全帽、金冠白毛领
+  const boss = kind === 'boss' ? who ?? 'plain' : null;
   return (
     <svg viewBox="0 0 40 40" className={`guest ${shade ? 'shade' : ''}`} aria-hidden="true">
       <circle cx="20" cy="20" r="19" fill={{ normal: '#cfe9dd', fast: '#ffd8bf', kid: '#fff0a8', cart: '#d6e4ff', picky: '#e6dcff', naughty: '#e3c8f0', star: '#ffc9dc', boss: '#ffd86b' }[kind]} />
@@ -156,19 +156,23 @@ export function GuestIcon({ kind, who, shade = false }: { kind: GuestKind; who?:
       {kind === 'picky' && <path d="M8 21C7 9 15 6 20 6s13 3 12 15q-4-7-12-7T8 21z" fill="#8a4a8f" />}
       {kind === 'naughty' && <path d="M8 21h24v6H8zM8 19 6 6l8 5q6-3 12 0l8-5-2 13z" fill="#5b3a78" />}
       {kind === 'star' && <path d="M7 27C5 9 14 6 20 6s15 3 13 21q-2-12-13-13Q9 15 7 27z" fill="#ff5c93" />}
-      {boss === 'corner' && <path d="M7 24a4.500 4.500 0 0 1 0-8 5 5 0 0 1 4-8 5.500 5.500 0 0 1 9-4 5.500 5.500 0 0 1 9 4 5 5 0 0 1 4 8 4.500 4.500 0 0 1 0 8q-2-9-13-9T7 24z" fill="#8c3f6e" />}
+      {boss === 'corner' && <path d="M8 24a3.500 3.500 0 0 1-1-6.500A4 4 0 0 1 10 11a4 4 0 0 1 6-4.500 4.500 4.500 0 0 1 8 0A4 4 0 0 1 30 11a4 4 0 0 1 3 6.500 3.500 3.500 0 0 1-1 6.500q-2-8-12-8T8 24z" fill="#ff7fae" stroke="#b5446f" strokeWidth="1.500" />}
+      {boss === 'corner' && <path d="M12 11.500h4M18 8.500h4M24 11.500h4" stroke="#b5446f" strokeWidth="2" strokeLinecap="round" />}
       {boss === 'fresh' && <path d="M10 18V13a5.500 5.500 0 0 1 2-10 9 9 0 0 1 16 0 5.500 5.500 0 0 1 2 10v5q-10-4-20 0z" fill="#fff" stroke="#8d9a90" strokeWidth="1.500" />}
       {boss === 'bulk' && <path d="M5 19q0-3 3-3C8 8 14 4.500 20 4.500S32 8 32 16q3 0 3 3-15-5-30 0z" fill="#ffb300" stroke="#8a5600" strokeWidth="1.500" />}
       {boss === 'bulk' && <path d="M18 4.500h4V15h-4z" fill="#fff2c0" />}
-      {boss === 'flagship' && <path d="M11 3h18v11h5v4H6v-4h5z" fill="#22302c" />}
-      {boss === 'flagship' && <path d="M11 11h18v3H11z" fill="#ffc62e" />}
+      {boss === 'flagship' && <path d="M9 17 7 4.500l6.500 5L20 2.500l6.500 7 6.500-5L31 17q-11-3-22 0z" fill="#ffc62e" stroke="#a65c00" strokeWidth="1.500" strokeLinejoin="round" />}
+      {boss === 'flagship' && <path d="M7 36a4 4 0 0 1 4-5q3 3 9 3t9-3a4 4 0 0 1 4 5q-6 3.500-13 3.500T7 36z" fill="#fff" stroke="#c9bfa8" strokeWidth="1.200" />}
+      {boss === 'plain' && <path d="M11 3h18v11h5v4H6v-4h5z" fill="#22302c" />}
+      {boss === 'plain' && <path d="M11 11h18v3H11z" fill="#ffc62e" />}
       <circle cx="15.500" cy="24" r="1.900" fill={kind === 'naughty' ? '#fff' : '#1b1714'} />
       <circle cx="24.500" cy="24" r="1.900" fill={kind === 'naughty' ? '#fff' : '#1b1714'} />
       {kind === 'picky' && <path d="M11 24a4.500 4.500 0 1 0 9 0 4.500 4.500 0 1 0 9 0a4.500 4.500 0 1 0-9 0a4.500 4.500 0 1 0-9 0" fill="none" stroke="#1b1714" strokeWidth="1.800" />}
       {boss === 'corner' && <path d="M8 27a2 2 0 1 0 .1 0M32 27a2 2 0 1 0 .1 0" fill="#ffc62e" stroke="#a65c00" strokeWidth="1" />}
       {boss === 'corner' && <path d="M17 29.500q3 2.500 6 0" fill="none" stroke="#a81f2b" strokeWidth="2.200" strokeLinecap="round" />}
       {boss === 'bulk' && <path d="M15 30q5 2 10 0" fill="none" stroke="#1b1714" strokeWidth="2.200" strokeLinecap="round" />}
-      {(boss === 'fresh' || boss === 'flagship') && <path d="M13 29.500q3.500-2.500 7 0 3.500-2.500 7 0-3 3-7 1-4 2-7-1z" fill="#22302c" />}
+      {boss === 'fresh' && <path d="M11 33q9 4 18 0l-6 5h-6z" fill="#2fa05f" />}
+      {(boss === 'fresh' || boss === 'flagship' || boss === 'plain') && <path d="M13 29.500q3.500-2.500 7 0 3.500-2.500 7 0-3 3-7 1-4 2-7-1z" fill="#22302c" />}
       {kind === 'cart' && <path d="M24 29h13l-2 7h-9zM22 27h3" fill="#ff8a2a" stroke="#7a3d00" strokeWidth="1.500" />}
     </svg>
   );

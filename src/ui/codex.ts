@@ -3,7 +3,7 @@ import { GUESTS, KIND_IDS, KINDS, SIGS, TIER_NAME, type GuestKind, type KindId, 
 import { LEVELS, levelDef, SHOP_NAME, type Theme } from '../game/levels';
 import { PERK_IDS, PERKS, RISK_IDS, RISKS, type PerkId, type RiskId } from '../game/perks';
 import { getSave, reached } from '../game/save';
-import { bossOf, canHard, GEM_FROM, hardExists, hasCrown, perkFrom, riskFrom, twistOf, type Twist } from './coming';
+import { bossOf, canHard, GEM_FROM, hardExists, hasCrown, perkFrom, perkOpen, riskFrom, riskOpen, twistOf, type Twist } from './coming';
 import { PERK_FACE, RISK_FACE } from './hints';
 import type { IconId } from './icons';
 
@@ -19,8 +19,9 @@ export interface Unlock {
 export function unlocks(): Unlock[] {
   const list: Unlock[] = KIND_IDS.map((k) => ({ from: KINDS[k].from, name: KINDS[k].name, icon: 'shelf' }));
   if (hardExists()) list.push({ from: GEM_FROM, name: '合出璀璨', icon: 'spark' });
-  list.push(...PERK_IDS.filter((p) => !PERKS[p].kind).map((p): Unlock => ({ from: perkFrom(p), name: PERKS[p].name, icon: PERK_FACE[p]?.[0] ?? 'one' })));
-  list.push(...RISK_IDS.map((r): Unlock => ({ from: riskFrom(r), name: RISKS[r].name, icon: RISK_FACE[r] })));
+  // 老玩家的本事一直开着，不拿“再过几关”去说他已经有的
+  list.push(...PERK_IDS.filter((p) => !PERKS[p].kind && !perkOpen(p)).map((p): Unlock => ({ from: perkFrom(p), name: PERKS[p].name, icon: PERK_FACE[p]?.[0] ?? 'one' })));
+  list.push(...RISK_IDS.filter((r) => !riskOpen(r)).map((r): Unlock => ({ from: riskFrom(r), name: RISKS[r].name, icon: RISK_FACE[r] })));
   list.push({ from: 6, name: '无尽营业', icon: 'loop' });
   for (const l of [6, 11, 16]) list.push({ from: l, name: SHOP_NAME[levelDef(l).theme], icon: 'door' });
   const now = reached();
@@ -68,6 +69,9 @@ export function bossCard(theme: Theme): BossCard {
   return { theme, name: b.name, text: b.desc, answer: chinese(b.trick) ? b.trick : ANSWER.boss };
 }
 
+/** 顾客怎么称呼：老板按店叫，别的照旧 */
+export const nameOf = (k: GuestKind, theme: Theme) => (k === 'boss' ? bossCard(theme).name : GUESTS[k].name);
+
 export interface TwistCard extends Twist {
   levels: number[];
   /** 有哪一关能打了，就看得见写的是什么 */
@@ -107,7 +111,7 @@ export function heroes(b: Battle): Hero[] {
 export function dailyLine(b: Battle): string {
   const top = heroes(b)[0];
   const by = top && (top.sig ? SIGS[top.kind].name : top.tier >= 3 ? `${TIER_NAME[top.tier - 1]}${KINDS[top.kind].name}` : '');
-  const end = b.lastLeak ? (b.lastLeak.kind === 'boss' ? bossCard(b.def.theme).name : GUESTS[b.lastLeak.kind].name) : '';
+  const end = b.lastLeak ? nameOf(b.lastLeak.kind, b.def.theme) : '';
   if (by && end) return `全靠${by}撑场，最后没留住${end}`;
   if (by) return `全靠${by}撑场`;
   if (!end) return '今天先练到这儿';

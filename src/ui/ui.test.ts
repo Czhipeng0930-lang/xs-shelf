@@ -8,6 +8,7 @@ import { BOONS, RISK_IDS } from '../game/perks';
 import { getSave, patchSave, reloadSave } from '../game/save';
 import { dailySeed } from '../game/rng';
 import { deckNow, savedRun, useStore } from '../game/store';
+import { bossCard } from './codex';
 import { aheadOf, cureOf, dropFor, hintOf } from './hints';
 import { TopBar } from './Hud';
 import { Menu } from './Menu';
@@ -96,7 +97,7 @@ describe('界面', () => {
     b.leaks = { boss: 1, fast: 2 };
     b.lastLeak = { kind: 'boss', short: 0.08 };
     const plea = words(createElement(PleaSheet, { b }));
-    expect(plea).toContain('大老板只差 8% 就买够了');
+    expect(plea).toContain(`${bossCard('corner').name}只差 8% 就买够了`);
     // 求情页和结算页数波数的办法一样
     expect(plea).toContain('还差 2 波过关');
     expect(plea).toContain('把刚走的几位劝回来');
@@ -303,6 +304,7 @@ describe('换货架', () => {
   });
   it('下一关有什么，每一关都说得出来，最后一关没有下一关', () => {
     for (let i = 1; i < 20; i++) expect(aheadOf(i)!.text.length).toBeLessThanOrEqual(18);
+    expect(aheadOf(4)!.text).toContain(`${bossCard('corner').name}上门`);
     expect(aheadOf(5)!.text).toContain('社区生鲜店');
     expect(aheadOf(20)).toBeNull();
   });

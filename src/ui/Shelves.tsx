@@ -8,7 +8,7 @@ import { canUse, getSave, patchSave, RANK_MAX, rankPrice, reached } from '../gam
 import { deckNow, useStore } from '../game/store';
 import { GuestIcon, MoreBody, Thumb } from './bits';
 import { ANSWER, bossCard, bossSeen, guestSeen, perkSeen, THEMES, twists } from './codex';
-import { perkFrom, riskFrom, totalCrowns } from './coming';
+import { perkFrom, perkOpen, riskFrom, riskOpen, totalCrowns } from './coming';
 import { RISK_FACE } from './hints';
 import { Badge, Crown, Icon } from './icons';
 import { PerkMark } from './Sheets';
@@ -152,7 +152,7 @@ function ShelfDex() {
 }
 
 /** 没碰上过的只露个影子，说清楚什么时候才有 */
-const later = (from: number) => (from > reached() ? `过了第 ${from - 1} 关才有` : '还没碰上');
+const later = (from: number, open = from <= reached()) => (!open ? `过了第 ${from - 1} 关才有` : '还没碰上');
 
 function PerkDex() {
   const rules = twists();
@@ -169,7 +169,7 @@ function PerkDex() {
           return (
             <div key={p} className={seen ? '' : 'dark'}>
               {seen || !kind ? <PerkMark id={p} /> : <Thumb kind={kind} tier={3} shade />}
-              <span><b>{seen ? PERKS[p].name : '？？？'}</b>{seen ? PERKS[p].desc : later(kind ? Math.max(KINDS[kind].from, perkFrom(p)) : perkFrom(p))}</span>
+              <span><b>{seen ? PERKS[p].name : '？？？'}</b>{seen ? PERKS[p].desc : kind ? later(KINDS[kind].from) : later(perkFrom(p), perkOpen(p))}</span>
             </div>
           );
         })}
@@ -181,7 +181,7 @@ function PerkDex() {
           return (
             <div key={r} className={seen ? '' : 'dark'}>
               <Badge id={RISK_FACE[r]} tone="coin" />
-              <span><b>{seen ? RISKS[r].name : '？？？'}</b>{seen ? `得：${RISKS[r].gain}。赔：${RISKS[r].cost}` : later(riskFrom(r))}</span>
+              <span><b>{seen ? RISKS[r].name : '？？？'}</b>{seen ? `得：${RISKS[r].gain}。赔：${RISKS[r].cost}` : later(riskFrom(r), riskOpen(r))}</span>
             </div>
           );
         })}

@@ -2977,6 +2977,13 @@ u {
   .tally b {
     font-size: 18px;
   }
+  /* 规矩的名字够了，全文在暂停页和首页 */
+  .result .twist span {
+    display: none;
+  }
+  .won-it .body:has(.gift) > .fine {
+    display: none;
+  }
   /* 有新货架、新本事要讲，目标就让一让，首页还看得到 */
   .won-it .gift ~ .thing {
     display: none;

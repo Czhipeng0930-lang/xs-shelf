@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { sfx } from '../audio/sfx';
 import { RULES, type Battle } from '../game/battle';
-import { GUESTS } from '../game/kinds';
+import type { GuestKind } from '../game/kinds';
+import type { Theme } from '../game/levels';
 import { PERKS, RISKS, type PerkId, type RiskId } from '../game/perks';
 import { markSeen, momentOf } from '../game/coach';
 import { useStore } from '../game/store';
 import { GuestIcon, MoreBody, Thumb, useBeat, useSettled } from './bits';
 import { hintOf, PERK_FACE, RISK_FACE, wavesLeft } from './hints';
-import { perkKey } from './codex';
+import { nameOf, perkKey } from './codex';
 import { twistIn } from './coming';
 import { Badge, Crown, Icon, Star } from './icons';
 import { leave } from './run';
@@ -110,13 +111,14 @@ export function PleaSheet({ b }: { b: Battle }) {
 }
 
 /** 差多少说清楚：最后走掉的那位，还差几成 */
-export function Gap({ kind, part, children }: { kind: keyof typeof GUESTS; part: number; children?: React.ReactNode }) {
+export function Gap({ kind, who, part, children }: { kind: GuestKind; who: Theme; part: number; children?: React.ReactNode }) {
+  const name = nameOf(kind, who);
   const pct = Math.max(1, Math.min(99, Math.round(part * 100)));
   return (
     <div className="gap">
-      <GuestIcon kind={kind} />
+      <GuestIcon kind={kind} who={who} />
       <div>
-        {pct <= 40 ? <b>{GUESTS[kind].name}只差 <strong>{pct}%</strong> 就买够了</b> : <b>{GUESTS[kind].name}才买到 <strong>{100 - pct}%</strong> 就走了</b>}
+        {pct <= 40 ? <b>{name}只差 <strong>{pct}%</strong> 就买够了</b> : <b>{name}才买到 <strong>{100 - pct}%</strong> 就走了</b>}
         <span className="bar"><u style={{ transform: `scaleX(${(100 - pct) / 100})` }} /></span>
         {children}
       </div>
@@ -131,7 +133,7 @@ function Plea({ b }: { b: Battle }) {
     <div className="veil">
       <div className="sheet plea">
         <h2>{left === 1 ? '最后一波了，再拼一把？' : `口碑掉光了，还差 ${left} 波过关`}</h2>
-        {b.lastLeak && <Gap kind={b.lastLeak.kind} part={b.lastLeak.short} />}
+        {b.lastLeak && <Gap kind={b.lastLeak.kind} who={b.def.theme} part={b.lastLeak.short} />}
         <p>街坊把刚走的几位劝回来，口碑回到 {RULES.plea} 点，马上放一场大促。一局只帮这一回，过关算一颗星。</p>
         <div className="btns">
           <button
