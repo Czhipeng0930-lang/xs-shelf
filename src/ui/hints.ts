@@ -1,13 +1,14 @@
 import { Battle } from '../game/battle';
 import { GUESTS, KINDS, SIGS, type GuestKind, type KindId } from '../game/kinds';
-import { levelDef, LEVELS, SHOP_NAME } from '../game/levels';
+import { levelDef, LEVELS, SHOP_NAME, type Theme } from '../game/levels';
 import { PERKS, type BoonId, type PerkId, type RiskId } from '../game/perks';
 import { canUse } from '../game/save';
+import { bossOf } from './coming';
 import type { IconId, Tone } from './icons';
 
 type Face = [IconId, Tone];
 
-/** 每项本事一个图标一种颜色：黄的管钱，橙的管出货，绿的管货架，蓝的管顾客，红的管口碑 */
+/** 每项本事一个图标一种颜色：黄的管钱，橙的管卖得快，绿的管货架，蓝的管顾客，红的管口碑 */
 export const PERK_FACE: Partial<Record<PerkId, Face>> = {
   lucky: ['box', 'coin'], jump: ['up', 'shop'], interest: ['ticket', 'coin'], thrift: ['tag', 'coin'], refund: ['back', 'coin'], cash: ['ticket', 'coin'],
   heart: ['heart', 'love'],
@@ -167,21 +168,21 @@ export const BEATS: Record<KindId, string> = {
   promo: '专治扎堆来的',
   chill: '让人走慢，谁都跑不掉',
   bulk: '专治推车客，一箱管饱',
-  daily: '边卖边多赚钱，还带快四周',
+  daily: '边卖边多赚钱，四周也卖得快',
   fresh: '专治推车客和大老板',
   ice: '人一扎堆，冰棍传着卖',
 };
 
 /** 下一关有什么新鲜的：头一回来的人 > 换了新店 > 老板又来了 > 那一关的名字 */
-export function aheadOf(level: number): { guest: GuestKind | null; text: string } | null {
+export function aheadOf(level: number): { guest: GuestKind | null; who?: Theme; text: string } | null {
   if (level >= LEVELS.length) return null;
   const next = levelDef(level + 1);
   const met = new Set(LEVELS.slice(0, level).flatMap((l) => l.cast));
-  const face = next.cast.find((k) => !met.has(k));
+  const face = next.cast.find((k) => !met.has(k) && k !== 'boss');
   const who = face && GUESTS[face].name;
   if (face && who) return { guest: face, text: next.name.includes(who) ? `下一关：${next.name}` : `下一关「${next.name}」：${who}来了` };
   if (next.theme !== levelDef(level).theme) return { guest: null, text: `下一关换新店：${SHOP_NAME[next.theme]}` };
-  if (next.cast.includes('boss')) return { guest: 'boss', text: next.name.includes('老板') ? `下一关：${next.name}` : `下一关「${next.name}」：大老板来了` };
+  if (next.cast.includes('boss')) return { guest: 'boss', who: next.theme, text: `下一关「${next.name}」：${bossOf(next.theme)?.name ?? '大老板'}上门` };
   return { guest: next.cast.at(-1)!, text: `下一关：${next.name}` };
 }
 

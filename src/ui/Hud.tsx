@@ -4,7 +4,8 @@ import { orderText, rewardText, type Order } from '../game/orders';
 import { coachOf, newcomerOf, orderOpen, useStore } from '../game/store';
 import { markSeen } from '../game/coach';
 import { getSave } from '../game/save';
-import { Coin, Icon } from './icons';
+import { twistIn } from './coming';
+import { Coin, Crown, Icon } from './icons';
 import { Heart, useBeat } from './bits';
 
 export function TopBar({ b }: { b: Battle }) {
@@ -14,6 +15,8 @@ export function TopBar({ b }: { b: Battle }) {
   const mode = useStore((s) => s.mode);
   const level = useStore((s) => s.level);
   const left = b.guests.length;
+  const twist = twistIn(b);
+  const no = b.wave === 0 ? '还没开门' : mode === 'level' ? `${b.wave}/${b.def.waves} 波` : `第 ${b.wave} 波`;
   // 同一时刻只有一句话在教人：介绍新顾客和小提示都没话说了，才挂小单
   const coach = coachOf(b, level, mode);
   const quiet = !coach && !newcomerOf(b, level, mode) && !b.halted;
@@ -31,9 +34,13 @@ export function TopBar({ b }: { b: Battle }) {
         <div className="pill cash" data-cash><Coin /><b>{b.coins}</b></div>
       </div>
       <div className="row sub">
-        <div className="chip wave">
-          <b>{b.wave === 0 ? '还没开门' : mode === 'level' ? `${b.wave}/${b.def.waves} 波` : `第 ${b.wave} 波`}</b>
-          {mode === 'level' ? <Waves now={b.wave} all={b.def.waves} /> : left > 0 && <span>剩 {left} 位</span>}
+        <div className={`chip wave ${twist ? 'hard' : ''}`}>
+          {twist ? <><Crown on /><span className="stack" title={twist.desc}><b>{no}</b><span className="rule">{twist.name}</span></span></> : (
+            <>
+              <b>{no}</b>
+              {mode === 'level' ? <Waves now={b.wave} all={b.def.waves} /> : left > 0 && <span>剩 {left} 位</span>}
+            </>
+          )}
         </div>
         {voice && b.wave > 0 && !b.over && (
           <div className={`chip voice ${b.shoutT <= 0 ? 'on' : ''}`}>
@@ -90,7 +97,7 @@ function OrderStrip({ b, quiet, fresh, shouts }: { b: Battle; quiet: boolean; fr
     return <div className="order done" key={`d${o.id}`} role="status"><Icon id="check" /><b>小单做成</b><Prize o={o} /></div>;
   }
   // 还没学过吆喝的，把怎么吆喝写在单子上
-  const what = o.kind === 'shout' && !shouts ? '点货架吆喝' : orderText(o);
+  const what = o.kind === 'shout' && !shouts ? '点货架吆喝' : o.kind === 'streak' ? `连招 ×${o.need}` : orderText(o);
   return (
     <div className={`order ${o.t < 4 ? 'soon' : ''} ${fresh ? 'fresh' : ''}`} key={o.id}>
       <u style={{ transform: `scaleX(${o.have / o.need})` }} />

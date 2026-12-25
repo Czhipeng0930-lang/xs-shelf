@@ -7,7 +7,9 @@ import { markSeen, momentOf } from '../game/coach';
 import { useStore } from '../game/store';
 import { GuestIcon, MoreBody, Thumb, useBeat, useSettled } from './bits';
 import { hintOf, PERK_FACE, RISK_FACE, wavesLeft } from './hints';
-import { Badge, Icon, Star } from './icons';
+import { perkKey } from './codex';
+import { twistIn } from './coming';
+import { Badge, Crown, Icon, Star } from './icons';
 import { leave } from './run';
 
 /** 每两波挑一项本事；有时一连挑两项 */
@@ -32,6 +34,11 @@ export function PerkSheet({ b, again }: { b: Battle; again: boolean }) {
   // 头一回碰上才说，而且一次只说一句；挑过就算会了
   const [first] = useState(() => momentOf(b)?.id ?? null);
   const text = first ? momentOf(b)?.text : null;
+  // 摆到眼前过，就收进图鉴
+  useEffect(() => {
+    for (const p of b.choice) markSeen(perkKey(p));
+    if (b.risk) markSeen(perkKey(b.risk));
+  }, [b, b.choice, b.risk]);
   const done = () => {
     markSeen('perk');
     if (first === 'risk') markSeen('risk');
@@ -144,6 +151,12 @@ function Plea({ b }: { b: Battle }) {
   );
 }
 
+/** 难一档的附加规矩，一行说完 */
+export function TwistLine({ b }: { b: Battle }) {
+  const twist = twistIn(b);
+  return twist && <p className="twist"><Crown on /><b>{twist.name}</b><span>{twist.desc}</span></p>;
+}
+
 export function Pause({ b }: { b: Battle }) {
   const { setPaused, retry, toggleMusic } = useStore.getState();
   const music = useStore((s) => s.music);
@@ -152,6 +165,7 @@ export function Pause({ b }: { b: Battle }) {
     <div className="veil mid">
       <div className="sheet">
         <h2>歇一会儿{b.wave > 0 && <small>{b.endless ? `第 ${b.wave} 波` : `第 ${b.wave}/${b.def.waves} 波`}</small>}</h2>
+        <TwistLine b={b} />
         {b.wave > 0 && b.phase === 'wave' && b.waveT < 0.1 && <p>店里照原样摆好了，这一波从头打</p>}
         {b.perks.length > 0 && (
           <MoreBody className="owned">

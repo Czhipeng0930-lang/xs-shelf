@@ -8,7 +8,9 @@ import { nextStreak, savedRun, useStore, type Mode } from '../game/store';
 import { GuestIcon } from './bits';
 import { Dex, Shelves } from './Shelves';
 import { Goals } from './Goals';
-import { Icon, Star } from './icons';
+import { nextUnlock } from './codex';
+import { canHard, hardExists, hardNow, hasCrown, savedHard, startLevel, totalCrowns, twistOf } from './coming';
+import { Crown, Icon, Star } from './icons';
 import { dayWord, dropOld, runName, savedDay } from './run';
 
 export function Menu() {
@@ -18,6 +20,8 @@ export function Menu() {
   const { setLevel, start, toggleMusic, showToast, resume } = useStore.getState();
   // 有一局打到一半，又点了别的：问一句。空着的 want 是“单纯不要了”
   const [ask, setAsk] = useState<{ want: Mode | null } | null>(null);
+  // 难一档：刚打完难一档回来就还停在那儿；挑到没过的关，自己落回普通
+  const [wantHard, setHard] = useState(hardNow);
   const [page, setPage] = useState<'deck' | 'dex' | null>(null);
   const save = getSave();
   // 第一次来：只有一个大按钮，别的打完一局再露面
@@ -34,13 +38,20 @@ export function Menu() {
   const saved = savedRun();
   const half = saved?.mode === 'daily' && savedDay() === today;
   // 挑了别的关：旁边那个小按钮就是“换成那一关”
-  const other = !!saved && canEnter(level) && !(saved.mode === 'level' && saved.level === level);
+  const hardOk = !fresh && canHard(level);
+  const hard = hardOk && wantHard;
+  const twist = twistOf(level);
+  const next = fresh ? null : nextUnlock();
+  const other = !!saved && canEnter(level) && !(saved.mode === 'level' && saved.level === level && savedHard() === hard);
   const cont = () => {
     if (!resume()) showToast('那一局接不上了，重新来');
   };
   /** 开新的一局。打到一半的正是这一种就接着打；是别的，或者是前几天的每日，先问一句 */
   const begin = (mode: Mode) => {
-    if (!saved) start(mode, mode === 'level' ? level : undefined);
+    if (!saved) {
+      if (mode === 'level') startLevel(level, hard);
+      else start(mode);
+    }
     else if (saved.mode === mode && (mode === 'endless' || (mode === 'daily' && savedDay() === today))) cont();
     else setAsk({ want: mode });
   };
@@ -61,7 +72,12 @@ export function Menu() {
       <div className="menu-box" data-inset="bottom">
         <div className="brief">
           <b>{SHOP_NAME[def.theme]} · {def.name}</b>
-          {fresh ? <span className="cast">{def.cast.map((k) => <GuestIcon key={k} kind={k} />)}</span> : <span className="sum"><Star on />{totalStars()}/{LEVELS.length * 3}</span>}
+          {fresh ? <span className="cast">{def.cast.map((k) => <GuestIcon key={k} kind={k} />)}</span> : (
+            <span className="sum">
+              <Star on />{totalStars()}<i>/{LEVELS.length * 3}</i>
+              {(hardOk || totalCrowns() > 0) && <><Crown on={totalCrowns() > 0} />{totalCrowns()}</>}
+            </span>
+          )}
         </div>
         {!fresh && <p className="hint-line">{def.hint}</p>}
         <div className="stages">
@@ -69,7 +85,8 @@ export function Menu() {
           {LEVELS.slice(shop * 5, shop * 5 + 5).map((l) => {
             const open = canEnter(l.id);
             return (
-              <button key={l.id} className={`st st${shop + 1} ${l.id === level ? 'on' : ''} ${open ? '' : 'lock'}`} onClick={() => { sfx.tap(); if (open) setLevel(l.id); else showToast('先过前一关'); }} aria-label={`第 ${l.id} 关`}>
+              <button key={l.id} className={`st st${shop + 1} ${l.id === level ? 'on' : ''} ${open ? '' : 'lock'}`} onClick={() => { sfx.tap(); if (open) setLevel(l.id); else showToast('先过前一关'); }} aria-label={`第 ${l.id} 关${hasCrown(l.id) ? '，难一档过了' : ''}`}>
+                {hasCrown(l.id) && <Crown on />}
                 <b>{l.id}</b>
                 <span>{open ? [1, 2, 3].map((i) => <Star key={i} on={(save.stars[l.id] ?? 0) >= i} />) : <Icon id="lock" />}</span>
               </button>
@@ -77,6 +94,20 @@ export function Menu() {
           })}
           <button className="turn-r" onClick={() => turn(1)} aria-label="下一家店"><Icon id="right" /></button>
         </div>
+        {hardOk ? (
+          <div className="grade" role="radiogroup" aria-label="难度">
+            <button role="radio" aria-checked={!hard} className={hard ? '' : 'on'} onClick={() => { sfx.tap(); setHard(false); }}><b>普通</b></button>
+            <button role="radio" aria-checked={hard} className={`hard ${hard ? 'on' : ''}`} onClick={() => { sfx.tap(); setHard(true); }}>
+              <Crown on={hasCrown(level)} />
+              <span><b>难一档{twist && <i>{twist.name}</i>}</b>{twist && <small>{twist.desc}</small>}</span>
+            </button>
+          </div>
+        ) : !fresh && (next || hardExists()) && (
+          <p className="road">
+            {next && <span><Icon id={next.icon} />{next.text}</span>}
+            {hardExists() && <span><Crown on={false} />过关开难一档</span>}
+          </p>
+        )}
         {!fresh && <Goals />}
         {saved ? (
           <div className="goon">
@@ -84,11 +115,11 @@ export function Menu() {
               接着打
               <small>{runName()} · 第 {saved.wave} 波</small>
             </button>
-            <button className="btn quiet" onClick={() => { sfx.tap(); setAsk({ want: other ? 'level' : null }); }}>{other ? `打第 ${level} 关` : '不要了'}</button>
+            <button className="btn quiet" onClick={() => { sfx.tap(); setAsk({ want: other ? 'level' : null }); }}>{other ? (hard ? '打难一档' : `打第 ${level} 关`) : '不要了'}</button>
           </div>
         ) : (
-          <button className="btn go big start" disabled={!canEnter(level)} onClick={go(() => begin('level'))}>
-            {canEnter(level) ? (fresh ? '开门营业' : `开始第 ${level} 关`) : '先过前一关'}
+          <button className={`btn go big start ${hard ? 'hard' : ''}`} disabled={!canEnter(level)} onClick={go(() => begin('level'))}>
+            {canEnter(level) ? (fresh ? '开门营业' : hard ? `第 ${level} 关 · 难一档` : `开始第 ${level} 关`) : '先过前一关'}
             {help > 0 && <small>街坊帮忙，开局多 ¥{help}</small>}
           </button>
         )}
@@ -110,7 +141,7 @@ export function Menu() {
         )}
       </div>
       <button className="mute" onClick={toggleMusic} aria-label="声音开关"><Icon id={music ? 'sound' : 'mute'} /></button>
-      {ask && saved && <RunAsk want={ask.want} level={level} close={() => setAsk(null)} cont={go(cont)} />}
+      {ask && saved && <RunAsk want={ask.want} level={level} hard={hard} close={() => setAsk(null)} cont={go(cont)} />}
       {page === 'deck' && <Shelves close={() => setPage(null)} />}
       {page === 'dex' && <Dex close={() => setPage(null)} />}
     </div>
@@ -118,7 +149,7 @@ export function Menu() {
 }
 
 /** 还有一局没打完：接着打，还是不要了开新的。点外面就当没点过 */
-function RunAsk({ want, level, close, cont }: { want: Mode | null; level: number; close: () => void; cont: () => void }) {
+function RunAsk({ want, level, hard, close, cont }: { want: Mode | null; level: number; hard: boolean; close: () => void; cont: () => void }) {
   const day = savedDay();
   const old = day === null ? '' : dayWord(day);
   const stale = want === 'daily' && !!old;
@@ -128,7 +159,8 @@ function RunAsk({ want, level, close, cont }: { want: Mode | null; level: number
     if (!want) return;
     sfx.unlock();
     sfx.bell();
-    useStore.getState().start(want, want === 'level' ? level : undefined);
+    if (want === 'level') startLevel(level, hard);
+    else useStore.getState().start(want);
   };
   return (
     <div className="veil mid ask-run" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>

@@ -2,6 +2,7 @@ import type { Battle } from '../game/battle';
 import { dailySeed } from '../game/rng';
 import { getSave } from '../game/save';
 import { savedRun, useStore } from '../game/store';
+import { savedHard } from './coming';
 
 /** 打到一半的每日挑战是哪天的（20270101 这样）；不是每日就是 null */
 export const savedDay = (): number | null => savedRun()?.day ?? null;
@@ -17,7 +18,7 @@ export function dayWord(seed: number, today = dailySeed()): string {
 export function runName(): string {
   const r = savedRun();
   if (!r) return '';
-  if (r.mode === 'level') return `第 ${r.level} 关`;
+  if (r.mode === 'level') return `第 ${r.level} 关${savedHard() ? '难一档' : ''}`;
   if (r.mode === 'endless') return '无尽营业';
   const day = savedDay();
   const word = day === null ? '' : dayWord(day);
