@@ -102,7 +102,8 @@ export class Overlay {
     const box = view.safe;
     for (const t of this.tags.values()) {
       const p = view.project(t.at);
-      t.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`;
+      // 里面那排货架高，牌子别钻到顶栏底下
+      t.el.style.transform = `translate(${p.x.toFixed(1)}px,${Math.max(box.y0 - 8, p.y).toFixed(1)}px) translate(-50%,-50%)`;
     }
     for (const [id, b] of this.badges) {
       b.t += dt;

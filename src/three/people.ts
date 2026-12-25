@@ -177,7 +177,7 @@ export class PeopleMesh {
     const mesh = this.parts[id];
     const i = this.counts[id]++;
     mesh.setMatrixAt(i, this.m);
-    if (color) mesh.setColorAt(i, this.ice > 0 ? this.c.set(color).lerp(this.frost, this.ice * 0.75) : this.c.set(color));
+    if (color) mesh.setColorAt(i, this.ice > 0 ? this.c.set(color).lerp(this.frost, this.ice * 0.6) : this.c.set(color));
   }
 
   private joint(x: number, y: number, z: number, rx: number, rz = 0) {

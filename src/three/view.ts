@@ -844,8 +844,16 @@ export class ShopView {
   private breathe(dt: number) {
     this.breathT -= dt;
     this.waves = this.waves.filter((w) => (w.t += dt) < w.max);
-    if (this.breathT > 0 || !this.nodes.size) return;
+    if (this.breathT > 0) return;
     this.breathT = this.lite ? 0.5 : 0.22;
+    // 地上的硬币时不时闪一下
+    const tips = this.battle?.tips ?? [];
+    if (tips.length) {
+      const t = tips[Math.floor(Math.random() * tips.length)];
+      const p = this.cellWorld(t.x, t.y, 0.42);
+      this.fx.emit({ x: p.x + 0.08, y: p.y, z: p.z, size: 0.42, color: '#ffffff', max: 0.45, vr: 3, twinkle: true });
+    }
+    if (!this.nodes.size) return;
     const all = [...this.nodes.values()];
     const n = all[Math.floor(Math.random() * all.length)];
     if (!n.group.visible) return;
