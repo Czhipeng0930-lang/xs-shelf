@@ -1474,6 +1474,7 @@ u {
   gap: 6px;
   max-height: 34vh;
   overflow: auto;
+  scrollbar-width: none;
   text-align: left;
   font-size: 14px;
   line-height: 1.3;
