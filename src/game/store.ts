@@ -1,12 +1,12 @@
 import { create } from 'zustand';
-import { Battle, type Offer } from './battle';
+import { Battle, type BattleSave, type Offer } from './battle';
 import { act } from './bots';
 import { KIND_IDS, KINDS, SIGS, type GuestKind, type KindId } from './kinds';
 import { endlessDef, levelDef, LEVELS } from './levels';
 import { BOON_IDS, type BoonId } from './perks';
 import { claimQuest } from './quests';
 import { createRng, dailySeed } from './rng';
-import { canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, patchSave, RANK_MAX, rankPrice, reached } from './save';
+import { canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, patchSave, RANK_MAX, rankPrice, reached, readRun, rescueFor, writeRun } from './save';
 
 export type Screen = 'menu' | 'battle' | 'result';
 export type Mode = 'level' | 'daily' | 'endless';
@@ -27,6 +27,8 @@ export interface Result {
   left: number;
   /** 下一局街坊帮衬多少 */
   help: number;
+  /** 连输三次以后，下一局开局白送的那件黄金货架（点一下就变身）；没有是 null */
+  rescue: KindId | null;
   /** 输了以后，下一局开局三选一的帮手 */
   boons: BoonId[];
   /** 今天第一次打每日：连着第几天、多给几张券 */
@@ -57,6 +59,10 @@ interface Store {
   /** 领首页第几个目标 */
   claim: (slot: number) => number;
   finish: () => void;
+  /** 接着打存下来的那一局，接回来是暂停的；接不上返回 false */
+  resume: () => boolean;
+  /** 存下来的那一局不要了，按中途退出结账 */
+  dropRun: () => void;
   toMenu: () => void;
   setPaused: (p: boolean) => void;
   toggleSpeed: () => void;
@@ -111,15 +117,116 @@ function bank(b: Battle, waves: number) {
   const counts = { ...s.counts };
   for (const k of Object.keys(add) as (keyof typeof add)[]) counts[k] = (counts[k] ?? 0) + add[k];
   const dex = { ...s.dex };
-  for (const x of b.bays) if (x) dex[x.kind] = { tier: Math.max(dex[x.kind]?.tier ?? 0, x.tier), sig: x.sig || !!dex[x.kind]?.sig };
+  const seen = (k: KindId, tier: number, sig: boolean) => (dex[k] = { tier: Math.max(dex[k]?.tier ?? 0, tier), sig: sig || !!dex[k]?.sig });
+  // 中途拆掉的也算见过
+  for (const k of KIND_IDS) if (b.book[k]) seen(k, b.book[k].tier, b.book[k].sig);
+  for (const x of b.bays) if (x) seen(x.kind, x.tier, x.sig);
   patchSave({ counts, dex });
+}
+
+/** 存下来的那一局 */
+interface Run {
+  v: 1;
+  mode: Mode;
+  level: number;
+  battle: BattleSave;
+}
+const MODES: Mode[] = ['level', 'daily', 'endless'];
+
+let known: { raw: string | null; run: Run | null } = { raw: null, run: null };
+function run(): Run | null {
+  const raw = readRun();
+  if (raw === known.raw) return known.run;
+  let out: Run | null = null;
+  try {
+    const d = JSON.parse(raw ?? 'null') as Run | null;
+    const n = d?.battle?.wave;
+    if (d?.v === 1 && MODES.includes(d.mode) && Number.isInteger(d.level) && d.level >= 1 && d.level <= LEVELS.length && typeof n === 'number' && n >= 1) out = d;
+  } catch {
+    // 坏了就当没有
+  }
+  known = { raw, run: out };
+  return out;
+}
+const defOf = (mode: Mode, level: number, seed: number) => (mode === 'level' ? levelDef(level) : endlessDef(seed, mode === 'daily'));
+
+/** 有没有打到一半的局。首页用它问“接着打？” */
+export function savedRun(): { mode: Mode; level: number; wave: number; name: string } | null {
+  const r = run();
+  return r && { mode: r.mode, level: r.level, wave: r.battle.wave as number, name: defOf(r.mode, r.level, Number(r.battle.seed) || 0).name };
+}
+
+/** 把眼前这一局存下来。还没开门的不存 */
+function keep(mode: Mode, level: number, b: Battle) {
+  if (b.over || b.wave < 1) return;
+  writeRun(JSON.stringify({ v: 1, mode, level, battle: b.save() } satisfies Run));
+}
+const watch = (mode: Mode, level: number, b: Battle) => {
+  b.onMark = () => keep(mode, level, b);
+};
+
+/** 真打过一场才有券、才算今天打过每日：输了至少撑过一波，自己退至少撑过三波 */
+const fairOf = (b: Battle, done: number) => b.phase === 'won' || (b.phase === 'lost' ? done >= 1 : done >= 3);
+
+/** 结账：给券、记纪录、攒目标。返回结算页要讲的事 */
+function checkout(b: Battle, mode: Mode, level: number): Result {
+  b.onMark = null;
+  writeRun(null);
+  const s = getSave();
+  const won = b.phase === 'won';
+  const done = won ? b.wave : Math.max(0, b.wave - 1);
+  const decor = decorNow();
+  const before = reached();
+  const fair = fairOf(b, done);
+  // 闯关输了多给一点：每输一局都离下一次升级近一步，但不会比打赢还多。自己退的只按波数算
+  let tickets = !fair ? 0 : b.phase === 'lost' ? done * (mode === 'level' ? 3 : 2) + 5 : done * 2;
+  if (mode === 'level' && !won) tickets = Math.min(tickets, b.def.waves * 2 + 5);
+  let record = false;
+  let best = 0;
+  let unlock: KindId | null = null;
+  let streak: Result['streak'] = null;
+  if (mode === 'level') {
+    best = s.stars[level] ?? 0;
+    patchSave({ fails: { ...s.fails, [level]: won ? 0 : (s.fails[level] ?? 0) + (done >= 2 || b.over ? 1 : 0) } });
+    if (won) tickets += 6 + Math.max(0, b.stars - best) * 14;
+    if (b.stars > best) {
+      patchSave({ stars: { ...s.stars, [level]: b.stars } });
+      record = true;
+    }
+    if (won && reached() > before) unlock = KIND_IDS.find((k) => KINDS[k].from === reached()) ?? null;
+    if (unlock && s.deck.length < DECK_SIZE) patchSave({ deck: [...s.deck, unlock] });
+  } else if (mode === 'endless') {
+    best = s.endless;
+    if (done > best) {
+      record = true;
+      patchSave({ endless: done });
+    }
+  } else {
+    const today = s.daily.seed === b.seed;
+    best = today ? s.daily.wave : 0;
+    const days = today ? s.daily.streak : nextStreak(s.daily.seed, b.seed, s.daily.streak);
+    if (!today && fair) {
+      streak = { days, tickets: 10 + 5 * Math.min(6, days) };
+      tickets += streak.tickets;
+    }
+    if (done > best && (fair || today)) record = true;
+    // 点进去就退的不算打过，今天还能再来
+    if (fair || today) patchSave({ daily: { seed: b.seed, wave: Math.max(done, best), streak: days } });
+  }
+  bank(b, done);
+  patchSave({ tickets: getSave().tickets + tickets });
+  const now = decorNow();
+  return { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: mode === 'level' && !won ? helpFor(level) : 0, rescue: mode === 'level' && !won ? rescueFor(level, b.deck) : null,
+    boons: mode === 'level' && !won ? createRng((Math.random() * 0xffffffff) >>> 0).shuffle([...BOON_IDS]).slice(0, 3) : [],
+    streak, short: b.lastLeak && { kind: b.lastLeak.kind, part: b.lastLeak.short } };
 }
 
 /** 营业到一半就走：该记的纪录、该给的券照样算 */
 function settle(get: () => Store) {
   const { screen, battle } = get();
-  if (screen !== 'battle' || !battle || (battle.phase !== 'won' && battle.served === 0)) return;
-  get().finish();
+  if (screen !== 'battle' || !battle) return;
+  if (battle.phase !== 'won' && battle.served === 0) writeRun(null);
+  else get().finish();
 }
 
 export const useStore = create<Store>((set, get) => ({
@@ -141,8 +248,10 @@ export const useStore = create<Store>((set, get) => ({
 
   start(mode, level = get().level, boon) {
     settle(get);
+    // 还有一局没打完就开新的：旧的先结账
+    if (run()) get().dropRun();
     const seed = mode === 'level' ? level * 1000 : mode === 'daily' ? dailySeed() : (Math.random() * 0xffffffff) >>> 0;
-    const def = mode === 'level' ? levelDef(level) : endlessDef(seed, mode === 'daily');
+    const def = defOf(mode, level, seed);
     let deck = deckNow(mode === 'endless' ? LEVELS.length : level);
     let ranks = getSave().ranks;
     if (mode === 'daily') {
@@ -151,7 +260,8 @@ export const useStore = create<Store>((set, get) => ({
       ranks = Object.fromEntries(deck.map((k) => [k, 3]));
     }
     // 顾客每次一样，方便背板；货和本事每次重抽，局局不同
-    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' ? helpFor(level) : 0, boon: mode === 'level' ? boon : undefined });
+    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' ? helpFor(level) : 0, boon: mode === 'level' ? boon : undefined, rescue: (mode === 'level' && rescueFor(level, deck)) || undefined });
+    watch(mode, level, battle);
     set({ screen: 'battle', mode, level, battle, result: null, paused: false, holding: null });
     patchSave({ runs: getSave().runs + 1 });
   },
@@ -166,59 +276,35 @@ export const useStore = create<Store>((set, get) => ({
     return n;
   },
 
-  finish() {
-    const { battle: b, mode, level } = get();
-    if (!b) return;
-    const s = getSave();
-    const won = b.phase === 'won';
-    const done = won ? b.wave : Math.max(0, b.wave - 1);
-    const decor = decorNow();
-    const before = reached();
-    // 闯关输了多给一点：每输一局都离下一次升级近一步
-    let tickets = done * (mode === 'level' && !won ? 3 : 2) + (won ? 0 : 5);
-    let record = false;
-    let best = 0;
-    let unlock: KindId | null = null;
-    let streak: Result['streak'] = null;
-    if (mode === 'level') {
-      best = s.stars[level] ?? 0;
-      patchSave({ fails: { ...s.fails, [level]: won ? 0 : (s.fails[level] ?? 0) + (done >= 2 || b.over ? 1 : 0) } });
-      if (won) tickets += 6 + Math.max(0, b.stars - best) * 14;
-      if (b.stars > best) {
-        patchSave({ stars: { ...s.stars, [level]: b.stars } });
-        record = true;
-      }
-      if (won && reached() > before) unlock = KIND_IDS.find((k) => KINDS[k].from === reached()) ?? null;
-      if (unlock && s.deck.length < DECK_SIZE) patchSave({ deck: [...s.deck, unlock] });
-    } else if (mode === 'endless') {
-      best = s.endless;
-      if (done > best) {
-        record = true;
-        patchSave({ endless: done });
-      }
-    } else {
-      const today = s.daily.seed === b.seed;
-      best = today ? s.daily.wave : 0;
-      const days = today ? s.daily.streak : nextStreak(s.daily.seed, b.seed, s.daily.streak);
-      if (!today) {
-        streak = { days, tickets: 10 + 5 * Math.min(6, days) };
-        tickets += streak.tickets;
-      }
-      if (done > best) record = true;
-      patchSave({ daily: { seed: b.seed, wave: Math.max(done, best), streak: days } });
+  resume() {
+    const r = run();
+    if (!r) return false;
+    const b = Battle.load(defOf(r.mode, r.level, Number(r.battle.seed) || 0), r.battle);
+    if (!b) {
+      // 接不上（改过版、存坏了）：别让首页一直问
+      writeRun(null);
+      set({ tick: get().tick + 1 });
+      return false;
     }
-    bank(b, done);
-    patchSave({ tickets: getSave().tickets + tickets });
-    const now = decorNow();
-    set({
-      screen: 'result',
-      paused: false,
-      holding: null,
-      tick: get().tick + 1,
-      result: { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: mode === 'level' && !won ? helpFor(level) : 0,
-        boons: mode === 'level' && !won ? createRng((Math.random() * 0xffffffff) >>> 0).shuffle([...BOON_IDS]).slice(0, 3) : [],
-        streak, short: b.lastLeak && { kind: b.lastLeak.kind, part: b.lastLeak.short } },
-    });
+    watch(r.mode, r.level, b);
+    set({ screen: 'battle', mode: r.mode, level: r.level, battle: b, result: null, paused: true, holding: null });
+    return true;
+  },
+
+  dropRun() {
+    const r = run();
+    if (!r) return;
+    const b = Battle.load(defOf(r.mode, r.level, Number(r.battle.seed) || 0), r.battle);
+    if (b && b.served > 0) checkout(b, r.mode, r.level);
+    writeRun(null);
+    set({ tick: get().tick + 1 });
+  },
+
+  finish() {
+    const { battle: b, mode, level, screen } = get();
+    if (!b || screen !== 'battle') return;
+    const result = checkout(b, mode, level);
+    set({ screen: 'result', paused: false, holding: null, tick: get().tick + 1, result });
   },
 
   toMenu() {
@@ -281,6 +367,16 @@ export const useStore = create<Store>((set, get) => ({
     }, 1700);
   },
 }));
+
+// 切到后台、关页面、来电话：当场存一份
+if (typeof document !== 'undefined') {
+  const hide = () => {
+    const { screen, battle, mode, level } = useStore.getState();
+    if (screen === 'battle' && battle) keep(mode, level, battle);
+  };
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && hide());
+  window.addEventListener('pagehide', hide);
+}
 
 /** 边玩边教：同时只说一句，没做过才说，做到了就不再提。前五关每关只多教一件事 */
 export interface Coach {

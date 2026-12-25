@@ -8,13 +8,11 @@ export interface Quest {
 }
 /** 三个位置分别给多少券；新目标出来时，进度已经走了多少 */
 export const QUEST_SLOTS = [
-  { reward: 12, ahead: 0.75 },
-  { reward: 25, ahead: 0.6 },
-  { reward: 60, ahead: 0.35 },
+  { reward: 12, ahead: 0.82 },
+  { reward: 25, ahead: 0.72 },
+  { reward: 60, ahead: 0.62 },
 ] as const;
 
-/** 第一次出现时的数，打一两局就能碰到 */
-const BASE: Record<StatId, number> = { served: 60, merges: 10, tips: 40, golds: 1, sigs: 1, bosses: 1, orders: 5, waves: 10 };
 const TEXT: Record<StatId, (n: number) => string> = {
   served: (n) => `招呼 ${n} 位顾客`,
   merges: (n) => `合成 ${n} 次`,
@@ -28,13 +26,21 @@ const TEXT: Record<StatId, (n: number) => string> = {
 export const questText = (q: Quest) => TEXT[q.stat](q.need);
 export const questHave = (q: Quest) => Math.min(q.need, getSave().counts[q.stat] ?? 0);
 
-/** 凑个整数，好记 */
-function round(n: number) {
-  const step = n < 10 ? 1 : n < 50 ? 5 : n < 200 ? 10 : n < 1000 ? 50 : 100;
-  return Math.ceil(n / step) * step;
+const STATS = Object.keys(TEXT) as StatId[];
+/** 新目标出来时至少已经走了这么多 */
+export const QUEST_MIN = 0.6;
+
+/** 照已经攒下的数定下一个目标：凑个整数好记，又不能离得太远 */
+function goal(have: number, ahead: number): number {
+  const want = have / ahead;
+  for (const step of [500, 100, 50, 10, 5, 1]) {
+    const need = Math.ceil(want / step) * step;
+    if (step <= want / 8 && need > have && have / need >= QUEST_MIN) return need;
+  }
+  return Math.max(have + 1, Math.floor(want));
 }
 
-const START: Quest[] = [{ stat: 'merges', need: 5 }, { stat: 'golds', need: 2 }, { stat: 'served', need: 300 }];
+const START: Quest[] = [{ stat: 'merges', need: 5 }, { stat: 'golds', need: 2 }, { stat: 'served', need: 150 }];
 
 export function questsNow(): Quest[] {
   const { quests } = getSave();
@@ -47,19 +53,16 @@ export function claimQuest(slot: number): number {
   const q = all[slot];
   if (!q || questHave(q) < q.need) return 0;
   const s = getSave();
-  const order = Object.keys(BASE) as StatId[];
   const taken = new Set(all.map((x) => x.stat));
-  // 按顺序往后找一个没挂着的
-  let stat = q.stat;
-  for (let i = 1; i <= order.length; i++) {
-    const x = order[(order.indexOf(q.stat) + i * 3) % order.length];
-    if (!taken.has(x)) {
-      stat = x;
-      break;
-    }
-  }
-  const have = s.counts[stat] ?? 0;
-  const need = round(Math.max(BASE[stat] * (slot + 1), (have + BASE[stat] * 0.3) / QUEST_SLOTS[slot].ahead, have + 1));
+  // 按顺序往后找一个没挂着的；已经攒到六成以上的才挂，没碰过的不拿来吓人
+  const from = STATS.indexOf(q.stat);
+  const list = STATS.map((_, i) => STATS[(from + (i + 1) * 3) % STATS.length]).filter((x) => !taken.has(x) || x === q.stat);
+  const near = (x: StatId) => {
+    const have = s.counts[x] ?? 0;
+    return have / goal(have, QUEST_SLOTS[slot].ahead);
+  };
+  const stat = list.find((x) => near(x) >= QUEST_MIN) ?? list.reduce((a, x) => (near(x) > near(a) ? x : a));
+  const need = goal(s.counts[stat] ?? 0, QUEST_SLOTS[slot].ahead);
   const { reward } = QUEST_SLOTS[slot];
   patchSave({ quests: all.map((x, i) => (i === slot ? { stat, need } : x)), tickets: s.tickets + reward });
   return reward;

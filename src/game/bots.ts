@@ -21,18 +21,22 @@ export interface Policy {
   save?: number;
   /** 提前叫波：从不、稳的时候、能叫就叫 */
   early?: 'never' | 'safe' | 'always';
-  /** 冒险牌：从不、口碑宽裕时、或只看这一张 */
+  /** 大促：攒满就放、等人扎堆或老板来（熟练的默认就等） */
+  sale?: 'now' | 'wait';
+  /** 冒险牌：、口碑宽裕时、或只看这一张 */
   risk?: 'never' | 'safe' | 'always' | RiskId;
   /** 只让这一种变身 */
   only?: KindId;
   /** 头一次挑本事时一定拿这项 */
   first?: PerkId;
+  /** 接着打一局现成的 */
+  battle?: Battle;
   /** 每一步看一眼，量数用 */
   watch?: (b: Battle, dt: number) => void;
 }
 
 export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plead = true, how: Policy = {}): Battle {
-  const b = new Battle({ luck: seed * 7717, ...setup });
+  const b = how.battle ?? new Battle({ luck: seed * 7717, ...setup });
   const rng = createRng(seed * 7919 + 13);
   const ban = new Set(how.ban);
   let cd = 0.5;
@@ -140,7 +144,7 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
     if (ripe >= 0 && b.evolve(ripe)) return;
   }
   const boss = b.guests.some((g) => g.kind === 'boss' && g.dist > 3);
-  if (!no('sale') && b.fever >= b.feverNeed && (skill === 'casual' ? r < 0.5 : boss || danger)) {
+  if (!no('sale') && b.fever >= b.feverNeed && (how.sale === 'now' ? true : how.sale === 'wait' || skill === 'skilled' ? boss || danger || b.guests.length >= 10 : r < 0.5)) {
     b.sale();
     return;
   }
@@ -181,6 +185,7 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
     if (canRent && b.wave > 0 && (!free.length || r > 0.8) && b.rent(locked)) return;
     if (c) b.buy(c.i);
     else if (!free.length && purse > 40 && r < 0.5) b.reroll();
+    else if (b.wave > 0 && b.canCall && how.early === 'always') b.call();
     else if (b.wave > 0 && b.canCall && how.early !== 'never' && b.hearts >= 3 && !danger && b.guests.length < 4 && r > (b.has('rush') ? 0.4 : 0.8)) b.call();
     if (b.wave === 0 && !c) b.call();
     return;

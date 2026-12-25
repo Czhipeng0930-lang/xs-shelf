@@ -7,7 +7,7 @@ import { coachOf, deckNow, markSeen, nextStreak, useStore } from './store';
 const box = new Map<string, string>();
 beforeEach(() => {
   box.clear();
-  vi.stubGlobal('localStorage', { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v) });
+  vi.stubGlobal('localStorage', { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) });
   reloadSave();
   useStore.getState().toMenu();
 });
@@ -51,7 +51,7 @@ describe('存档与成长', () => {
     // 三波各 3 张，再安慰 5 张
     expect(getSave().tickets).toBe(14);
     useStore.getState().start('level', 1);
-    expect(useStore.getState().battle!.coins).toBe(110);
+    expect(useStore.getState().battle!.coins).toBe(130);
     expect(reached()).toBe(1);
   });
 

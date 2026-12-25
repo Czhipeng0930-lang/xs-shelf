@@ -5,6 +5,8 @@ import type { Quest, StatId } from './quests';
 const STAT_IDS: StatId[] = ['served', 'merges', 'tips', 'golds', 'sigs', 'bosses', 'orders', 'waves'];
 
 const KEY = 'xs-shelf-merge-v1';
+/** 打到一半的那一局单独存，坏了也不连累主存档 */
+const RUN_KEY = 'xs-shelf-run-v1';
 
 export interface SaveData {
   v: 1;
@@ -79,6 +81,23 @@ export function patchSave(p: Partial<SaveData>) {
   }
 }
 
+/** 打到一半的那一局，原样是一段文字；没有就是 null */
+export function readRun(): string | null {
+  try {
+    return localStorage.getItem(RUN_KEY);
+  } catch {
+    return null;
+  }
+}
+export function writeRun(raw: string | null) {
+  try {
+    if (raw === null) localStorage.removeItem(RUN_KEY);
+    else localStorage.setItem(RUN_KEY, raw);
+  } catch {
+    // 写不进去就只是接不上，不影响眼前这一局
+  }
+}
+
 /** 测试用：重新从本地存储读 */
 export function reloadSave() {
   cache = null;
@@ -103,7 +122,15 @@ export const canUse = (k: KindId, level = 0) => KINDS[k].from <= Math.max(reache
 export const endlessOpen = () => openAll() || reached() > 5;
 
 /** 连输几次，下一局开局多给多少钱：最多帮三次 */
-export const helpFor = (level: number) => Math.min(3, getSave().fails[level] ?? 0) * 20;
+export const helpFor = (level: number) => Math.min(3, getSave().fails[level] ?? 0) * 40;
+/** 连输这么多次，换一种帮法：开局送一件点一下就能变身的黄金货架 */
+export const RESCUE_AT = 3;
+/** 送哪种：带着的里头最扛得住的。没到那一步是 null */
+export function rescueFor(level: number, deck: KindId[]): KindId | null {
+  if ((getSave().fails[level] ?? 0) < RESCUE_AT) return null;
+  const order: KindId[] = ['bulk', 'fresh', 'snack', 'ice', 'promo', 'drink', 'chill', 'daily'];
+  return order.find((k) => deck.includes(k)) ?? null;
+}
 
 export const rankPrice = (rank: number) => 20 + rank * 15;
 

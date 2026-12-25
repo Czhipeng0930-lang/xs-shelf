@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Battle, RULES } from './battle';
 import { playBot, type Policy, type Skill } from './bots';
-import { KIND_IDS, KINDS, SIGS, type KindId, type Tier } from './kinds';
-import { demandOf, endlessDef, LEVELS, levelDef, waveOf } from './levels';
+import { playHuman } from './human';
+import { GUESTS, KIND_IDS, KINDS, SIGS, type KindId, type Tier } from './kinds';
+import { demandOf, endlessDef, evenOf, LEVELS, levelDef, waveOf } from './levels';
 import { along, coverage, pathLength } from './maps';
 import { PERK_IDS, PERKS, type BoonId } from './perks';
 
@@ -39,7 +40,7 @@ describe('进货与合成', () => {
     const coins = b.coins;
     b.buy(0);
     expect(b.coins).toBe(coins - before);
-    expect(b.priceOf({ kind: 'snack', tier: 1 })).toBe(KINDS.snack.price + RULES.inflation);
+    expect(b.priceOf({ kind: 'snack', tier: 1 })).toBe(Math.round(KINDS.snack.price + RULES.inflation));
     b.coins = 3;
     expect(b.buy(0)).toBe('poor');
   });
@@ -124,11 +125,11 @@ describe('顾客与口碑', () => {
     expect(b.phase).toBe('ready');
   });
 
-  it('大老板走掉扣三点口碑', () => {
+  it('大老板走掉扣四点口碑', () => {
     const b = make(5);
     b.guests.push({ id: 1, kind: 'boss', want: 9, full: 9, dist: b.length, x: 0, y: 0, face: 0, armor: 0, speed: 1, slow: 0, slowT: 0, taste: 0, coins: 1, trick: 9, bump: 0, stop: 0, extra: false });
     b.update(0.01);
-    expect(b.hearts).toBe(2);
+    expect(b.hearts).toBe(1);
   });
 
   it('冷柜让人走慢，吆喝让出货变快、还能理好弄乱的货架', () => {
@@ -141,7 +142,7 @@ describe('顾客与口碑', () => {
     const slow = b.paceOf(0);
     expect(b.shout(0)).toBe(true);
     expect(b.bays[0]!.stun).toBe(0);
-    expect(b.paceOf(0)).toBeLessThan(slow / 2);
+    expect(b.paceOf(0)).toBeCloseTo(slow / RULES.shoutRate);
     expect(b.shout(0)).toBe(false);
   });
 
@@ -184,7 +185,7 @@ describe('变身、小费、小单和冒险', () => {
     expect(b.bays[0]).toMatchObject({ tier: 4, sig: true });
   });
 
-  it('招呼完的顾客留下小费，扫过去才拿得到，不扫过几秒就没了', () => {
+  it('招呼完的顾客留下小费：扫到拿全额，没空扫的到点自动收一半', () => {
     const b = make(1);
     b.wave = 1;
     b.phase = 'wave';
@@ -199,8 +200,11 @@ describe('变身、小费、小单和冒险', () => {
     expect(b.coins).toBeGreaterThan(coins);
     b.guests.push(guest(3));
     b.update(0.01);
+    const full = b.tips[0].coins;
+    b.drain();
     for (let i = 0; i < 100 && b.tips.length; i++) b.update(0.05);
     expect(b.tips).toHaveLength(0);
+    expect(b.drain().find((e) => e.kind === 'drop')).toMatchObject({ coins: Math.round(full / 2) });
   });
 
   it('提前叫下一波不会丢掉清场钱；厂家要来的那一波不能提前叫', () => {
@@ -310,11 +314,16 @@ describe('变身、小费、小单和冒险', () => {
     c.guests.push(guest, { ...guest, id: 2, kind: 'cart', want: 0 });
     c.update(0.01);
     expect(c.events.find((e) => e.kind === 'deposit')).toMatchObject({ part: 2 });
-    expect(c.tips).toHaveLength(5);
+    expect(c.tips).toHaveLength(7);
   });
 
   it('小单过时换一张，没做成的下一张是最简单的', () => {
-    const b = make(1);
+    // 第一关还没教吆喝，头一张是招呼两位
+    const one = make(1);
+    one.call();
+    one.update(0.01);
+    expect(one.order).toMatchObject({ kind: 'serve', need: 2 });
+    const b = make(2);
     b.call();
     b.update(0.01);
     expect(b.order).toMatchObject({ kind: 'shout', need: 1 });
@@ -342,7 +351,7 @@ describe('变身、小费、小单和冒险', () => {
     b.choice = ['heart'];
     b.hearts = 2;
     b.pick(0);
-    expect([b.hearts, b.heartsMax]).toEqual([7, 7]);
+    expect([b.hearts, b.heartsMax]).toEqual([8, 8]);
   });
 
   it('输了选的帮手，开局就生效', () => {
@@ -351,6 +360,133 @@ describe('变身、小费、小单和冒险', () => {
     expect(go('shelf').bestTier === 3 || go('shelf').bays.some((s) => s?.tier === 3)).toBe(true);
     expect(go('heart').hearts).toBe(7);
     expect(go('perk').perks).toHaveLength(1);
+  });
+});
+
+describe('第二轮的规矩', () => {
+  const person = (over: object) => ({ id: 1, kind: 'normal' as const, want: 100, full: 100, dist: 4, x: 2, y: 2, face: 0, armor: 0, speed: 0, slow: 0, slowT: 0, taste: 0, coins: 20, trick: 99, bump: 0, stop: 0, extra: false, ...over });
+  const open = (level = 5) => {
+    const b = make(level);
+    b.wave = 1;
+    b.phase = 'wave';
+    return b;
+  };
+
+  it('放大促那一下，店里每位当场抢走一截：空店里放就白瞎了', () => {
+    const b = open();
+    b.fever = b.feverNeed;
+    b.guests.push(person({}), person({ id: 2, kind: 'boss' }));
+    expect(b.saleNow).toBe(true);
+    b.sale();
+    expect(b.guests.map((g) => Math.round(g.want))).toEqual([100 - RULES.flash * 100, 100 - RULES.flashBoss * 100]);
+    expect(b.drain().find((e) => e.kind === 'fever')).toMatchObject({ n: 2, boss: true });
+    expect(open().saleNow).toBe(false);
+  });
+
+  it('老板爱凑热闹：旁边有人买够，他跟着买一截，离得远就不管', () => {
+    const b = open();
+    b.guests.push(person({ want: 0 }), person({ id: 2, kind: 'boss' }), person({ id: 3, kind: 'boss', dist: 14 }));
+    b.update(0.001);
+    expect(b.guests.map((g) => g.want)).toEqual([100 - RULES.lure * 100, 100]);
+  });
+
+  it('普通顾客买一截付一截，加起来不多不少', () => {
+    const b = open();
+    const g = person({});
+    b.guests.push(g, person({ id: 2 }));
+    const from = b.coins;
+    g.want = 40;
+    b.update(0.001);
+    expect(b.coins - from).toBe(10);
+    g.want = 0;
+    b.update(0.001);
+    expect(b.coins - from).toBe(20);
+  });
+
+  it('歇业时手上还有得合就多等一会儿；没事可做就早点开门', () => {
+    const wait = (pair: boolean) => {
+      const b = open();
+      b.phase = 'ready';
+      b.rest = RULES.rest;
+      b.coins = 0;
+      put(b, 0, 'snack');
+      if (pair) put(b, 1, 'snack');
+      const from = b.t;
+      while (b.phase === 'ready' && b.t < 60) b.update(0.05);
+      return b.t - from;
+    };
+    expect(wait(false)).toBeLessThan(RULES.rest);
+    expect(wait(true)).toBeGreaterThan(RULES.holdMax - 1);
+    expect(wait(true)).toBeLessThan(RULES.holdMax + RULES.hold + 1);
+  });
+
+  it('店快摆满时，卡片里总有一张能直接合上去', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const b = make(2, seed);
+      b.coins = 9999;
+      for (let i = 0; i < 25; i++) {
+        b.buy(i % 3);
+        if (b.free().length || b.bays.every((s) => s!.tier === 5)) continue;
+        expect(b.offers.some((o) => b.bays.some((s) => s!.kind === o.kind && s!.tier === o.tier))).toBe(true);
+      }
+    }
+  });
+
+  it('冷场了店员来搭把手；手上有得合就不来', () => {
+    const quiet = (pair: boolean) => {
+      const b = open();
+      b.coins = 0;
+      put(b, 0, 'snack', 2);
+      put(b, 1, pair ? 'snack' : 'drink', 2);
+      b.guests.push(person({ want: 1e9, full: 1e9 }));
+      for (let t = 0; t < RULES.lull + 1; t += 0.05) b.update(0.05);
+      return b.events.filter((e) => e.kind === 'helper').length;
+    };
+    expect(quiet(false)).toBe(1);
+    expect(quiet(true)).toBe(0);
+  });
+
+  it('冰淇淋车传完一圈再传回来：两个人之间也能传八下，普通冰柜一人一下', () => {
+    const hits = (sig: boolean) => {
+      const b = open();
+      put(b, 0, 'ice', 3);
+      b.bays[0]!.sig = sig;
+      b.guests.push(person({ want: 1e9, full: 1e9 }), person({ id: 2, x: 2.5, want: 1e9, full: 1e9 }));
+      b.update(0.01);
+      b.bays[0]!.cool = 99;
+      b.events.length = 0;
+      for (let i = 0; i < 60; i++) b.update(0.05);
+      return b.events.filter((e) => e.kind === 'hit').length;
+    };
+    expect(hits(false)).toBe(2);
+    expect(hits(true)).toBeGreaterThanOrEqual(8);
+  });
+
+  it('连输三次的帮法：开局一件黄金货架，点一下就变身', () => {
+    const b = new Battle({ def: levelDef(3), seed: 1, deck, rescue: 'snack', boon: 'perk' });
+    const at = b.bays.findIndex((s) => s?.tier === 4);
+    expect(b.ripe(at)).toBe(true);
+    expect(b.evolve(at)).toBe(true);
+    expect(new Set(b.perks).size).toBe(2);
+  });
+
+  it('下一次有没有本事可挑：三样全要以后空一次，空的那一波可以提前叫，叫了也只空一次', () => {
+    const b = make(9);
+    put(b, 0, 'snack');
+    b.wave = 4;
+    b.phase = 'perk';
+    b.choice = ['jump', 'set', 'word'];
+    b.risk = 'dare';
+    b.gamble();
+    b.wave = 6;
+    b.phase = 'wave';
+    expect(b.perkNext).toBe(false);
+    expect(b.canCall).toBe(true);
+    b.call();
+    expect([b.wave, b.perkNext]).toEqual([7, false]);
+    b.wave = 8;
+    expect(b.perkNext).toBe(true);
+    expect(b.canCall).toBe(false);
   });
 });
 
@@ -371,7 +507,16 @@ describe('关卡', () => {
       const size = Array.from({ length: l.waves }, (_, i) => waveOf(l, l.id * 1000, i + 1));
       for (const w of size) expect(w.every((g) => g.kind === 'star')).toBe(false);
       expect(demandOf(l, l.waves)).toBeGreaterThan(demandOf(l, l.waves - 1));
+      const heads = size.map((w) => w.reduce((n, g) => n + g.n, 0));
+      const need = size.map((w, i) => demandOf(l, i + 1) * evenOf(l, w, i + 1) * w.reduce((n, g) => n + g.n * GUESTS[g.kind].hp * (g.kind === 'boss' ? l.boss : 1), 0));
+      for (const list of [heads, need]) expect(list.at(-1)).toBeGreaterThan(Math.max(...list.slice(0, -1)));
     }
+  });
+
+  it('第 6 关起每局至少挑四次本事；第 10 关前每两关至少有一种新货架', () => {
+    for (const l of LEVELS.slice(5)) expect(Array.from({ length: l.waves - 1 }, (_, i) => i + 1).filter((w) => w % RULES.perkEvery === 0).length).toBeGreaterThanOrEqual(4);
+    const from = KIND_IDS.map((k) => KINDS[k].from);
+    for (let l = 1; l <= 9; l++) expect(from.some((x) => x === l || x === l + 1), `${l}`).toBe(true);
   });
 
   it('新面孔一定单独露过脸，老板压轴', () => {
@@ -399,31 +544,33 @@ describe('关卡', () => {
 describe('难度', () => {
   interface Tally { win: number; idle: number; gap: number; gold: number; late: number; time: number }
   /** 熟练度按普通玩家打到这一关实际攒到的算 */
-  const tally = (level: number, skill: Skill, n: number, how: Policy = {}): Tally => {
+  const tally = (level: number, skill: Skill | 'human', n: number, how: Policy = {}): Tally => {
     const own = KIND_IDS.filter((k) => KINDS[k].from <= level);
     const out: Tally = { win: 0, idle: 0, gap: 0, gold: 0, late: 0, time: 0 };
     const def = levelDef(level);
     let lost = 0;
     for (let s = 1; s <= n; s++) {
       const four = [...new Set([0, 3, 6, 1, 4, 7, 2, 5].map((i) => own[(i + s) % own.length]))].slice(0, 4);
-      const ranks = Object.fromEntries(four.map((k) => [k, level === 1 ? 0 : 0.6 + 0.25 * level]));
+      const ranks = Object.fromEntries(four.map((k) => [k, level === 1 ? 0 : skill === 'human' ? 0.35 + 0.2 * level : 0.6 + 0.25 * level]));
       let idle = 0;
       let all = 0;
       let gap = 0;
       let last = 0;
       const watch = (b: Battle, dt: number) => {
-        if (b.events.some((e) => ['merge', 'clear', 'fever', 'evolve', 'order', 'deposit'].includes(e.kind) || (e.kind === 'streak' && e.coins > 0) || (e.kind === 'paid' && (e.guest === 'cart' || e.guest === 'boss')))) {
+        // 只认标准原来的五种：合成、清波、大促、推车和老板买单
+        if (b.events.some((e) => ['merge', 'clear', 'fever'].includes(e.kind) || (e.kind === 'paid' && (e.guest === 'cart' || e.guest === 'boss')))) {
           gap = Math.max(gap, b.t - last);
           last = b.t;
         }
         if (b.wave === 0) return;
         all += dt;
-        // 没事可做：没小费、大促没满、吆喝没好、买不起或没处放、没得合、没得变身、租不起
-        const busy = b.tips.length > 0 || b.fever >= b.feverNeed || (b.shoutT <= 0 && b.guests.length > 0) || b.bays.some((_, i) => b.twins(i).length > 0 || b.ripe(i) || (!b.rented[i] && b.coins >= b.def.map.bays[i].rent))
+        // 没事可做（小费不算事）：大促没满、吆喝没好、买不起或没处放、没得合、没得变身、租不起
+        const busy = b.fever >= b.feverNeed || (b.shoutT <= 0 && b.guests.length > 0) || b.bays.some((_, i) => b.twins(i).length > 0 || b.ripe(i) || (!b.rented[i] && b.coins >= b.def.map.bays[i].rent))
           || b.offers.some((o) => b.priceOf(o) <= b.coins && (b.free().length > 0 || b.bays.some((x) => x?.kind === o.kind && x.tier === o.tier)));
         if (!busy) idle += dt;
       };
-      const b = playBot({ def, seed: level * 1000, deck: four, ranks }, skill, s, 1500, true, { ...how, watch });
+      const set = { def, seed: level * 1000, deck: four, ranks };
+      const b = skill === 'human' ? playHuman(set, s, 1500, true, { ...how, watch }) : playBot(set, skill, s, 1500, true, { ...how, watch });
       if (b.phase === 'won') out.win += 1 / n;
       else {
         lost++;
@@ -443,16 +590,20 @@ describe('难度', () => {
   }, 60_000);
 
   it.each([3, 5, 9, 15, 20])('第 %i 关：乱点过不了，普通的有输有赢，熟练的过得去', (level) => {
-    expect(tally(level, 'random', 12).win).toBeLessThan(0.15);
+    expect(tally(level, 'random', 40).win).toBeLessThan(0.2);
     const c = tally(level, 'casual', 30);
     expect(c.win).toBeGreaterThan(0.4);
     expect(c.win).toBeLessThan(0.97);
-    expect(c.idle).toBeLessThan(0.35);
-    expect(c.gap).toBeLessThan(24);
+    expect(c.idle).toBeLessThan(0.27);
+    expect(c.gap).toBeLessThan(20);
     expect(c.gold).toBeGreaterThan(0.8);
     expect(c.late).toBeGreaterThan(0.45);
     expect(c.time).toBeLessThan(400);
     expect(tally(level, 'skilled', 14).win).toBeGreaterThan(0.75);
+  }, 60_000);
+
+  it.each([[1, 0.9], [2, 0.4], [3, 0.3], [5, 0.12]] as const)('走神的真人：第 %i 关也过得去', (level, low) => {
+    expect(tally(level, 'human', 30).win).toBeGreaterThan(low);
   }, 60_000);
 
   let base: number | undefined;
