@@ -4,17 +4,19 @@ import { KIND_IDS } from '../game/kinds';
 import { LEVELS, levelDef, SHOP_NAME } from '../game/levels';
 import { dailySeed } from '../game/rng';
 import { canEnter, canUse, endlessOpen, getSave, helpFor, RANK_MAX, rankPrice, totalStars } from '../game/save';
-import { nextStreak, useStore } from '../game/store';
+import { nextStreak, savedRun, useStore, type Mode } from '../game/store';
 import { GuestIcon } from './bits';
 import { Dex, Shelves } from './Shelves';
 import { Goals } from './Goals';
 import { Icon, Star } from './icons';
 
+
 export function Menu() {
   const level = useStore((s) => s.level);
   const music = useStore((s) => s.music);
   useStore((s) => s.tick);
-  const { setLevel, start, toggleMusic, showToast } = useStore.getState();
+  const { setLevel, start, toggleMusic, showToast, resume, dropRun } = useStore.getState();
+  const [sure, setSure] = useState(false);
   const [page, setPage] = useState<'deck' | 'dex' | null>(null);
   const save = getSave();
   // 第一次来：只有一个大按钮，别的打完一局再露面
@@ -27,6 +29,23 @@ export function Menu() {
   const turn = (d: number) => {
     sfx.tap();
     setLevel(((shop + d + 4) % 4) * 5 + 1);
+  };
+  const saved = savedRun();
+  // 挑了别的关：旁边那个小按钮就是“换成那一关”
+  const other = !!saved && canEnter(level) && !(saved.mode === 'level' && saved.level === level);
+  const drop = () => {
+    dropRun();
+    setSure(false);
+    useStore.setState((s) => ({ tick: s.tick + 1 }));
+  };
+  /** 开新的一局：打到一半的那局先结账；挑中的正是它，就接着打 */
+  const begin = (mode: Mode) => {
+    if (saved?.mode === mode && mode !== 'level') {
+      resume();
+      return;
+    }
+    if (saved) dropRun();
+    start(mode, mode === 'level' ? level : undefined);
   };
   const go = (f: () => void) => () => {
     sfx.unlock();
@@ -47,6 +66,7 @@ export function Menu() {
           <b>{SHOP_NAME[def.theme]} · {def.name}</b>
           {fresh ? <span className="cast">{def.cast.map((k) => <GuestIcon key={k} kind={k} />)}</span> : <span className="sum"><Star on />{totalStars()}/{LEVELS.length * 3}</span>}
         </div>
+        {!fresh && <p className="hint-line">{def.hint}</p>}
         <div className="stages">
           <button className="turn-l" onClick={() => turn(-1)} aria-label="上一家店"><Icon id="left" /></button>
           {LEVELS.slice(shop * 5, shop * 5 + 5).map((l) => {
@@ -61,16 +81,28 @@ export function Menu() {
           <button className="turn-r" onClick={() => turn(1)} aria-label="下一家店"><Icon id="right" /></button>
         </div>
         {!fresh && <Goals />}
-        <button className="btn go big start" disabled={!canEnter(level)} onClick={go(() => start('level', level))}>
-          {canEnter(level) ? (fresh ? '开门营业' : `开始第 ${level} 关`) : '先过前一关'}
-          {help > 0 && <small>街坊帮衬，开局多 ¥{help}</small>}
-        </button>
+        {saved ? (
+          <div className="goon">
+            <button className="btn go big start" onClick={go(() => resume() || drop())}>
+              接着打
+              <small>{saved.mode === 'level' ? `第 ${saved.level} 关` : saved.mode === 'daily' ? '每日挑战' : '无尽营业'} 第 {saved.wave} 波</small>
+            </button>
+            <button className={`btn quiet ${sure ? 'warn' : ''}`} onClick={() => (sure ? (other ? go(() => begin('level'))() : drop()) : setSure(true))}>
+              {sure ? '那局不要了？' : other ? `打第 ${level} 关` : '不要了'}
+            </button>
+          </div>
+        ) : (
+          <button className="btn go big start" disabled={!canEnter(level)} onClick={go(() => begin('level'))}>
+            {canEnter(level) ? (fresh ? '开门营业' : `开始第 ${level} 关`) : '先过前一关'}
+            {help > 0 && <small>街坊帮衬，开局多 ¥{help}</small>}
+          </button>
+        )}
         {!fresh && (
           <div className="modes">
-            <button className={played ? '' : 'ping'} onClick={go(() => start('daily'))}>
-              <b><Icon id="day" />每日</b><span>{played ? `今天 ${save.daily.wave} 波` : `连${days}天 +${10 + 5 * Math.min(6, days)}`}</span>
+            <button className={played ? '' : 'ping'} onClick={go(() => begin('daily'))}>
+              <b><Icon id="day" />每日</b><span>{played ? `今天 ${save.daily.wave} 波` : <>连{days}天<i> +{10 + 5 * Math.min(6, days)}</i></>}</span>
             </button>
-            <button className={endlessOpen() ? '' : 'lock'} onClick={() => { if (endlessOpen()) go(() => start('endless'))(); else showToast('过了第 5 关就开放'); }}>
+            <button className={endlessOpen() ? '' : 'lock'} onClick={() => { if (endlessOpen()) go(() => begin('endless'))(); else showToast('过了第 5 关就开放'); }}>
               <b><Icon id="loop" />无尽</b><span>{!endlessOpen() ? '过第 5 关' : save.endless ? `最好 ${save.endless} 波` : '能撑多久'}</span>
             </button>
             <button className={upgradable ? 'ping' : ''} onClick={() => { sfx.tap(); setPage('deck'); }}>

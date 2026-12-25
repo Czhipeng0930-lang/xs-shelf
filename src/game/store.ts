@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { Battle, type BattleSave, type Offer } from './battle';
+import { Battle, type BattleSave } from './battle';
 import { act } from './bots';
-import { KIND_IDS, KINDS, SIGS, type GuestKind, type KindId } from './kinds';
+import { KIND_IDS, KINDS, type GuestKind, type KindId } from './kinds';
 import { endlessDef, levelDef, LEVELS } from './levels';
 import { BOON_IDS, type BoonId } from './perks';
 import { claimQuest } from './quests';
@@ -378,68 +378,4 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', hide);
 }
 
-/** 边玩边教：同时只说一句，没做过才说，做到了就不再提。前五关每关只多教一件事 */
-export interface Coach {
-  id: string;
-  text: string;
-  /** 指着哪儿：卡片 / 从货位拖到货位 / 开门按钮 / 大促 / 地上一处（格子坐标，bay 是离它最近的货位）/ 货架 */
-  at: { card: number } | { drag: [number, number] } | { call: true } | { sale: true } | { floor: { x: number; y: number }; bay: number } | { bay: number } | null;
-}
-
-export function coachOf(b: Battle, level: number, mode: Mode): Coach | null {
-  if (b.over || b.halted) return null;
-  const { seen, stars } = getSave();
-  const fresh = (id: string) => !seen.includes(id);
-  // 变身哪一局都可能第一次碰到
-  if (fresh('sig')) {
-    const bay = b.bays.findIndex((_, i) => b.ripe(i));
-    if (bay >= 0) return { id: 'sig', text: `点它，变身成${SIGS[b.bays[bay]!.kind].name}`, at: { bay } };
-  }
-  if (mode !== 'level' || level > 6) return null;
-  const own = b.bays.flatMap((s, i) => (s ? [i] : []));
-  const afford = (o: Offer) => b.priceOf(o) <= b.coins;
-  // 第 1 关：合成
-  if (level === 1 && !stars[1]) {
-    if (b.merges === 0 && fresh('merge')) {
-      const a = own.find((i) => b.twins(i).length);
-      if (a !== undefined) return { id: 'merge', text: '把两件一样的拖到一起', at: { drag: [a, b.twins(a)[0]] } };
-      const same = b.offers.findIndex((o) => afford(o) && own.some((i) => b.bays[i]!.kind === o.kind));
-      const pair = b.offers.findIndex((o, i) => afford(o) && b.offers.some((q, j) => j !== i && q.kind === o.kind));
-      const i = same >= 0 ? same : own.length ? b.offers.findIndex(afford) : pair;
-      if (i >= 0) return { id: own.length ? 'buy2' : 'buy', text: same >= 0 ? '再进一件一样的' : own.length ? '再进一件，凑成一对' : '点卡片，进一件货架', at: { card: i } };
-    }
-    if (b.wave === 0 && own.length && fresh('call')) return { id: 'call', text: '货架摆好了，开门迎客', at: { call: true } };
-  }
-  const boss = b.guests.some((g) => g.kind === 'boss');
-  if (b.fever >= b.feverNeed) {
-    if (fresh('sale')) return { id: 'sale', text: '大促攒满了，点它', at: { sale: true } };
-    // 第 5 关：大促留给大老板
-    if (level === 5 && fresh('boss')) {
-      if (boss) return { id: 'boss', text: '大老板进门了，放大促', at: { sale: true } };
-      if (b.phase === 'wave' && b.waveT < 14 && b.preview(b.wave).some((g) => g.kind === 'boss')) return { id: 'hold', text: '大促先留着，等大老板', at: null };
-    }
-  }
-  if (level === 1 && b.wave <= 3 && fresh('tips')) {
-    const tip = b.tips.find((p) => p.t < 2.8);
-    if (tip) {
-      const far = (i: number) => Math.hypot(b.def.map.bays[i].x + 1 - tip.x, b.def.map.bays[i].y + 0.5 - tip.y);
-      const bay = b.bays.reduce((n, _, i) => (far(i) < far(n) ? i : n), 0);
-      return { id: 'tips', text: '手指扫过小费，归你', at: { floor: { x: tip.x, y: tip.y }, bay } };
-    }
-  }
-  // 第 2 关：吆喝
-  if (level >= 2 && level <= 4 && b.wave >= 1 && b.shoutT <= 0 && fresh('shout')) {
-    const near = own.find((i) => b.guests.some((g) => Math.hypot(g.x - b.def.map.bays[i].x - 1, g.y - b.def.map.bays[i].y - 0.5) < 2.4));
-    if (near !== undefined) return { id: 'shout', text: '点货架吆喝，猛出一阵货', at: { bay: near } };
-  }
-  // 第 3 关：街坊小单
-  if (level === 3 && b.order && b.phase === 'wave' && b.waveT < 6 && fresh('order')) return { id: 'order', text: '看上面小单，做成有好处', at: null };
-  // 第 4 关：提前叫下一波。招呼得过来才劝
-  if (level >= 4 && b.phase === 'wave' && b.canCall && b.hearts === b.heartsMax && b.guests.length <= 4 && fresh('early')) return { id: 'early', text: '忙得过来？提前叫有钱拿', at: { call: true } };
-  return null;
-}
-
-export function markSeen(id: string) {
-  const { seen } = getSave();
-  if (!seen.includes(id)) patchSave({ seen: [...seen, id] });
-}
+export { coachOf, markSeen, newcomerOf, orderOpen, type Coach } from './coach';

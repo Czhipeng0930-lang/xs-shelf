@@ -114,7 +114,7 @@ const painted = () => new Promise<void>((ok) => {
 const breath = () => new Promise<void>((ok) => setTimeout(ok, 0));
 
 /** 手慢没扫到的小费自己进来一半 */
-type Seen = BattleEvent | { kind: 'drop'; x: number; y: number; coins: number };
+type Seen = BattleEvent;
 
 /** 店面开张：战况、镜头、手势全在这里转。返回收摊用的函数 */
 function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, sample: { b: Battle; level: number } | null): () => void {
@@ -294,6 +294,19 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       overlay.badge('sweep', `+${swept}`, drag?.finger ?? at, lucky ? 'sweep lucky' : 'sweep', 0.9);
       if (lucky) navigator.vibrate?.(22);
       else if (e.n % 2) navigator.vibrate?.(7);
+    } else if (e.kind === 'half') {
+      const at = view.cellWorld(e.x, e.y, 1.2);
+      if (loud) view.coinTo(at, cash.x, cash.y, 0, 0.22);
+    } else if (e.kind === 'lure') {
+      const at = view.cellWorld(e.x, e.y, 1.9);
+      view.fx.burst(at.x, 1.8, at.z, 5, ['#ff8fb0', '#ffd23f'], 0.6, 'star');
+    } else if (e.kind === 'helper') {
+      if (loud) overlay.float('店员帮忙升一级', view.bayWorld(e.bay, 0.1), 'note', 1.8);
+    } else if (e.kind === 'rally') {
+      if (!loud) return;
+      const { cols, rows } = b.def.map.board;
+      overlay.float('街坊来帮忙，大促攒满了！', view.cellWorld(cols / 2, rows * 0.4, 1.2), 'hot big', 2);
+      sfx.order();
     } else if (e.kind === 'drop') {
       // 没扫到的自己进来一半：安安静静飞一枚，不抢戏
       const at = view.cellWorld(e.x, e.y, 0.25);
@@ -371,6 +384,10 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
         sfx.gold();
         navigator.vibrate?.(40);
         markSeen('sale');
+        if ((e.n ?? 0) >= 3) {
+          const { cols, rows } = b.def.map.board;
+          overlay.float(e.boss ? '开抢！老板也抢了一轮' : `开抢！${e.n} 位一起抢`, view.cellWorld(cols / 2, rows * 0.4, 1.2), 'hot huge', 1.6);
+        }
       }
     } else if (e.kind === 'charged' && loud) sfx.bell();
     else if (e.kind === 'tip' && loud) overlay.float(`+${e.coins}`, view.topOf(e.bay), 'tip', 0.8);
