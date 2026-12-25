@@ -27,7 +27,7 @@ export const orderText = (o: Order): string =>
     tips: `扫 ${o.need} 份小费`,
     streak: `连着招呼 ${o.need} 位`,
     shout: `吆喝 ${o.need} 次`,
-    gold: '合出一件旗舰以上的',
+    gold: '合出旗舰或更好的',
   })[o.kind];
 
 export const rewardText = (o: Order): string => ({ coins: `¥${o.coins}`, voice: '下次吆喝加倍', card: `白送${TIER_NAME[(o.tier ?? 2) - 1]}卡`, fever: '大促攒一半', lift: '一件货架升一级' })[o.reward];

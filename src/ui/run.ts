@@ -1,20 +1,10 @@
 import type { Battle } from '../game/battle';
 import { dailySeed } from '../game/rng';
-import { getSave, readRun } from '../game/save';
+import { getSave } from '../game/save';
 import { savedRun, useStore } from '../game/store';
 
-/** 打到一半的每日挑战是哪天的（20270101 这样）；不是每日就是 null。savedRun() 自己带了 day 就用它的，到时候这个函数可以删 */
-export function savedDay(): number | null {
-  const r = savedRun() as (ReturnType<typeof savedRun> & { day?: number | null }) | null;
-  if (r?.mode !== 'daily') return null;
-  if (typeof r.day === 'number') return r.day;
-  try {
-    const seed = (JSON.parse(readRun() ?? 'null') as { battle?: { seed?: unknown } } | null)?.battle?.seed;
-    return typeof seed === 'number' ? seed : null;
-  } catch {
-    return null;
-  }
-}
+/** 打到一半的每日挑战是哪天的（20270101 这样）；不是每日就是 null */
+export const savedDay = (): number | null => savedRun()?.day ?? null;
 
 const dayOf = (seed: number) => Date.UTC(Math.floor(seed / 10000), (Math.floor(seed / 100) % 100) - 1, seed % 100) / 86400000;
 /** 今天的不用说；昨天的说昨天；再早就报日子 */

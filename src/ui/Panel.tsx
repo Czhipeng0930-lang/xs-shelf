@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { sfx } from '../audio/sfx';
 import { RULES, type Battle } from '../game/battle';
 import { GUESTS, KINDS, MAX_TIER, SIGS, TIER_NAME, type GuestKind } from '../game/kinds';
-import { bossSoon, watchParcel } from '../game/coach';
+import { bossSoon } from '../game/coach';
 import { coachOf, markSeen, newcomerOf, orderOpen, useStore } from '../game/store';
 import { pressCard } from '../stage/bridge';
 import { GuestIcon, Thumb, useBeat } from './bits';
@@ -52,7 +52,7 @@ export function Panel({ b }: { b: Battle }) {
               <Thumb kind={o.kind} tier={o.tier} />
               {sig && <span className="to-sig" title={`能变身成${SIGS[o.kind].name}`}><Icon id="spark" />变身</span>}
               <b>{KINDS[o.kind].name}</b>
-              <i><Coin />{price}</i>
+              <i>{price > 0 ? <><Coin />{price}</> : '白送'}</i>
             </button>
           );
         })}
@@ -134,12 +134,12 @@ function useLearned(b: Battle) {
   useEffect(() => {
     const t = setInterval(() => {
       const { level, mode } = useStore.getState();
-      watchParcel(b);
       if (useStore.getState().speed === 2) markSeen('fast');
       if (b.merges > 0) markSeen('merge');
       if (b.wave > 0) markSeen('call');
       if (b.stats.tips > 0) markSeen('tips');
       if (b.stats.orders > 0 && orderOpen(level, mode)) markSeen('order');
+      if (b.parcels.opened > 0) markSeen('parcel');
       if (b.stats.sigs > 0) markSeen('sig');
       if (b.stats.bosses > 0) markSeen('boss');
     }, 400);

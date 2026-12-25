@@ -77,7 +77,7 @@ export const GUESTS: Record<GuestKind, GuestDef> = {
   kid: { name: '放学娃', tip: '一来一大群', hp: 0.36, speed: 1.6, armor: 0, coins: 0.4, hearts: 1 },
   cart: { name: '推车客', tip: '要得多，走得慢', hp: 3.6, speed: 1.08, armor: 0, coins: 2.6, hearts: 1 },
   picky: { name: '挑剔客', tip: '小件看不上，要大件或高级货架', hp: 1.4, speed: 1.3, armor: 0.2, coins: 1.5, hearts: 1 },
-  naughty: { name: '捣蛋鬼', tip: '路过会弄乱货架，停摆几秒', hp: 1.3, speed: 1.7, armor: 0, coins: 1.4, hearts: 1 },
+  naughty: { name: '捣蛋鬼', tip: '路过就弄乱货架，吆喝一声能理好', hp: 1.3, speed: 1.7, armor: 0, coins: 1.4, hearts: 1 },
   star: { name: '带货主播', tip: '身边的人都走得更快', hp: 2, speed: 1.35, armor: 0, coins: 2, hearts: 1 },
   boss: { name: '大老板', tip: '爱凑热闹，走了掉 4 点口碑', hp: 11, speed: 0.8, armor: 0.1, coins: 12, hearts: 4 },
 };

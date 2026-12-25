@@ -248,8 +248,6 @@ export type BattleEvent =
   | { kind: 'parcel'; x: number; y: number }
   /** 拆开了：给哪件货架升到几级，或者给了多少钱（两种只有一种）。后面不再跟 merge */
   | { kind: 'unpack'; x: number; y: number; bay?: number; shelf?: KindId; tier?: Tier; coins?: number }
-  /** 已经不发了，换成上面的快递；画面那边删掉分支以后，这一行也删 */
-  | { kind: 'helper'; bay: number }
   /** 压轴老板买过六成，点名夸奖卖得最多的那件：白升一级（紧跟着还有一条 merge） */
   | { kind: 'praise'; bay: number }
   /** 普通顾客买够一截，先付一截的钱（老板是 deposit） */
@@ -1147,7 +1145,7 @@ export class Battle {
 
   /** 下一波（营业时是这一波）是不是中场大考：每位都要得多，撑过去厂家就来升级 */
   get rushNext(): boolean {
-    return (this.phase === 'ready' ? this.wave + 1 : this.wave) === testWave(this.def);
+    return (this.phase === 'wave' ? this.wave : this.wave + 1) === testWave(this.def);
   }
 
   /** 厂家在第几波后来升级：一关一次，正好过半，刚熬过中场大考；无尽每八波一次 */

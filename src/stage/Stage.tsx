@@ -3,7 +3,7 @@ import type { WebGLRenderer } from 'three';
 import { sfx } from '../audio/sfx';
 import type { Battle, BattleEvent, Guest, Phase } from '../game/battle';
 import { act } from '../game/bots';
-import { GUESTS, KINDS, SIGS, TIER_NAME, type Tier } from '../game/kinds';
+import { KINDS, SIGS, TIER_NAME, type Tier } from '../game/kinds';
 import { RISKS } from '../game/perks';
 import { createRng } from '../game/rng';
 import { decorNow } from '../game/save';
@@ -11,7 +11,7 @@ import { coachOf, demoBattle, markSeen, useStore } from '../game/store';
 import { ShopView, type Hold } from '../three/view';
 import { LAND } from '../three/parcel';
 import { setCardHandler, setView, type CardDrag } from './bridge';
-import { coming, freeMerges, parcelOf, primeText, unpack } from './coming';
+import { freeMerges, primeText } from './coming';
 import { between, COIN_PX, grabOf, isTap, overOf, parcelHit, SLOP, stale, type Grab } from './gesture';
 import { Overlay } from './overlay';
 import { lean, Rig } from './rig';
@@ -253,24 +253,12 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       focus(at.x, at.z, 1.35, 0.8);
     }
   };
-  /** 下一波明显比前面的都难，就说一声；老板那波门口自有排场 */
-  const rough = (b: Battle): string | null => {
-    const w = b.wave + 1;
-    if (b.endless || w >= b.def.waves || w < 4) return null;
-    const load = (n: number) => b.preview(n).reduce((k, g) => k + g.n * GUESTS[g.kind].hp, 0);
-    const next = b.preview(w);
-    if (next.some((g) => g.kind === 'boss')) return null;
-    let most = 0;
-    for (let i = Math.max(1, w - 3); i < w; i++) if (!b.preview(i).some((g) => g.kind === 'boss')) most = Math.max(most, load(i));
-    return most > 0 && load(w) > most * 1.2 ? `下一波人多，先备货！` : null;
-  };
   /** 这一批里白送的升级；gifted 是厂家来那回点的；way 是快递的光还要飞几秒 */
   let frees = new Set<BattleEvent>();
   let gifted: BattleEvent | null = null;
   let way = 0;
   /** 规则那边新加的几种，单独接 */
-  const onComing = (raw: BattleEvent, b: Battle, loud: boolean): boolean => {
-    const e = coming(raw);
+  const onComing = (e: BattleEvent, loud: boolean): boolean => {
     if (e.kind === 'parcel') {
       const { x, y } = e;
       todo.push({ t: LAND, run: () => view.thudFx(x, y) });
@@ -283,14 +271,14 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       if (!loud) return true;
       sfx.unpack();
       navigator.vibrate?.([12, 40, 22]);
-      const { coins } = e;
+      const { coins, bay, tier } = e;
+      // 快递升级不另发 merge：光飞到了再亮一下
+      if (bay !== undefined && tier) todo.push({ t: way, run: () => merged(bay, tier, false, true, loud) });
       if (coins) todo.push({ t: 0.18, run: () => {
         overlay.float(`+${coins}`, at, 'gold big', 1.1);
         for (let i = 0; i < 6; i++) view.coinTo(at, cash.x, cash.y, i * 0.06);
         sfx.coin();
       } });
-    } else if (e.kind === 'helper') {
-      if (loud && b.bays[e.bay]) overlay.float('店员帮忙升一级', view.bayWorld(e.bay, 0.1), 'note', 1.8);
     } else return false;
     return true;
   };
@@ -298,8 +286,8 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
   const digest = (list: BattleEvent[], b: Battle, loud: boolean) => {
     frees = freeMerges(list);
     way = 0;
-    for (const e of list) if (coming(e).kind === 'unpack') onComing(e, b, loud);
-    for (const e of list) if (coming(e).kind !== 'unpack' && !onComing(e, b, loud)) onEvent(e, b, loud);
+    for (const e of list) if (e.kind === 'unpack') onComing(e, loud);
+    for (const e of list) if (e.kind !== 'unpack' && !onComing(e, loud)) onEvent(e, b, loud);
   };
   const onEvent = (e: Seen, b: Battle, loud: boolean) => {
     if (e.kind === 'shot') view.kick(e.bay);
@@ -432,6 +420,8 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       sfx.coin(true);
       tempo.hit(0.05);
       navigator.vibrate?.(20);
+    } else if (e.kind === 'praise') {
+      if (loud) overlay.float('老板夸它卖得好！', view.bayWorld(e.bay, 0.1), 'note', 2);
     } else if (e.kind === 'pop') view.popFx(e.x, e.y, e.r);
     else if (e.kind === 'zone') {
       const at = view.cellWorld(e.x, e.y);
@@ -459,12 +449,11 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     } else if (e.kind === 'clear' && loud) {
       overlay.float(`这一波招呼完了 +${e.coins}`, view.cellWorld(b.def.map.board.cols / 2, b.def.map.board.rows / 2, 1.5), 'gold big', 1.4);
       sfx.star(1);
-      const text = rough(b);
-      if (text) todo.push({ t: 1.5, run: () => warn(text) });
+      if (b.rushNext) todo.push({ t: 1.5, run: () => warn('下一波是大考，先备货！') });
     } else if (e.kind === 'shout') {
       view.shoutAt(e.bay, Math.min(3, b.bays[e.bay]?.hot || 2.7), loud);
       if (loud) {
-        overlay.float('走过路过！', view.topOf(e.bay), 'hot big', 0.95);
+        overlay.float(e.loud ? '走过路过，都来看！' : '走过路过！', view.topOf(e.bay), e.loud ? 'hot huge' : 'hot big', 0.95);
         sfx.shout();
         tempo.hit(0.05);
         navigator.vibrate?.([18, 40, 26]);
@@ -571,7 +560,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       const { cols, rows } = b.def.map.board;
       const look = rig.update(dt, playing ? lean(b.guests.map((g) => ({ x: g.x - cols / 2, z: g.y - rows / 2, k: g.dist / b.length }))) : { x: 0, z: 0, zoom: 1 });
       view.lookAt(look);
-      const box = parcelOf(b);
+      const box = b.parcel;
       if (box) {
         const at = view.cellWorld(box.x, box.y);
         view.parcel.show(at.x, at.z, box.t);
@@ -773,7 +762,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     if (!b || e.type === 'pointercancel' || stale(d.phase, b.phase, now - giftT)) return;
     const tap = isTap(now - d.at, d.far);
     if (d.grab === 'parcel') {
-      if (!unpack(b)) sfx.no();
+      if (!b.unpack()) sfx.no();
       return;
     }
     if (d.grab === 'sweep') {

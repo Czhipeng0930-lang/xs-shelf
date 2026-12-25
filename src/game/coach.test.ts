@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Battle } from './battle';
 import { act } from './bots';
-import { COACH, coachOf, markSeen, momentOf, newcomerOf, orderOpen, watchParcel } from './coach';
+import { COACH, coachOf, markSeen, momentOf, newcomerOf, orderOpen } from './coach';
 import { getSave, patchSave, reloadSave } from './save';
 import { useStore } from './store';
 
@@ -53,7 +53,7 @@ describe('边玩边教', () => {
         if (id) expect(newcomerOf(b, level, 'level')).toBeNull();
       });
       for (const t of said.values()) expect(t.length).toBeLessThanOrEqual(16);
-      const lessons = new Set([...said.keys()].filter((id) => id !== 'sig').map((id) => (id === 'hold' ? 'boss' : id)));
+      const lessons = new Set([...said.keys()].filter((id) => id !== 'sig' && id !== 'parcel').map((id) => (id === 'hold' ? 'boss' : id)));
       expect(lessons.size).toBeLessThanOrEqual(1);
       order.push(...lessons);
     }
@@ -62,7 +62,7 @@ describe('边玩边教', () => {
 
   it('自己先会了的不教，第 2 关就直接教吆喝；第 2 关起小单一直看得见', () => {
     patchSave({ stars: { 1: 3 }, seen: ['merge', 'call', 'tips'] });
-    expect([...watch(2, true).keys()]).toEqual(['shout']);
+    expect([...watch(2, true).keys()].filter((k) => k !== 'parcel')).toEqual(['shout']);
     expect(orderOpen(2, 'level')).toBe(true);
   });
 
@@ -183,24 +183,12 @@ describe('边玩边教', () => {
     expect(momentOf(b)!.text.length).toBeLessThanOrEqual(16);
   });
 
-  it('快递落地就指着它；点开了就算会，等没了的下回还教', () => {
+  it('快递落地就指着它；会了就不再指', () => {
     const b = busy(3);
-    const box = b as Battle & { parcel?: { x: number; y: number; t: number } | null };
-    box.parcel = { x: 1, y: 2, t: 6 };
+    b.parcel = { x: 1, y: 2, t: 6 };
     expect(look(b, 3, 1)).toEqual(['parcel']);
     expect(coachOf(b, 3, 'level')?.at).toMatchObject({ floor: { x: 1, y: 2 } });
-    watchParcel(b);
-    box.parcel.t = 0.3;
-    watchParcel(b);
-    box.parcel = null;
-    watchParcel(b);
-    expect(getSave().seen).not.toContain('parcel');
-    box.parcel = { x: 1, y: 2, t: 6 };
-    watchParcel(b);
-    box.parcel = null;
-    watchParcel(b);
-    expect(getSave().seen).toContain('parcel');
-    box.parcel = { x: 1, y: 2, t: 6 };
+    markSeen('parcel');
     expect(look(b, 3, 3)).toEqual([]);
   });
 

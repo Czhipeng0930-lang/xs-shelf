@@ -17,9 +17,6 @@ export interface Coach {
   at: { card: number } | { drag: [number, number] } | { call: true } | { sale: true } | { floor: { x: number; y: number }; bay: number } | { bay: number } | null;
 }
 
-/** 地上的快递箱。规则方的 b.parcel 合进来以后，这个函数换成直接读 b.parcel */
-export const parcelOf = (b: Battle): { x: number; y: number; t: number } | null => (b as { parcel?: { x: number; y: number; t: number } | null }).parcel ?? null;
-
 export const COACH = {
   /** 该做的事摆在那儿多久没动手才提醒 */
   wait: 3,
@@ -50,13 +47,11 @@ interface Memo {
   taught: string;
   wave: number;
   face: GuestKind | null;
-  /** 上回看的时候，地上的快递还能留几秒；0 是没有 */
-  parcel: number;
 }
 const memos = new WeakMap<Battle, Memo>();
 function memoOf(b: Battle): Memo {
   let m = memos.get(b);
-  if (!m) memos.set(b, (m = { id: '', since: 0, last: -9, taught: '', wave: 0, face: null, parcel: 0 }));
+  if (!m) memos.set(b, (m = { id: '', since: 0, last: -9, taught: '', wave: 0, face: null }));
   return m;
 }
 
@@ -85,14 +80,6 @@ export function momentOf(b: Battle): Moment | null {
 
 /** 这一波老板要来、还没进门：大促先攥在手里 */
 export const bossSoon = (b: Battle) => b.phase === 'wave' && b.waveT < 14 && !b.guests.some((g) => g.kind === 'boss') && b.preview(b.wave).some((g) => g.kind === 'boss');
-
-/** 快递是点开的还是等没了：还剩好一会儿就不见了，那就是点开了 */
-export function watchParcel(b: Battle) {
-  const m = memoOf(b);
-  const now = parcelOf(b)?.t ?? 0;
-  if (!now && m.parcel > 1.2 && b.phase === 'wave') markSeen('parcel');
-  m.parcel = now;
-}
 
 /** 这一波开门时该介绍谁：没打过照面的，或者大老板。第 1 关不介绍，先把合成学会 */
 export function newcomerOf(b: Battle, level: number, mode: Mode): GuestKind | null {
@@ -150,7 +137,7 @@ function wantOf(b: Battle, level: number, mode: Mode): Coach | null {
     const far = (i: number) => Math.hypot(b.def.map.bays[i].x + 1 - x, b.def.map.bays[i].y + 0.5 - y);
     return b.bays.reduce((n, _, i) => (far(i) < far(n) ? i : n), 0);
   };
-  const box = parcelOf(b);
+  const box = b.parcel;
   if (box && !learned('parcel')) return { id: 'parcel', text: '快递到了，点一下拆开', at: { floor: { x: box.x, y: box.y }, bay: nearest(box.x, box.y) } };
   const slow = (mode === 'level' && level >= COACH.fastLevel && b.wave >= 2) || b.t >= COACH.fastAfter;
   const fast: Coach | null = slow && b.phase === 'wave' && !learned('fast') ? { id: 'fast', text: '嫌慢？点右上角，快一倍', at: null } : null;

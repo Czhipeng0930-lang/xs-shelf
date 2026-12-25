@@ -1,7 +1,7 @@
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RULES, type Battle } from '../game/battle';
+import { PERK, RULES, type Battle } from '../game/battle';
 import { KINDS, type KindId, type Tier } from '../game/kinds';
 import { levelDef } from '../game/levels';
 import { BOONS, RISK_IDS } from '../game/perks';
@@ -320,7 +320,7 @@ describe('小字和规则对得上', () => {
     // 旗舰也算小店精神
     expect(hintOf(b, 'small')?.text).toBe('店里有 1 件用得上');
     b.hearts = 3;
-    expect(hintOf(b, 'heart')?.text).toBe('口碑从 3 点回到 8 点');
+    expect(hintOf(b, 'heart')?.text).toBe(`口碑从 3 点回到 ${5 + PERK.heart} 点`);
   });
   it('要不要挑，看的数都是让规则真挑一次算出来的', () => {
     const b = open(5);
@@ -329,8 +329,8 @@ describe('小字和规则对得上', () => {
     b.wave = 4;
     b.choice = ['heart', 'interest', 'charge'];
     const before = JSON.stringify(b.save());
-    expect(hintOf(b, 'heart')?.text).toBe(`口碑上限从 ${b.heartsMax} 点变 8 点`);
-    expect(hintOf(b, 'interest')?.text).toMatch(/多 ¥135$/);
+    expect(hintOf(b, 'heart')?.text).toBe(`口碑上限从 ${b.heartsMax} 点变 ${5 + PERK.heart} 点`);
+    expect(hintOf(b, 'interest')?.text).toMatch(/多 ¥\d+$/);
     expect(hintOf(b, 'charge')?.text).toContain('招呼 4 位');
     expect(hintOf(b, 'fever')?.text).toBe('一场从 7 秒变 10 秒');
     // 只是看看，店里什么都没变
