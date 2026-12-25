@@ -17,8 +17,8 @@ const GOOD = ['jump', 'set', 'shine', 'lucky', 'burst', 'relay', 'thrift', 'word
 export interface Policy {
   /** 不用哪几样 */
   ban?: ('shout' | 'sale' | 'perk' | 'rent' | 'tips' | 'merge' | 'evolve' | 'parcel')[];
-  /** 吆喝怎么喊：随便点一件、挑人多又能卖的、挑好了还等人聚拢 */
-  shout?: 'any' | 'best' | 'wait';
+  /** 吆喝怎么喊：随便点一件、和随便点一样勤但会挑货架、好了就挑一件喊、挑好了还等人聚拢 */
+  shout?: 'any' | 'aim' | 'best' | 'wait';
   /** 有空位就先铺开，铺满了才合 */
   wide?: boolean;
   /** 手上总留这么多钱不花 */
@@ -171,7 +171,10 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
   }
   if (!no('shout') && b.shoutT <= 0 && b.guests.length) {
     const way = how.shout ?? (skill === 'casual' ? 'any' : 'wait');
-    if (way === 'any') {
+    if (way === 'aim') {
+      const { at } = loudest(b);
+      if (at >= 0 && r < 0.4 && b.shout(at)) return;
+    } else if (way === 'any') {
       const own = b.bays.flatMap((s, i) => (s ? [i] : []));
       if (own.length && r < 0.4 && b.shout(own[Math.floor(r * 211) % own.length])) return;
     } else {
@@ -241,7 +244,7 @@ function loudest(b: Battle): { at: number; ears: number } {
   b.bays.forEach((s, i) => {
     if (!s) return;
     const c = { x: b.def.map.bays[i].x + 1, y: b.def.map.bays[i].y + 0.5 };
-    const near = b.guests.filter((g) => Math.hypot(g.x - c.x, g.y - c.y) < b.rangeOf(s.kind, s.tier));
+    const near = b.guests.filter((g) => Math.hypot(g.x - c.x, g.y - c.y) < b.earshot(i));
     if (!near.length) return;
     const each = b.dps(i);
     const v = near.reduce((n, g) => n + Math.min(g.want, (each * (1 - RULES.shoutShare) + mean * RULES.shoutShare) * RULES.shoutGrab) * (0.6 + g.dist / b.length) * (g.heard ? RULES.shoutStale : 1) * (g.bored === s.kind ? RULES.bored : 1), 0) + each * RULES.shout * (RULES.shoutRate - 1) + (s.stun > 0 ? each * 2 : 0);
