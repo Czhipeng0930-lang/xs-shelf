@@ -4,12 +4,12 @@ import { playBot, type Skill } from './bots';
 import { KIND_IDS, KINDS, type KindId, type Tier } from './kinds';
 import { endlessDef, LEVELS, levelDef, waveOf } from './levels';
 import { along, coverage, pathLength } from './maps';
-import { PERK_IDS, PERKS } from './perks';
+import { PERK_IDS, PERKS, type BoonId } from './perks';
 
 const deck: KindId[] = ['snack', 'drink', 'promo'];
 const make = (level = 1, seed = 1) => new Battle({ def: levelDef(level), seed, deck });
 const put = (b: Battle, bay: number, kind: KindId, tier: Tier = 1) => {
-  b.bays[bay] = { id: 1000 + bay, kind, tier, paid: 40, cool: 0, stun: 0, hot: 0, sold: 0, hits: 0 };
+  b.bays[bay] = { id: 1000 + bay, kind, tier, paid: 40, cool: 0, stun: 0, hot: 0, sold: 0, hits: 0, sig: false };
 };
 const run = (b: Battle, seconds: number) => {
   for (let t = 0; t < seconds && !b.over && b.phase !== 'perk'; t += 0.05) b.update(0.05);
@@ -126,7 +126,7 @@ describe('顾客与口碑', () => {
 
   it('大老板走掉扣三点口碑', () => {
     const b = make(5);
-    b.guests.push({ id: 1, kind: 'boss', want: 9, full: 9, dist: b.length, x: 0, y: 0, face: 0, armor: 0, speed: 1, slow: 0, slowT: 0, taste: 0, coins: 1, trick: 9, bump: 0 });
+    b.guests.push({ id: 1, kind: 'boss', want: 9, full: 9, dist: b.length, x: 0, y: 0, face: 0, armor: 0, speed: 1, slow: 0, slowT: 0, taste: 0, coins: 1, trick: 9, bump: 0, stop: 0, extra: false });
     b.update(0.01);
     expect(b.hearts).toBe(2);
   });
@@ -162,6 +162,121 @@ describe('顾客与口碑', () => {
     const go = () => playBot({ def: levelDef(6), seed: 6000, deck: ['snack', 'drink', 'promo', 'chill'] }, 'skilled', 3);
     const [a, b] = [go(), go()];
     expect([a.wave, a.coins, a.hearts, a.served, a.t]).toEqual([b.wave, b.coins, b.hearts, b.served, b.t]);
+  });
+});
+
+describe('变身、小费、小单和冒险', () => {
+  it('旗舰以上加专属本事才能变身，一种一件；合成以后招牌还在', () => {
+    const b = make(1);
+    put(b, 0, 'snack', 2);
+    b.perks = ['snack'];
+    expect(b.ripe(0)).toBe(false);
+    put(b, 0, 'snack', 3);
+    b.perks = [];
+    expect(b.evolve(0)).toBe(false);
+    b.perks = ['snack'];
+    const before = b.powerOf(0);
+    expect(b.evolve(0)).toBe(true);
+    expect(b.powerOf(0)).toBeCloseTo(before * RULES.sig);
+    put(b, 1, 'snack', 3);
+    expect(b.ripe(1)).toBe(false);
+    b.drag(1, 0);
+    expect(b.bays[0]).toMatchObject({ tier: 4, sig: true });
+  });
+
+  it('招呼完的顾客留下小费，扫过去才拿得到，不扫过几秒就没了', () => {
+    const b = make(1);
+    b.wave = 1;
+    b.phase = 'wave';
+    const guest = (id: number) => ({ id, kind: 'normal' as const, want: 0, full: 9, dist: 4, x: 2, y: 2, face: 0, armor: 0, speed: 1, slow: 0, slowT: 0, taste: 0, coins: 10, trick: 9, bump: 0, stop: 0, extra: false });
+    b.guests.push(guest(1), { ...guest(2), want: 9, dist: 1 });
+    b.update(0.01);
+    expect(b.tips).toHaveLength(1);
+    const { x, y } = b.tips[0];
+    expect(b.sweep(x + 3, y)).toBe(0);
+    const coins = b.coins;
+    expect(b.sweep(x + 0.2, y)).toBe(1);
+    expect(b.coins).toBeGreaterThan(coins);
+    b.guests.push(guest(3));
+    b.update(0.01);
+    for (let i = 0; i < 100; i++) b.tips.length && b.update(0.05);
+    expect(b.tips).toHaveLength(0);
+  });
+
+  it('提前叫下一波不会丢掉清场钱；厂家要来的那一波不能提前叫', () => {
+    const b = make(5);
+    b.wave = 1;
+    b.phase = 'wave';
+    expect(b.canCall).toBe(true);
+    expect(b.callBonus).toBeGreaterThanOrEqual(14 + 3);
+    b.wave = Array.from({ length: 8 }, (_, i) => i + 1).find((w) => b.giftDue(w))!;
+    expect(b.canCall).toBe(false);
+  });
+
+  it('厂家来的时候不能拆也不能挪，卡不死', () => {
+    const b = make(1);
+    put(b, 0, 'snack');
+    b.phase = 'gift';
+    expect(b.sell(0)).toBe(false);
+    expect(b.drag(0, 1)).toBe('no');
+  });
+
+  it('冒险牌：代价当场付，口碑不够不给接', () => {
+    const b = make(6);
+    b.phase = 'perk';
+    b.choice = ['jump', 'set', 'word'];
+    b.risk = 'dare';
+    b.hearts = 2;
+    expect(b.gamble()).toBe(false);
+    b.hearts = 5;
+    expect(b.gamble()).toBe(true);
+    expect(b.hearts).toBe(3);
+    expect(b.perks).toEqual(['jump', 'set', 'word']);
+    expect(b.phase).toBe('ready');
+  });
+
+  it('放出话去：下一波多一位老板，伺候好了多挑一次', () => {
+    const b = make(6);
+    b.wave = 4;
+    b.phase = 'perk';
+    b.choice = ['jump', 'set', 'word'];
+    b.risk = 'boast';
+    b.gamble();
+    b.call();
+    for (let t = 0; t < 60 && !b.guests.some((g) => g.extra); t++) {
+      b.guests = b.guests.filter((g) => g.kind === 'boss');
+      b.update(0.5);
+    }
+    const boss = b.guests.find((g) => g.extra)!;
+    expect(boss).toBeTruthy();
+    b.guests = [boss];
+    boss.want = 0;
+    for (let t = 0; t < 40 && !b.halted; t++) {
+      for (const g of b.guests) g.want = 0;
+      b.update(0.5);
+    }
+    expect(b.phase).toBe('perk');
+  });
+
+  it('出货快慢和帧率无关', () => {
+    const sold = (fps: number) => {
+      const b = make(1);
+      put(b, 0, 'drink', 1);
+      b.guests.push({ id: 1, kind: 'normal', want: 1e9, full: 1e9, dist: 4, x: 0, y: 0, face: 0, armor: 0, speed: 0, slow: 0, slowT: 0, taste: 0, coins: 1, trick: 9, bump: 0, stop: 0, extra: false });
+      b.wave = 1;
+      b.phase = 'wave';
+      for (let i = 0; i < fps * 20; i++) b.update(1 / fps);
+      return b.bays[0]!.hits;
+    };
+    expect(Math.abs(sold(30) - sold(120))).toBeLessThanOrEqual(2);
+  });
+
+  it('输了选的帮手，开局就生效', () => {
+    const go = (boon: BoonId) => new Battle({ def: levelDef(3), seed: 1, deck, boon });
+    expect(go('cash').coins).toBe(levelDef(3).coins + 60);
+    expect(go('shelf').bestTier === 3 || go('shelf').bays.some((s) => s?.tier === 3)).toBe(true);
+    expect(go('heart').hearts).toBe(6);
+    expect(go('perk').perks).toHaveLength(1);
   });
 });
 

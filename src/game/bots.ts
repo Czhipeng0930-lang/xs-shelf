@@ -1,5 +1,6 @@
 import { Battle, type Setup } from './battle';
 import { TIER_POWER, type KindId } from './kinds';
+import { RISKS } from './perks';
 import { coverage } from './maps';
 import { createRng } from './rng';
 
@@ -7,12 +8,14 @@ import { createRng } from './rng';
 export type Skill = 'random' | 'casual' | 'skilled';
 
 const REACT: Record<Skill, number> = { random: 1.6, casual: 1.5, skilled: 0.6 };
-const GOOD = ['jump', 'set', 'shine', 'lucky', 'thrift', 'word', 'opening', 'crit', 'interest', 'bigfish', 'last', 'bulk', 'drink', 'promo', 'chill', 'snack', 'fresh', 'ice', 'fever', 'charge', 'single', 'daily', 'refund', 'heart'];
+const SWEEP: Record<Skill, number> = { random: 3, casual: 1.1, skilled: 0.45 };
+const GOOD = ['jump', 'set', 'shine', 'lucky', 'burst', 'relay', 'thrift', 'word', 'opening', 'crit', 'sweep', 'interest', 'cash', 'rush', 'bigfish', 'last', 'bulk', 'drink', 'promo', 'chill', 'snack', 'fresh', 'ice', 'fever', 'echo', 'charge', 'small', 'single', 'daily', 'refund', 'heart'];
 
 export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plead = true): Battle {
   const b = new Battle({ luck: seed * 7717, ...setup });
   const rng = createRng(seed * 7919 + 13);
   let cd = 0.5;
+  let sweepCd = 1;
   const step = 1 / 20;
   let stuck = 0;
   while (!b.over && b.t < limit && stuck < 400) {
@@ -32,12 +35,33 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
         const score = b.choice.map((p) => (p === 'heart' ? (b.hearts <= 2 ? 99 : 1) : 30 - GOOD.indexOf(p)));
         i = score.indexOf(Math.max(...score));
       }
+      if (skill === 'skilled') {
+        // 能凑变身的先拿，冒险只在口碑宽裕时接
+        const now = b.choice.findIndex((p) => b.noteOf(p) === 'now');
+        const soon = b.choice.findIndex((p) => b.noteOf(p) === 'soon');
+        const sigs = b.bays.filter((s) => s?.sig).length;
+        if (b.choice[i] !== 'heart') i = now >= 0 ? now : sigs === 0 && soon >= 0 ? soon : i;
+        if (b.risk && b.risk !== 'loan' && b.hearts - RISKS[b.risk].hearts >= 4 && b.gamble()) {
+          stuck++;
+          continue;
+        }
+      } else if (b.risk && rng.next() < 0.25 && b.gamble()) {
+        stuck++;
+        continue;
+      }
       b.pick(i);
       stuck++;
       continue;
     }
     b.update(step);
     b.events.length = 0;
+    // 手闲着的时候扫一把地上的小费：一次划过一小段
+    sweepCd -= step;
+    if (sweepCd <= 0 && b.tips.length) {
+      sweepCd = SWEEP[skill] * (0.7 + rng.next() * 0.6);
+      const p = b.tips[0];
+      b.sweep(p.x, p.y, 1.2);
+    }
     cd -= step;
     if (cd > 0) continue;
     cd = REACT[skill] * (0.7 + rng.next() * 0.6);
@@ -70,6 +94,10 @@ function pair(b: Battle): [number, number] | null {
 }
 
 export function act(b: Battle, skill: Skill, r: number) {
+  if (skill === 'skilled' || r < 0.5) {
+    const ripe = b.bays.findIndex((_, i) => b.ripe(i));
+    if (ripe >= 0 && b.evolve(ripe)) return;
+  }
   const danger = b.guests.some((g) => g.dist > b.length * 0.7 && g.want > g.full * 0.35);
   const boss = b.guests.some((g) => g.kind === 'boss' && g.dist > 3);
   if (b.fever >= b.feverNeed && (skill === 'casual' ? r < 0.5 : boss || danger)) {

@@ -90,7 +90,7 @@ export function Pause({ b }: { b: Battle }) {
         {b.perks.length > 0 && <div className="owned">{[...new Set(b.perks)].map((p) => <span key={p}><b>{PERKS[p].name}</b>{PERKS[p].desc}</span>)}</div>}
         <button className="btn go big" onClick={() => setPaused(false)}>继续营业</button>
         <div className="btns">
-          <button className="btn wide" onClick={retry}>重新开始</button>
+          <button className="btn wide" onClick={() => retry()}>重新开始</button>
           <button className="btn wide" onClick={toMenu}>回首页</button>
           <button className="btn" onClick={toggleMusic} aria-label="声音开关"><Icon id={music ? 'sound' : 'mute'} /></button>
         </div>
@@ -158,10 +158,10 @@ export function ResultSheet({ b }: { b: Battle }) {
           <button className="btn" onClick={toMenu}>首页</button>
           {go ? (
             <>
-              {r.stars < 3 && <button className="btn" onClick={retry}>再来一次</button>}
+              {r.stars < 3 && <button className="btn" onClick={() => retry()}>再来一次</button>}
               <button className="btn go big wide" onClick={() => start('level', level + 1)}>下一关</button>
             </>
-          ) : <button className="btn go big wide nudge" onClick={retry}>再来一局</button>}
+          ) : <button className="btn go big wide nudge" onClick={() => retry()}>再来一局</button>}
         </div>
       </div>
     </div>

@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { Battle, type Offer } from './battle';
 import { act } from './bots';
-import { KIND_IDS, KINDS, type KindId } from './kinds';
+import { KIND_IDS, KINDS, type GuestKind, type KindId } from './kinds';
 import { endlessDef, levelDef, LEVELS } from './levels';
+import { BOON_IDS, type BoonId } from './perks';
+import { claimQuest } from './quests';
 import { createRng, dailySeed } from './rng';
 import { canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, patchSave, RANK_MAX, rankPrice, reached } from './save';
 
@@ -25,6 +27,12 @@ export interface Result {
   left: number;
   /** 下一局街坊帮衬多少 */
   help: number;
+  /** 输了以后，下一局开局三选一的帮手 */
+  boons: BoonId[];
+  /** 今天第一次打每日：连着第几天、多给几张券 */
+  streak: { days: number; tickets: number } | null;
+  /** 最后走掉的那位还差几成 */
+  short: { kind: GuestKind; part: number } | null;
 }
 
 interface Store {
@@ -44,8 +52,10 @@ interface Store {
   tick: number;
 
   setLevel: (n: number) => void;
-  start: (mode: Mode, level?: number) => void;
-  retry: () => void;
+  start: (mode: Mode, level?: number, boon?: BoonId) => void;
+  retry: (boon?: BoonId) => void;
+  /** 领首页第几个目标 */
+  claim: (slot: number) => number;
   finish: () => void;
   toMenu: () => void;
   setPaused: (p: boolean) => void;
@@ -76,6 +86,42 @@ export function demoBattle(seed: number, level: number): Battle {
   return b;
 }
 
+/** 每日四种货架：保证有一种能打一片、有一种专治大单，免得哪天根本没法打 */
+export function dailyDeck(seed: number): KindId[] {
+  const rng = createRng(seed ^ 0x77);
+  const wide = rng.pick(['promo', 'ice'] as const);
+  const heavy = rng.pick(['bulk', 'fresh', 'snack'] as const);
+  const rest = rng.shuffle(KIND_IDS.filter((k) => k !== wide && k !== heavy)).slice(0, DECK_SIZE - 2);
+  return rng.shuffle([wide, heavy, ...rest]);
+}
+
+const dayOf = (seed: number) => Math.round(Date.UTC(Math.floor(seed / 10000), Math.floor(seed / 100) % 100 - 1, seed % 100) / 86400000);
+
+/** 连着打每日几天了：昨天打过就加一，断一天退一步，不清零 */
+export function nextStreak(last: number, today: number, streak: number): number {
+  if (!last || !streak) return 1;
+  const gap = dayOf(today) - dayOf(last);
+  return gap <= 1 ? streak + 1 : Math.max(1, streak + 1 - 2 * (gap - 1));
+}
+
+/** 一局打完，把数攒进首页目标和图鉴 */
+function bank(b: Battle, waves: number) {
+  const s = getSave();
+  const add = { served: b.served, merges: b.merges, waves, ...b.stats };
+  const counts = { ...s.counts };
+  for (const k of Object.keys(add) as (keyof typeof add)[]) counts[k] = (counts[k] ?? 0) + add[k];
+  const dex = { ...s.dex };
+  for (const x of b.bays) if (x) dex[x.kind] = { tier: Math.max(dex[x.kind]?.tier ?? 0, x.tier), sig: x.sig || !!dex[x.kind]?.sig };
+  patchSave({ counts, dex });
+}
+
+/** 营业到一半就走：该记的纪录、该给的券照样算 */
+function settle(get: () => Store) {
+  const { screen, battle } = get();
+  if (screen !== 'battle' || !battle || (battle.phase !== 'won' && battle.served === 0)) return;
+  get().finish();
+}
+
 export const useStore = create<Store>((set, get) => ({
   screen: 'menu',
   mode: 'level',
@@ -93,24 +139,31 @@ export const useStore = create<Store>((set, get) => ({
     set({ level });
   },
 
-  start(mode, level = get().level) {
+  start(mode, level = get().level, boon) {
+    settle(get);
     const seed = mode === 'level' ? level * 1000 : mode === 'daily' ? dailySeed() : (Math.random() * 0xffffffff) >>> 0;
     const def = mode === 'level' ? levelDef(level) : endlessDef(seed, mode === 'daily');
     let deck = deckNow(mode === 'endless' ? LEVELS.length : level);
     let ranks = getSave().ranks;
     if (mode === 'daily') {
       // 每日挑战人人一样：同一间店、同四种货架，不算熟练度
-      deck = createRng(seed ^ 0x77).shuffle([...KIND_IDS]).slice(0, DECK_SIZE);
+      deck = dailyDeck(seed);
       ranks = Object.fromEntries(deck.map((k) => [k, 3]));
     }
     // 顾客每次一样，方便背板；货和本事每次重抽，局局不同
-    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' ? helpFor(level) : 0 });
+    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' ? helpFor(level) : 0, boon: mode === 'level' ? boon : undefined });
     set({ screen: 'battle', mode, level, battle, result: null, paused: false, holding: null });
     patchSave({ runs: getSave().runs + 1 });
   },
 
-  retry() {
-    get().start(get().mode, get().level);
+  retry(boon) {
+    get().start(get().mode, get().level, boon);
+  },
+
+  claim(slot) {
+    const n = claimQuest(slot);
+    if (n) set({ tick: get().tick + 1 });
+    return n;
   },
 
   finish() {
@@ -126,9 +179,10 @@ export const useStore = create<Store>((set, get) => ({
     let record = false;
     let best = 0;
     let unlock: KindId | null = null;
+    let streak: Result['streak'] = null;
     if (mode === 'level') {
       best = s.stars[level] ?? 0;
-      patchSave({ fails: { ...s.fails, [level]: won ? 0 : (s.fails[level] ?? 0) + 1 } });
+      patchSave({ fails: { ...s.fails, [level]: won ? 0 : (s.fails[level] ?? 0) + (done >= 2 || b.over ? 1 : 0) } });
       if (won) tickets += 6 + Math.max(0, b.stars - best) * 14;
       if (b.stars > best) {
         patchSave({ stars: { ...s.stars, [level]: b.stars } });
@@ -143,12 +197,17 @@ export const useStore = create<Store>((set, get) => ({
         patchSave({ endless: done });
       }
     } else {
-      best = s.daily.seed === b.seed ? s.daily.wave : 0;
-      if (done > best) {
-        record = true;
-        patchSave({ daily: { seed: b.seed, wave: done } });
+      const today = s.daily.seed === b.seed;
+      best = today ? s.daily.wave : 0;
+      const days = today ? s.daily.streak : nextStreak(s.daily.seed, b.seed, s.daily.streak);
+      if (!today) {
+        streak = { days, tickets: 10 + 5 * Math.min(6, days) };
+        tickets += streak.tickets;
       }
+      if (done > best) record = true;
+      patchSave({ daily: { seed: b.seed, wave: Math.max(done, best), streak: days } });
     }
+    bank(b, done);
     patchSave({ tickets: getSave().tickets + tickets });
     const now = decorNow();
     set({
@@ -156,11 +215,14 @@ export const useStore = create<Store>((set, get) => ({
       paused: false,
       holding: null,
       tick: get().tick + 1,
-      result: { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: mode === 'level' && !won ? helpFor(level) : 0 },
+      result: { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: mode === 'level' && !won ? helpFor(level) : 0,
+        boons: mode === 'level' && !won ? createRng((Math.random() * 0xffffffff) >>> 0).shuffle([...BOON_IDS]).slice(0, 3) : [],
+        streak, short: b.lastLeak && { kind: b.lastLeak.kind, part: b.lastLeak.short } },
     });
   },
 
   toMenu() {
+    settle(get);
     const { mode, level, battle } = get();
     const next = mode === 'level' && battle?.phase === 'won' ? Math.min(LEVELS.length, Math.max(level, Math.min(level + 1, reached()))) : level;
     set({ screen: 'menu', battle: null, result: null, paused: false, holding: null, level: next });
@@ -186,11 +248,9 @@ export const useStore = create<Store>((set, get) => ({
       return;
     }
     if (deck.includes(k)) {
-      if (deck.length <= 3) {
-        get().showToast('至少带三种');
-        return;
-      }
-      patchSave({ deck: deck.filter((q) => q !== k) });
+      const others = KIND_IDS.filter((q) => canUse(q, level)).length > deck.length;
+      get().showToast(others ? '点一种没带的，就把它换进来' : '现在只有这几种能带');
+      return;
     } else {
       // 满了就把最早带的那种换下来
       patchSave({ deck: [...(deck.length >= DECK_SIZE ? deck.slice(1) : deck), k] });

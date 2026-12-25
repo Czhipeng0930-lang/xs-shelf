@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canEnter, canUse, getSave, patchSave, reached, reloadSave } from './save';
-import { coachOf, deckNow, useStore } from './store';
+import { questHave, questsNow, questsReady } from './quests';
+import { coachOf, deckNow, nextStreak, useStore } from './store';
 
 const box = new Map<string, string>();
 beforeEach(() => {
@@ -58,6 +59,40 @@ describe('存档与成长', () => {
     patchSave({ tickets: 30 });
     expect(useStore.getState().rankUp('snack')).toBe(true);
     expect(getSave()).toMatchObject({ tickets: 10, ranks: { snack: 1 } });
+  });
+
+  it('首页目标做完能领券，换上来的新目标自带进度', () => {
+    patchSave({ counts: { merges: 20, served: 100, tips: 50, orders: 9 } });
+    expect(questsReady()).toBe(1);
+    const t = getSave().tickets;
+    expect(useStore.getState().claim(1)).toBe(0);
+    expect(useStore.getState().claim(0)).toBe(12);
+    expect(getSave().tickets).toBe(t + 12);
+    const q = questsNow()[0];
+    expect(q.stat).not.toBe('merges');
+    expect(questHave(q)).toBeLessThan(q.need);
+    reloadSave();
+    expect(questsNow()[0]).toEqual(q);
+  });
+
+  it('打到一半回首页，无尽的纪录和券照样记', () => {
+    useStore.getState().start('endless');
+    const b = useStore.getState().battle!;
+    b.wave = 12;
+    b.served = 80;
+    b.phase = 'wave';
+    useStore.getState().toMenu();
+    expect(getSave().endless).toBe(11);
+    expect(getSave().tickets).toBeGreaterThan(20);
+    expect(getSave().counts.served).toBe(80);
+    expect(useStore.getState().screen).toBe('menu');
+  });
+
+  it('每日连着打天数往上加，断一天只退一步', () => {
+    expect(nextStreak(0, 20270101, 0)).toBe(1);
+    expect(nextStreak(20261231, 20270101, 4)).toBe(5);
+    expect(nextStreak(20261230, 20270101, 4)).toBe(3);
+    expect(nextStreak(20261201, 20270101, 4)).toBe(1);
   });
 
   it('坏存档不影响开局', () => {

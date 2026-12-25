@@ -1,5 +1,8 @@
 import { KIND_IDS, KINDS, type KindId } from './kinds';
 import { LEVELS } from './levels';
+import type { Quest, StatId } from './quests';
+
+const STAT_IDS: StatId[] = ['served', 'merges', 'tips', 'golds', 'sigs', 'bosses', 'orders', 'waves'];
 
 const KEY = 'xs-shelf-merge-v1';
 
@@ -14,7 +17,14 @@ export interface SaveData {
   ranks: Partial<Record<KindId, number>>;
   deck: KindId[];
   endless: number;
-  daily: { seed: number; wave: number };
+  /** streak 连着几天打过每日挑战；断一天只退一步，不清零 */
+  daily: { seed: number; wave: number; streak: number };
+  /** 历来攒下的数：招呼了几位、合成几次…… */
+  counts: Partial<Record<StatId, number>>;
+  /** 首页挂着的三个目标 */
+  quests: Quest[];
+  /** 图鉴：每种货架最高到过几级、有没有变过身 */
+  dex: Partial<Record<KindId, { tier: number; sig: boolean }>>;
   runs: number;
   /** 这一关连着输了几次，过了就清掉；输得多，街坊开局多帮衬点钱 */
   fails: Record<number, number>;
@@ -23,7 +33,7 @@ export interface SaveData {
 export const DECK_SIZE = 4;
 export const RANK_MAX = 10;
 
-const empty = (): SaveData => ({ v: 1, music: true, seen: [], stars: {}, tickets: 0, ranks: {}, deck: ['snack', 'drink', 'promo'], endless: 0, daily: { seed: 0, wave: 0 }, runs: 0, fails: {} });
+const empty = (): SaveData => ({ v: 1, music: true, seen: [], stars: {}, tickets: 0, ranks: {}, deck: ['snack', 'drink', 'promo'], endless: 0, daily: { seed: 0, wave: 0, streak: 0 }, counts: {}, quests: [], dex: {}, runs: 0, fails: {} });
 const num = (x: unknown, max = 1e9) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(max, Math.floor(x))) : 0);
 
 function read(): SaveData {
@@ -41,7 +51,10 @@ function read(): SaveData {
     const deck = Array.isArray(d.deck) ? [...new Set(d.deck)].filter((k): k is KindId => k in KINDS) : [];
     if (deck.length >= 3) out.deck = deck.slice(0, DECK_SIZE);
     out.endless = num(d.endless);
-    out.daily = { seed: num(d.daily?.seed), wave: num(d.daily?.wave) };
+    out.daily = { seed: num(d.daily?.seed), wave: num(d.daily?.wave), streak: num(d.daily?.streak, 9999) };
+    for (const k of STAT_IDS) if (d.counts?.[k]) out.counts[k] = num(d.counts[k]);
+    if (Array.isArray(d.quests)) out.quests = d.quests.filter((q) => STAT_IDS.includes(q?.stat) && num(q.need) > 0).map((q) => ({ stat: q.stat, need: num(q.need) }));
+    for (const k of KIND_IDS) if (d.dex?.[k]) out.dex[k] = { tier: num(d.dex[k]!.tier, 5), sig: d.dex[k]!.sig === true };
     out.runs = num(d.runs);
     for (const l of LEVELS) if (d.fails?.[l.id]) out.fails[l.id] = num(d.fails[l.id], 99);
     return out;
