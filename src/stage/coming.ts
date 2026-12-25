@@ -48,9 +48,9 @@ export interface Trick {
   coins?: number;
 }
 export const trickOf = (e: BattleEvent): Trick | null => ((e as { kind: string }).kind === 'trick' ? (e as unknown as Trick) : null);
-/** 使招那一刻冒出来的一句短话 */
+/** 使招那一刻说的一句话，前面接老板的名字 */
 export const trickWord = (t: Trick): string =>
-  ({ corner: '贴封条！吆喝能撕', fresh: `吃腻${t.shelf ? KINDS[t.shelf].name : ''}了`, bulk: '兄弟们，来！', flagship: `抽走 ¥${t.coins ?? 0}` })[t.who];
+  ({ corner: '贴了封条', fresh: `吃腻了${t.shelf ? KINDS[t.shelf].name : ''}`, bulk: '喊来工友', flagship: `抽走 ¥${t.coins ?? 0}` })[t.who];
 /** 老板脚边一直挂着的小字：腻了哪种、攥着你多少钱。没有就是 null */
 export const bossNote = (g: Guest): string | null => {
   const { bored, held } = g as { bored?: KindId | null; held?: number };

@@ -187,7 +187,7 @@ export const BOSS_LOOKS: Record<Theme, BossLook> = {
       g.ball(0.26, 0.26, 0.25, 0, 0.14, 0.02, '#fff', 14, 8);
       g.at(-0.2, 0.42, -0.05, 0.45, () => g.lathe([[0, -0.51, '#fff'], [0.095, -0.51, '#fff'], [0.095, 0.51, '#fff'], [0, 0.51, '#fff']], 0, 0, 0, 10), 1, Math.PI / 2 - 0.12);
     },
-    shirt: '#4a6fa5', pants: '#3d4a5e', hair: '#3b2a20', skin: '#d99a68', color: '#ffb400', sparks: ['#ffcf1f', '#ff6a14', '#ffffff'], icon: 'helmet',
+    shirt: '#4a6fa5', pants: '#3d4a5e', hair: '#3b2a20', skin: '#d99a68', color: '#ff7a14', sparks: ['#ffcf1f', '#ff6a14', '#ffffff'], icon: 'helmet',
   },
   // 旗舰：大股东，排场最大的一位。高金冠、白毛领、拖地的紫红披风，拎着钱袋子
   flagship: {

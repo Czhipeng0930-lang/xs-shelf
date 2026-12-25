@@ -28,6 +28,9 @@ export class Parcel {
   private shade: THREE.Mesh;
   /** 这只箱子一共留几秒、出来几秒了 */
   private life = 1;
+  /** 被手指拎着：正往哪儿走。放下就自己飘回原处 */
+  private hand: { x: number; z: number } | null = null;
+  private high = 0;
   private age = 0;
   private state: 'none' | 'wait' | 'open' | 'gone' = 'none';
   private t = 0;
@@ -100,6 +103,11 @@ export class Parcel {
     this.t = Math.max(0, left);
   }
 
+  /** 拎起来跟着手指走；null 是放回去 */
+  carry(to: { x: number; z: number } | null) {
+    this.hand = to && this.state === 'wait' ? { x: to.x, z: to.z } : null;
+  }
+
   /** 还剩几成时间，给旁边那圈倒计时用；没落地、没箱子是 null */
   get left(): number | null {
     return this.state === 'wait' && this.age > LAND ? Math.min(1, this.t / this.life) : null;
@@ -116,10 +124,13 @@ export class Parcel {
     this.at = null;
     this.state = 'open';
     this.age = 0;
+    this.hand = null;
   }
 
   clear() {
     this.at = null;
+    this.hand = null;
+    this.high = 0;
     this.state = 'none';
     this.group.visible = false;
   }
@@ -128,6 +139,14 @@ export class Parcel {
     if (this.state === 'none') return;
     this.age += dt;
     const a = this.age;
+    const to = this.hand ?? this.at;
+    if (to) {
+      const k = Math.min(1, dt * (this.hand ? 24 : 13));
+      this.group.position.x += (to.x - this.group.position.x) * k;
+      this.group.position.z += (to.z - this.group.position.z) * k;
+    }
+    // 拎着悬在货架上头；放手就落回去
+    this.high += ((this.hand ? 1.35 : 0) - this.high) * Math.min(1, dt * (this.state === 'open' ? 5 : 16));
     let y = 0;
     let sy = 1;
     let size = 1;
@@ -165,7 +184,12 @@ export class Parcel {
       size = Math.max(0, 1 - a / 0.25);
       y = a * 1.2;
     }
-    this.box.position.y = y;
+    if (this.hand) {
+      sy = 1;
+      y = calm ? 0 : Math.sin(clock * 6) * 0.04;
+      turn = calm ? 0.1 : 0.1 + Math.sin(clock * 5) * 0.06;
+    }
+    this.box.position.y = y + this.high;
     this.box.rotation.y = turn;
     const wide = 1 + (1 - sy) * 0.55;
     this.box.scale.set(BIG * size * wide, BIG * size * sy, BIG * size * wide);

@@ -229,7 +229,7 @@ describe('手指按在店里', () => {
 describe('厂家快递', () => {
   /** 规则那边还没合过来，先照约定搭一个：点了就给 1 号货架升一级 */
   const drop = (x: number, y: number) => {
-    const box = b as unknown as { parcel: { x: number; y: number; t: number } | null; unpack: () => boolean };
+    const box = b as unknown as { parcel: { x: number; y: number; t: number } | null; unpack: (bay?: number) => boolean };
     box.parcel = { x, y, t: 8 };
     b.events.push({ kind: 'parcel', x, y } as never);
     box.unpack = () => {
@@ -275,16 +275,56 @@ describe('厂家快递', () => {
     expect(b.shoutT).toBeGreaterThan(0);
   });
 
-  it('从箱子上划过去是扫小费，不是拆', () => {
+  it('拎到哪件货架上就升哪件；升不了的、空地上，放手就回原处', () => {
+    put(0, 'snack', 2);
+    put(1, 'snack', 1);
+    put(2, 'drink', 5);
+    const box = drop(3, 2.5);
+    const got: (number | undefined)[] = [];
+    const open = box.unpack;
+    box.unpack = (bay?: number) => (got.push(bay), open());
+    run(60);
+    const p = lane(3, 2.5);
+    const v = bridge.getView()!;
+    const go = (to: { x: number; y: number }) => {
+      press(p.x, p.y);
+      for (let i = 1; i <= 6; i++) {
+        slide(p.x + ((to.x - p.x) * i) / 6, p.y + ((to.y + 46 - p.y) * i) / 6);
+        run(2);
+      }
+    };
+    // 到顶的那件：不亮，不收
+    go(spot(2, 0));
+    expect(v.gift).toEqual({ over: null });
+    lift(spot(2, 0).x, spot(2, 0).y + 46);
+    expect(v.gift).toBeNull();
+    expect(got).toEqual([]);
+    run(60);
+    const home = v.cellWorld(3, 2.5);
+    expect(Math.hypot(v.parcel.group.position.x - home.x, v.parcel.group.position.z - home.z)).toBeLessThan(0.05);
+    // 拖到最小那件以外的一件：听玩家的
+    go(spot(0, 0));
+    expect(v.gift).toEqual({ over: 0 });
+    lift(spot(0, 0).x, spot(0, 0).y + 46);
+    expect(got).toEqual([0]);
+    expect(box.parcel).toBeNull();
+    run(120);
+    expect(v.parcel.group.visible).toBe(false);
+  });
+
+  it('拎在手里的时候到点收走了，不会卡在手上', () => {
+    put(0, 'snack', 1);
     const box = drop(3, 2.5);
     run(60);
     const p = lane(3, 2.5);
     press(p.x, p.y);
     slide(p.x + 90, p.y);
-    lift(p.x + 90, p.y);
-    expect(box.parcel).not.toBeNull();
+    run(2);
+    expect(bridge.getView()!.gift).not.toBeNull();
     box.parcel = null;
     run(30);
+    expect(bridge.getView()!.gift).toBeNull();
+    lift(p.x + 90, p.y);
     expect(bridge.getView()!.parcel.group.visible).toBe(false);
   });
 });

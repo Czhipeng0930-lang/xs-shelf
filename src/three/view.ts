@@ -76,7 +76,7 @@ const SKY = [
   { sun: '#8398f2', k: 0.9, hemi: '#a09fe2', low: '#a5847c', h: 1.34, env: 0.22, glow: 0.42 },
 ];
 /** 难一档：一整局都是掌灯时分。太阳压得低，红灯笼的光从上面漫下来 */
-const DUSK = { sun: new THREE.Color('#ff9a5e'), hemi: new THREE.Color('#c8a2e6'), low: new THREE.Color('#b0604e') };
+const DUSK = { sun: new THREE.Color('#ff9a5e'), hemi: new THREE.Color('#b094ea'), low: new THREE.Color('#b0604e') };
 
 export interface Hold {
   /** 从哪个货位拿起来的；从卡片拖出来的是 -1 */
@@ -485,16 +485,33 @@ export class ShopView {
     return { x: (x0 + x1) / 2, y: (p.y + q.y) / 2, w: Math.max(150, x1 - x0) };
   }
 
+  /** 老板要是走在最里头那条通道，他在屏幕的横坐标；不在就是 null */
+  get lordAt(): number | null {
+    const g = this.battle?.guests.find((q) => q.kind === 'boss' && q.dist > 0.6 && q.y < 1.4);
+    return g ? this.project(this.cellWorld(g.x, g.y, 1)).x : null;
+  }
+
   /** 店员在门口举喇叭：嗓子歇好了 */
   hail() {
     this.callout = 1.3;
   }
 
-  /** 难一档的打扮：傍晚的光，后墙一排红灯笼，门头一顶金冠 */
+  /** 难一档的打扮：傍晚的光，后墙一排红灯笼，进门口一顶金冠 */
   setHard(on: boolean) {
     if (on === this.hard) return;
     this.hard = on;
     this.shop?.setHard(on);
+  }
+
+  get board() {
+    return this.def!.map.board;
+  }
+
+  /** 货架自己正面偏下的地方：要点它的牌子贴这儿，不压后面那排 */
+  faceOf(bay: number): THREE.Vector3 {
+    const p = this.bayWorld(bay, 0.42);
+    p.z += 0.5;
+    return p;
   }
 
   private fitOf(kind: KindId, sig = false): [number, number, number] {
@@ -610,11 +627,11 @@ export class ShopView {
     mix(a.low, b.low, this.hemi.groundColor);
     this.hemi.intensity = a.h + (b.h - a.h) * f;
     if (this.hard) {
-      this.sun.color.lerp(DUSK.sun, 0.55);
-      this.hemi.color.lerp(DUSK.hemi, 0.6);
+      this.sun.color.lerp(DUSK.sun, 0.6);
+      this.hemi.color.lerp(DUSK.hemi, 0.8);
       this.hemi.groundColor.lerp(DUSK.low, 0.45);
-      this.sun.intensity *= 0.86;
-      this.hemi.intensity *= 0.9;
+      this.sun.intensity *= 0.68;
+      this.hemi.intensity *= 0.84;
     }
     if (this.gold > 0) {
       this.sun.color.lerp(new THREE.Color('#ffc94a'), this.gold * 0.7);
@@ -625,7 +642,7 @@ export class ShopView {
       this.hemi.intensity *= 1 - this.dark * 0.4;
     }
     this.street?.setNight(Math.max(this.hard ? 0.8 : 0, (p - 1.6) / 1.4), this.sun.color, this.hemi.color);
-    this.shop?.setGlow(Math.max(this.hard ? 0.2 : 0, a.glow + (b.glow - a.glow) * f));
+    this.shop?.setGlow(Math.max(this.hard ? 0.3 : 0, a.glow + (b.glow - a.glow) * f));
     this.scene.environmentIntensity = a.env + (b.env - a.env) * f;
   }
 
@@ -656,8 +673,9 @@ export class ShopView {
   /** 一局里头一件璀璨：全店跟着荡一圈，七彩的光从它脚下一圈圈铺到墙根 */
   peakFx(bay: number) {
     const p = this.bayWorld(bay);
+    this.ringWave('rays', p.x, p.z, this.calm ? 4.5 : 8.5, '#d9c8ff', 1.5);
+    if (this.calm) return;
     PRISM.forEach((c, i) => this.ringWave('zone', p.x, p.z, 9 + i * 1.6, c, 0.9, undefined, i * 0.11));
-    this.ringWave('rays', p.x, p.z, 8.5, '#d9c8ff', 1.5);
     const top = this.topOf(bay).y;
     for (let i = 0; i < 40; i++) {
       const a = (i / 40) * Math.PI * 2;
@@ -1431,7 +1449,7 @@ export class ShopView {
       }
       this.sealed.set(bay, t + dt);
       // 徽章飞到了才贴上
-      if (t > 0) this.seals.add(n.x, n.model.height * n.fit[1] * 0.52, n.z + 0.56, n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.05 : 1.7, Math.min(1, t / 0.16));
+      if (t > 0) this.seals.add(n.x, n.model.height * n.fit[1] * 0.52, n.z + 0.56, n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.3 : 1.95, Math.min(1, t / 0.16));
     }
     this.seals.end();
   }

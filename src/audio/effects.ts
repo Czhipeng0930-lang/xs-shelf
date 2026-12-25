@@ -1,5 +1,6 @@
 /** 每个音效是一小串音符。音高全从当前曲子的五声音阶里取，所以怎么叠都不跑调 */
 import type { KindId } from '../game/kinds';
+import type { Theme } from '../game/levels';
 import { climb, scaleOf, step, type Scale } from './scale';
 import { isDrum, type Inst, type Note } from './voices';
 
@@ -43,6 +44,14 @@ const HITS: Record<KindId, { inst: Inst; mate: Inst; low: number; vol: number }>
 const MATE: Partial<Record<Inst, number>> = { marimba: 0.12, pizz: 0.1, wood: 0.16, vibes: 0.07, tom: 0.16, kalimba: 0.1, drop: 0.13, box: 0.06 };
 /** 递货不是乱敲：八下一句，几句轮着来 */
 const TUNES = [[0, 2, 1, 3, 2, 4, 3, 1], [3, 1, 2, 0, 1, 3, 4, 2], [0, 0, 3, 2, 4, 3, 1, 2], [4, 3, 1, 2, 0, 2, 3, 3]];
+
+/** 四位老板各有一小句，进门、使招都用它 */
+function mark(s: Scale, who: Theme, at: number): Note[] {
+  if (who === 'corner') return run(s, 'glass', [[13, at, 0.07], [11, at + 0.05, 0.06], [14, at + 0.1, 0.07], [12, at + 0.16, 0.06], [15, at + 0.24, 0.07]]);
+  if (who === 'fresh') return [...run(s, 'glass', [[10, at, 0.08], [10, at + 0.12, 0.08]]), ...run(s, 'pizz', [[7, at + 0.26, 0.13], [5, at + 0.38, 0.14]])];
+  if (who === 'bulk') return [drum('tom', at, 0.2, 500), drum('tom', at + 0.13, 0.2, 500), drum('tom', at + 0.26, 0.24, 200), ...run(s, 'wood', [[5, at, 0.2], [5, at + 0.13, 0.2], [2, at + 0.26, 0.22]])];
+  return run(s, 'box', [[15, at, 0.1], [13, at + 0.06, 0.1], [12, at + 0.12, 0.1], [10, at + 0.18, 0.1], [8, at + 0.24, 0.11]]);
+}
 
 export const FX = {
   tap: (s: Scale): Effect => ({ prio: 1, notes: [{ inst: 'wood', midi: step(s, 8), at: 0, vol: 0.3 }] }),
@@ -142,8 +151,8 @@ export const FX = {
     ],
   }),
 
-  /** 大老板：三声重脚步，第四声压下来 */
-  alarm: (s: Scale): Effect => ({
+  /** 老板：三声重脚步，第四声压下来；末了各带一句自己的：钥匙响、敲盘子、敲扳手、撒金币 */
+  alarm: (s: Scale, who?: Theme): Effect => ({
     prio: 3,
     duck: [0.12, 1.9],
     clear: 1.4,
@@ -156,6 +165,23 @@ export const FX = {
       drum('kick', 0.78, 0.3),
       drum('crash', 0.78, 0.12),
       ...run(s, 'marimba', [[-1, 1.5, 0.2], [2, 1.62, 0.22]]),
+      ...(who ? mark(s, who, 1.16) : []),
+    ],
+  }),
+
+  /** 老板使招：先一声“哎？”往下滑，再是他那一句 */
+  trick: (s: Scale, who: Theme): Effect => ({ prio: 3, duck: [0.55, 0.7], notes: [...run(s, 'reed', [[5, 0, 0.12], [2, 0.12, 0.13]], 0.12), drum('thud', 0, 0.24), ...mark(s, who, 0.28)] }),
+
+  /** “顶级”牌子盖章：咚一下，两声亮铃；头一件璀璨多一串往天上去的碎光 */
+  top: (s: Scale, peak: boolean): Effect => ({
+    prio: 3,
+    duck: [0.5, peak ? 1.6 : 0.6],
+    notes: [
+      drum('thud', 0, 0.5),
+      drum('clap', 0.01, 0.12),
+      ...run(s, 'marimba', [[0, 0, 0.2]]),
+      ...run(s, 'vibes', [[8, 0.12, 0.14], [10, 0.2, 0.15]]),
+      ...(peak ? [...run(s, 'glass', [8, 10, 12, 13, 15, 17, 18, 20].map((d, i) => [d, 0.34 + i * 0.09, 0.075 - i * 0.004])), ...strum(s, 'vibes', [5, 8, 10, 13], 1.1, 0.1, 0.03)] : []),
     ],
   }),
 
@@ -286,7 +312,8 @@ export function allEffects(): (() => Note[])[] {
     () => (Object.keys(HITS) as KindId[]).flatMap((k) => Array.from({ length: 32 }, (_, i) => FX.hit(s, false, k, 0.9, i).notes).flat()),
     () => Array.from({ length: 12 }, (_, i) => [...FX.sweep(s, i + 1).notes, ...FX.streak(s, i + 1, i === 7).notes]).flat(),
     () => FX.evolve(s).notes,
-    () => FX.alarm(s).notes,
+    () => (['corner', 'fresh', 'bulk', 'flagship'] as const).flatMap((w) => [...FX.alarm(s, w).notes, ...FX.trick(s, w).notes]),
+    () => FX.top(s, true).notes,
     () => FX.upgrade(s, 5).notes,
     () => [FX.shout(s), FX.ready(s), FX.parcel(s), FX.unpack(s), FX.warn(s), ...[2, 3, 4, 5].map((l) => FX.lift(s, l)), FX.lost(s), FX.gold(s), FX.coin(s, true), FX.star(s, 2), FX.order(s), FX.freeze(s), FX.risk(s), FX.bell(s), FX.no(s), FX.over(s), FX.tap(s)].flatMap((e) => e.notes),
   ]);
