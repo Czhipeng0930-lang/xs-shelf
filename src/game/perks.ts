@@ -18,7 +18,7 @@ export interface PerkDef {
 export const PERKS: Record<PerkId, PerkDef> = {
   lucky: { id: 'lucky', name: '厂家直供', desc: '进货有 40% 机会直接来精品', max: 2 },
   jump: { id: 'jump', name: '神来之手', desc: '合成时有 20% 机会连跳一级', max: 2 },
-  interest: { id: 'interest', name: '钱生钱', desc: '清一波多给 ¥30；手上每 ¥40 再给 ¥15，最多 ¥90', max: 1 },
+  interest: { id: 'interest', name: '钱生钱', desc: '清一波多给 ¥30；手上每 ¥40 再给 ¥18，最多 ¥90', max: 1 },
   thrift: { id: 'thrift', name: '老主顾价', desc: '进货涨价慢一半，进一次货送一次换一批', max: 1 },
   refund: { id: 'refund', name: '清仓甩卖', desc: '合掉、拆掉的货架，剩货当场分给身边的人', max: 1 },
   heart: { id: 'heart', name: '好评返场', desc: '口碑加两格并回满；一波不漏再回 1 点', max: 2 },
@@ -61,9 +61,9 @@ export interface RiskDef {
   hearts: number;
 }
 export const RISKS: Record<RiskId, RiskDef> = {
-  dare: { id: 'dare', name: '三样全要', gain: '上面三项本事一起拿', cost: '掉 2 点口碑', hearts: 2 },
+  dare: { id: 'dare', name: '三样全要', gain: '上面三项本事一起拿', cost: '掉 2 点口碑，下一次没得挑', hearts: 2 },
   stake: { id: 'stake', name: '押上招牌', gain: '最高级的两件货架各升一级', cost: '掉 1 点口碑', hearts: 1 },
-  boast: { id: 'boast', name: '放出话去', gain: '伺候好了，连挑两项本事', cost: '下一波多来一位大老板', hearts: 0 },
+  boast: { id: 'boast', name: '放出话去', gain: '伺候好了，连挑两项本事', cost: '下一波多来一位更难缠的大老板', hearts: 0 },
   loan: { id: 'loan', name: '先赊一批', gain: '马上到手一笔钱', cost: '后面进货都贵一成', hearts: 0 },
 };
 export const RISK_IDS = Object.keys(RISKS) as RiskId[];
@@ -73,7 +73,7 @@ export type BoonId = 'cash' | 'shelf' | 'perk' | 'voice' | 'heart' | 'price';
 export const BOONS: Record<BoonId, { name: string; desc: string }> = {
   cash: { name: '街坊凑钱', desc: '开局多 ¥60，每清一波再多 ¥15' },
   shelf: { name: '老店转让', desc: '开局就摆好一件旗舰货架' },
-  perk: { name: '老师傅带路', desc: '开局先送一项专属本事' },
+  perk: { name: '老师傅带路', desc: '开局先送一项专属本事，少带 ¥30' },
   voice: { name: '大嗓门', desc: '这一局吆喝更猛更久，歇得也快' },
   heart: { name: '老街坊撑腰', desc: '这一局多 2 点口碑' },
   price: { name: '批发市场', desc: '头 10 次进货都半价' },

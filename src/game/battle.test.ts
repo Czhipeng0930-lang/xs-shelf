@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Battle, RULES } from './battle';
 import { playBot, type Policy, type Skill } from './bots';
-import { KIND_IDS, KINDS, type KindId, type Tier } from './kinds';
+import { KIND_IDS, KINDS, SIGS, type KindId, type Tier } from './kinds';
 import { demandOf, endlessDef, LEVELS, levelDef, waveOf } from './levels';
 import { along, coverage, pathLength } from './maps';
 import { PERK_IDS, PERKS, type BoonId } from './perks';
@@ -177,7 +177,7 @@ describe('变身、小费、小单和冒险', () => {
     b.perks = ['snack'];
     const before = b.powerOf(0);
     expect(b.evolve(0)).toBe(true);
-    expect(b.powerOf(0)).toBeCloseTo(before * RULES.sig);
+    expect(b.powerOf(0)).toBeCloseTo(before * SIGS.snack.power);
     put(b, 1, 'snack', 3);
     expect(b.ripe(1)).toBe(false);
     b.drag(1, 0);

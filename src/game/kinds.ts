@@ -36,16 +36,17 @@ export const KIND_IDS = Object.keys(KINDS) as KindId[];
 /**
  * 招牌货架：旗舰以上，再加上这种货架的专属本事，就能变身。一种只能有一件。
  * 每种变身换一套打法，不只是加数。
+ * power 是变身以后卖力再乘多少：花样本身不够猛的多给一点。
  */
-export const SIGS: Record<KindId, { name: string; desc: string }> = {
-  snack: { name: '爆米花机', desc: '爆单时爆米花四溅，旁边的人都接到' },
-  drink: { name: '畅饮喷泉', desc: '一次多招呼四位' },
-  promo: { name: '抢购台', desc: '砸中的地方留下抢购圈，路过的都要买' },
-  chill: { name: '冰雪屋', desc: '每冒三次冷气，圈里的人定住一会儿' },
-  bulk: { name: '整车批发', desc: '一箱砸下来，后面四位跟着分' },
-  daily: { name: '会员柜台', desc: '左右邻居再快四成，赚的钱翻倍' },
-  fresh: { name: '试吃专场', desc: '吃上瘾的会带着旁边的人一起上瘾' },
-  ice: { name: '冰淇淋车', desc: '一路传下去，传八位都不减量' },
+export const SIGS: Record<KindId, { name: string; desc: string; power: number }> = {
+  snack: { name: '爆米花机', desc: '爆单时爆米花四溅，旁边的人都接到', power: 1.12 },
+  drink: { name: '畅饮喷泉', desc: '一次多招呼四位', power: 1.35 },
+  promo: { name: '抢购台', desc: '砸中的地方留下抢购圈，路过的都要买', power: 1.05 },
+  chill: { name: '冰雪屋', desc: '每冒三次冷气，圈里的人定住一会儿', power: 1.2 },
+  bulk: { name: '整车批发', desc: '一箱砸下来，后面四位跟着分', power: 1.05 },
+  daily: { name: '会员柜台', desc: '左右邻居再快五成，赚的钱变三倍', power: 1.25 },
+  fresh: { name: '试吃专场', desc: '吃上瘾的会带着旁边的人一起上瘾', power: 1.25 },
+  ice: { name: '冰淇淋车', desc: '一路传下去，传八位都不减量', power: 1.3 },
 };
 export const SIG_TIER = 3;
 
