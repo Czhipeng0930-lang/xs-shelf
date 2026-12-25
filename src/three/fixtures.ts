@@ -87,7 +87,7 @@ const DIM: Record<Look, { shelf: string; hi: string; lo: string }> = {
   2: { shelf: '#a8763f', hi: '#b58a58', lo: '#f2d6ad' },
   3: { shelf: '#124338', hi: '#c9b48a', lo: '#fff0cf' },
   4: { shelf: '#f0c06a', hi: '#ff9f1c', lo: '#ffe79a' },
-  5: { shelf: '#b9a5ee', hi: '#8f78ec', lo: '#e2f6ff' },
+  5: { shelf: '#a48fe2', hi: '#6a52cf', lo: '#b9c8ff' },
 };
 
 const BIG = 1.3;
@@ -166,20 +166,27 @@ function shelfSide(p: Parts, W: number, H: number, zBack: number, dBase: number,
   }
 }
 
-/** 头顶的标志：黄金是皇冠，璀璨是白金底托加一颗大钻石 */
+/** 立着的圆环：竖在 xy 平面里，略微往后仰，俯着看是个完整的圈 */
+export function hoop(g: Geo, x: number, y: number, z: number, R: number, r: number, color: string, tilt = -0.5, seg = 22) {
+  g.at(x, y, z, 0, () => g.lathe([[R - r, -r, color], [R + r, -r, color], [R + r, r, color], [R - r, r, color], [R - r, -r, color]], 0, 0, 0, seg), 1, Math.PI / 2 + tilt);
+}
+
+/** 头顶的标志：黄金是一顶小皇冠；璀璨是一圈光环，中间悬着一颗钻石 */
 export function crown(p: Parts, L: Look, y: number, s: number, z = 0, x = 0) {
   const { m, g } = p;
   if (L === 5) {
-    m.at(x, y, z, 0, () => {
-      m.lathe([[0.17, 0, '#ffeec8'], [0.22, 0.05, '#ffeec8'], [0.15, 0.06, '#c9b4ee']], 0, 0, 0, 12);
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        m.at(Math.sin(a) * 0.2, 0.04, Math.cos(a) * 0.2, a, () => m.lathe([[0.045, 0, '#ffeec8'], [0.008, 0.15, '#ffeec8']], 0, 0, 0, 4), 1, 0.3);
-      }
-    }, s);
-    p.gem = { x, y: y + 0.34 * s, z, s: s * 1.12 };
+    const R = 0.27 * s;
+    const cy = y + R * 0.95;
+    hoop(m, x, cy, z, R, 0.035 * s, '#ffeec8');
+    // 环外八根短芒，远看是一颗星
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      m.at(x, cy, z, 0, () => m.at(Math.sin(a) * R * 1.1, Math.cos(a) * R * 1.1, 0, 0, () => m.lathe([[0.05 * s, 0, '#ffeec8'], [0.004, (i % 2 ? 0.1 : 0.17) * s, '#c9b4ee']], 0, 0, 0, 4), 1, 0, -a), 1, -0.5);
+    }
+    p.gem = { x, y: cy + 0.04 * s, z, s: s * 0.86 };
     return;
   }
+  const k = s * 0.82;
   m.at(x, y, z, 0, () => {
     m.lathe([[0.2, 0, GOLD], [0.21, 0.07, GOLD], [0.18, 0.075, GOLD_DEEP]], 0, 0, 0, 12);
     for (let i = 0; i < 5; i++) {
@@ -188,18 +195,87 @@ export function crown(p: Parts, L: Look, y: number, s: number, z = 0, x = 0) {
       const cz = Math.cos(a) * 0.195;
       m.at(cx, 0.05, cz, a, () => m.lathe([[0.062, 0, GOLD], [0.012, 0.17, GOLD]], 0, 0, 0, 5));
     }
-  }, s);
+  }, k);
   g.at(x, y, z, 0, () => {
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       g.ball(0.034, 0.034, 0.034, Math.sin(a) * 0.195, 0.235, Math.cos(a) * 0.195, '#fff3b8', 7, 5);
     }
     g.ball(0.1, 0.08, 0.1, 0, 0.08, 0, '#ff5a4a', 8, 5, 0, 0.5);
-  }, s);
+  }, k);
 }
 
-/** 灯箱招牌，前后两面都有字 */
+type Crest = 'shell' | 'spire' | 'ice' | 'fort' | 'house' | 'bower' | 'dome';
+
+/** 璀璨才有的骨架：四角水晶柱，加上每种货架自己的顶。剪影一眼就和黄金不同 */
+function regalia(p: Parts, crest: Crest, W: number, D: number, H: number, zc = 0) {
+  const { m, b, g } = p;
+  const P = PAL[5];
+  const X = W / 2;
+  const pillar = (x: number, z: number, h: number, r = 0.075) => {
+    m.lathe([[r * 1.35, 0, P.gold], [r * 1.35, 0.07, P.gold], [r * 0.8, 0.1, P.gold], [r * 0.7, h - 0.02, P.gold], [r * 1.25, h, P.gold]], x, 0, z, 6);
+    g.lathe([[r * 1.05, h, '#8f7bff'], [r * 1.25, h + 0.1, '#b9a8ff'], [0.004, h + 0.32, '#e9f6ff']], x, 0, z, 6);
+  };
+  const tall = crest === 'fort' ? H + 0.12 : crest === 'dome' || crest === 'bower' ? H + 0.05 : H - 0.06;
+  for (const x of [-X, X]) for (const z of [zc - D / 2, zc + D / 2]) pillar(x, z, tall, crest === 'fort' ? 0.11 : 0.075);
+  if (crest === 'shell') {
+    // 高背板：一把打开的扇子
+    for (let i = 0; i < 7; i++) {
+      const u = (i - 3) / 3;
+      const h = 0.62 - Math.abs(u) * 0.26;
+      b.at(u * 0.14, H - 0.05, zc - D * 0.2, 0, () => b.box(0.25, h, 0.05, 0, 0.18, 0, i % 2 ? P.cloth : '#7b62e6', 0.02), 1, -0.18, -u * 1.02);
+      m.at(u * 0.14, H - 0.05, zc - D * 0.2, 0, () => m.ball(0.062, 0.062, 0.062, 0, 0.2 + h, 0, P.gold, 7, 5), 1, -0.18, -u * 1.02);
+    }
+  } else if (crest === 'spire') {
+    // 尖塔顶
+    m.at(0, 0, zc, Math.PI / 4, () => m.lathe([[X * 1.42, H + 0.1, P.gold], [X * 1.42, H + 0.16, P.gold]], 0, 0, 0, 4));
+    b.at(0, 0, zc, Math.PI / 4, () => b.lathe([[X * 1.36, H + 0.16, P.cloth], [X * 0.62, H + 0.34, '#7b62e6'], [X * 0.2, H + 0.62, P.cloth]], 0, 0, 0, 4));
+  } else if (crest === 'ice') {
+    // 一排冰凌
+    for (let i = 0; i < 9; i++) {
+      const u = (i - 4) / 4;
+      const h = [0.62, 0.3, 0.46, 0.24, 0.34][Math.abs(i - 4)];
+      g.lathe([[0.085, H, '#6fb4ff'], [0.07, H + h * 0.4, '#9ed3ff'], [0.004, H + h, '#eafaff']], u * (X - 0.1), 0, zc - D * 0.22, 5);
+    }
+  } else if (crest === 'fort') {
+    // 四座小塔楼，中间一溜垛口
+    for (const x of [-X, X]) for (const z of [zc - D / 2, zc + D / 2]) b.lathe([[0.17, H + 0.1, P.cloth], [0.004, H + 0.42, '#7b62e6']], x, 0, z, 6);
+    for (let i = 0; i < 6; i++) b.box(0.17, 0.16, 0.1, (i - 2.5) * (W / 6.6), H + 0.05, zc - D * 0.3, i % 2 ? '#7b62e6' : P.cloth, 0.015);
+  } else if (crest === 'house') {
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) g.ball(0.05, 0.05, 0.05, s * (X * (0.3 + i * 0.3)), H + 0.62 - i * 0.18, zc + 0.02, P.bulb, 7, 5);
+  } else {
+    // 拱形：两道彩色拱架从一头跨到另一头
+    const n = 14;
+    const top = crest === 'dome' ? 0.62 : 0.8;
+    for (const z of crest === 'dome' ? [zc] : [zc - D * 0.34]) for (let i = 0; i < n; i++) {
+      const a = Math.PI * (i / (n - 1));
+      const x = -Math.cos(a) * X;
+      const y = H * 0.92 + Math.sin(a) * top;
+      m.ball(0.075, 0.075, 0.075, x, y, z, P.gold, 7, 5);
+      if (crest === 'bower' && i % 2) b.ball(0.13, 0.11, 0.13, x, y + 0.06, z, i % 4 === 1 ? '#8f7bff' : '#62c98f', 7, 5);
+      if (crest === 'dome' && i > 0 && i < n - 1) g.ball(0.05, 0.05, 0.05, x, y + 0.1, z, i % 2 ? '#8fe3ff' : '#ffb3e2', 6, 5);
+    }
+  }
+}
+
+/** 顶面的滚边：从上往下看，黄金、璀璨的顶也得是一圈金 */
+function roofTrim(p: Parts, L: Look, W: number, D: number, y: number, zc = 0) {
+  const c = PAL[L].gold;
+  const t = 0.085;
+  for (const s of [-1, 1]) {
+    p.m.box(W, 0.03, t, 0, y, zc + s * (D / 2 - t / 2), c, 0.008);
+    p.m.box(t, 0.03, D, s * (W / 2 - t / 2), y, zc, c, 0.008);
+  }
+  if (L === 4) for (const s of [-1, 1]) p.m.at(s * W * 0.3, y + 0.02, zc - D * 0.06, 0, () => p.m.star(0.13, 0.055, 0.03, '#ffd34d'), 1, -Math.PI / 2);
+}
+
+/** 灯箱招牌：往后仰着，俯着看也是正脸 */
 function sign(p: Parts, L: Look, head: HeadId, W: number, y: number, z: number, h = 0.25) {
+  const lean = -0.62;
+  p.b.at(0, y, z, 0, () => p.m.at(0, y, z, 0, () => p.g.at(0, y, z, 0, () => signFace(p, L, head, W, 0, 0, h), 1, lean), 1, lean), 1, lean);
+}
+
+function signFace(p: Parts, L: Look, head: HeadId, W: number, y: number, z: number, h: number) {
   const C = PAL[L];
   const uv = p.a.head(head, L);
   if (L === 2) {
@@ -213,13 +289,13 @@ function sign(p: Parts, L: Look, head: HeadId, W: number, y: number, z: number, 
   } else if (L >= 4) {
     // 拱形金招牌
     p.m.box(W * 0.94, h + 0.1, 0.1, 0, y - 0.02, z, C.gold, 0.035);
-    p.m.at(0, y + h + 0.06, z, 0, () => {
-      const R = Math.max(0.25, W * 0.2);
+    if (L === 4) p.m.at(0, y + h + 0.06, z, 0, () => {
+      const R = Math.max(0.2, W * 0.15);
       p.m.lathe([[0, -0.045, C.deep], [R, -0.045, C.gold], [R, 0.045, C.gold], [0, 0.045, C.gold]], 0, 0, 0, 22);
     }, 1, Math.PI / 2);
     p.b.box(W * 0.86, h, 0.125, 0, y + 0.03, z, C.cloth, 0, uv, 'b', uv);
     p.g.box(W * 0.9, 0.022, 0.12, 0, y + h + 0.045, z, C.bar);
-    for (const s of [1, -1]) p.m.at(0, y + h + 0.17, z + s * 0.055, s < 0 ? Math.PI : 0, () => p.m.star(0.13, 0.058, 0.045, L === 5 ? '#ffeec8' : '#ffd34d'));
+    if (L === 4) for (const s of [1, -1]) p.m.at(0, y + h + 0.14, z + s * 0.055, s < 0 ? Math.PI : 0, () => p.m.star(0.11, 0.05, 0.045, '#ffd34d'));
   }
 }
 
@@ -233,10 +309,12 @@ function goldPosts(p: Parts, L: Look, xs: number[], zs: number[], H: number) {
 
 function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
   const C = PAL[L];
-  const W = 1.92;
+  // 日用架：窄一点、两边封死、顶上一个尖屋顶，像间小药铺；零食架宽，顶上立两大包薯片
+  const shop = variant === 2 && !double;
+  const W = shop ? 1.5 : 1.92;
   const s = STYLE[L];
-  const H = [1.24, 1.58, 1.64, 1.7][Math.min(3, L - 1)] + (double ? 0 : [0, 0.3, 0.3, 0.3][Math.min(3, L - 1)]);
-  const tiers = (L === 1 ? 3 : 4) + (double || L === 1 ? 0 : 1);
+  const H = shop ? [1.2, 1.42, 1.5, 1.54][Math.min(3, L - 1)] : [1.24, 1.58, 1.64, 1.7][Math.min(3, L - 1)] + (double ? 0 : [0, 0.3, 0.3, 0.3][Math.min(3, L - 1)]);
+  const tiers = (L === 1 ? 3 : 4) + (double || L === 1 || shop ? 0 : 1);
   const names = SETS[variant % 3];
   const head: HeadId = (['休闲零食', '清凉饮料', '日用百货'] as const)[variant % 3];
   const db = double ? 0.41 : 0.62;
@@ -261,9 +339,16 @@ function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
   if (double) shelfSide(p, W, H, 0.02, db - 0.03, du, L, names, tiers, 1);
 
   let top = H;
+  if (shop) return drugstore(p, L, W, H, zc, db, head);
+  if (double) {
+    top = H + 0.5;
+    const bag = GOODS[L % 2 ? 'chips1' : 'chips3'];
+    const k = [2.1, 2, 2, 2.1, 1.9][L - 1];
+    for (const x of [-1, 1]) p.b.at(x * (L === 1 ? 0.5 : W / 2 - 0.2), H + 0.03, L === 5 ? 0.2 : 0.04, -x * 0.22, () => bag.draw(p.b, p.a, 0, 0, 0), k, -0.3);
+  }
   if (L === 2) {
     p.b.box(W + 0.02, 0.05, double ? 0.5 : 0.4, 0, H, double ? 0 : zc + 0.16, '#d29a5b', 0.015);
-    sign(p, 2, head, W, H + 0.12, double ? 0 : zc + 0.06);
+    sign(p, 2, head, double ? 1.32 : W, H + 0.12, double ? 0 : zc + 0.06);
     top = H + 0.42;
   } else if (L === 3) {
     const cd = double ? 0.6 : 0.46;
@@ -271,7 +356,7 @@ function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
     p.b.box(W + 0.06, 0.06, cd, 0, H, cz, '#0f4238', 0.02);
     p.m.box(W + 0.09, 0.028, cd + 0.03, 0, H + 0.016, cz, GOLD_SOFT);
     p.g.box(W + 0.02, 0.016, cd - 0.02, 0, H - 0.014, cz, '#ffdc8c', 0, undefined, '');
-    sign(p, 3, head, W, H + 0.14, double ? 0 : zc + 0.08);
+    sign(p, 3, head, double ? 1.3 : W, H + 0.14, double ? 0 : zc + 0.08);
     top = H + 0.46;
   } else if (L >= 4) {
     const cd = double ? 0.66 : 0.5;
@@ -281,14 +366,72 @@ function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
     p.b.box(W + 0.04, 0.06, cd, 0, H, cz, C.cloth, 0.02);
     p.m.box(W + 0.09, 0.04, cd + 0.05, 0, H + 0.012, cz, C.gold, 0.014);
     p.g.box(W, 0.018, cd - 0.03, 0, H - 0.016, cz, C.bar, 0, undefined, '');
+    roofTrim(p, L, W + 0.02, cd - 0.02, H + 0.052, cz);
     const zs = double ? [db - 0.06, -db + 0.06] : [zc + db - 0.05];
-    goldPosts(p, L, [-W / 2 + 0.03, W / 2 - 0.03], zs, H + 0.06);
+    if (L === 5) regalia(p, 'shell', W - 0.04, depth - 0.06, H, mid);
+    else goldPosts(p, L, [-W / 2 + 0.03, W / 2 - 0.03], zs, H + 0.06);
     for (const x of [-W / 2 + 0.03, W / 2 - 0.03]) p.m.box(0.05, H, 0.07, x, 0.05, zc, C.gold, 0.012);
-    sign(p, L, head, W, H + 0.12, double ? 0 : zc + 0.1, 0.27);
-    crown(p, L, H + 0.12 + 0.27 + 0.4, 0.95, double ? 0 : zc + 0.1);
-    top = H + 1.05;
+    sign(p, L, head, double ? 1.3 : W, H + 0.1, double ? 0.1 : zc + 0.1, 0.25);
+    crown(p, L, H + (L === 5 ? 0.42 : 0.6), 0.9, double ? -0.22 : zc - 0.1);
+    top = H + 0.82;
   }
   return top;
+}
+
+/** 日用架的上半截：山墙尖顶，招牌嵌在里面 */
+function drugstore(p: Parts, L: Look, W: number, H: number, zc: number, db: number, head: HeadId): number {
+  const C = PAL[L];
+  const wall = ['#cdbcf2', '#8e6bd8', '#17554a', C.cloth, C.cloth][L - 1];
+  const roof = ['#8e6bd8', '#5f3fae', '#0f4238', C.dark, '#7b62e6'][L - 1];
+  const D = db + 0.1;
+  const z = zc + D / 2 - 0.03;
+  const g = L >= 3 ? p.m : p.b;
+  const edge = L === 3 ? GOLD_SOFT : L >= 4 ? C.gold : '#fffaf0';
+  for (const s of [-1, 1]) {
+    p.b.box(0.07, H, D, s * (W / 2), 0.02, z, wall, 0.015);
+    if (L >= 3) p.m.box(0.08, H, 0.03, s * (W / 2), 0.02, z + D / 2, edge, 0.01);
+  }
+  // 尖顶：前后两片三角，加两面坡
+  const X = W / 2 + 0.1;
+  const y = H + 0.02;
+  const t = y + 0.46;
+  // 尖顶只盖后半截，前面的货露出来
+  const f = zc + 0.24;
+  const k = z - D / 2;
+  p.b.quad([-X, y, f], [X, y, f], [0.001, t, f], [-0.001, t, f], wall);
+  p.b.quad([X, y, k], [-X, y, k], [-0.001, t, k], [0.001, t, k], wall);
+  for (const s of [-1, 1]) {
+    const a: [number, number, number] = [s * (X + 0.04), y - 0.02, f + 0.05];
+    const b: [number, number, number] = [0, t + 0.03, f + 0.05];
+    const c: [number, number, number] = [0, t + 0.03, k - 0.03];
+    const d: [number, number, number] = [s * (X + 0.04), y - 0.02, k - 0.03];
+    if (s > 0) p.b.quad(a, d, c, b, roof);
+    else p.b.quad(d, a, b, c, roof);
+    g.at(s * X * 0.5, (y + t) / 2 + 0.03, f + 0.055, 0, () => g.box(Math.hypot(X, t - y) + 0.06, 0.06, 0.06, 0, -0.03, 0, edge, 0.015), 1, 0, -s * Math.atan2(t - y, X));
+  }
+  g.box(W + 0.24, 0.055, 0.08, 0, y - 0.045, f + 0.02, edge, 0.015);
+  if (L === 1) {
+    // 一个白圆牌，中间是颗星
+    p.b.at(0, y + 0.22, f + 0.01, 0, () => p.b.lathe([[0.15, 0, '#fffaf0'], [0.15, 0.03, '#fffaf0'], [0, 0.031, '#fffaf0']], 0, 0, 0, 16), 1, Math.PI / 2);
+    p.b.at(0, y + 0.22, f + 0.045, 0, () => p.b.star(0.11, 0.05, 0.02, '#8e6bd8'));
+    return t;
+  }
+  const uv = p.a.head(head, L);
+  const h = 0.2;
+  g.at(0, y + 0.03, f + 0.05, 0, () => g.box(1.16, h + 0.06, 0.05, 0, -0.03, 0, edge, 0.02), 1, -0.5);
+  p.b.at(0, y + 0.03, f + 0.05, 0, () => p.b.box(1.08, h, 0.07, 0, 0, 0, '#ffffff', 0, uv), 1, -0.5);
+  if (L >= 3) p.g.box(W + 0.1, 0.02, 0.04, 0, y - 0.07, f, L === 3 ? '#ffdc8c' : C.bar, 0, undefined, '');
+  if (L === 4) {
+    goldPosts(p, L, [-W / 2 - 0.02, W / 2 + 0.02], [z + D / 2], H - 0.02);
+    crown(p, L, t - 0.02, 0.85, z);
+    return t + 0.3;
+  }
+  if (L === 5) {
+    regalia(p, 'house', W + 0.12, D + 0.06, H - 0.1, z);
+    crown(p, L, t - 0.04, 0.9, z);
+    return t + 0.42;
+  }
+  return t + 0.05;
 }
 
 function endcap(p: Parts, L: Look, variant: number): number {
@@ -321,63 +464,147 @@ function endcap(p: Parts, L: Look, variant: number): number {
   }
   p.m.box(W + 0.05, 0.035, 0.77, 0, 0.05, 0, C.gold, 0.012);
   p.b.box(W + 0.02, 0.06, 0.7, 0, H + 0.1, -0.03, C.cloth, 0.02);
-  p.m.box(W + 0.07, 0.04, 0.74, 0, H + 0.112, -0.03, C.gold, 0.014);
+  p.m.box(W + 0.07, 0.035, 0.74, 0, H + 0.105, -0.03, C.gold, 0.014);
+  if (L === 4) roofTrim(p, L, W, 0.68, H + 0.152, -0.03);
+  if (L === 5) {
+    regalia(p, 'spire', W + 0.02, 0.7, H, -0.03);
+    p.m.at(0, H + 0.12, 0.38, 0, () => p.m.box(W * 1.06, 0.25, 0.05, 0, -0.03, 0, C.gold, 0.02), 1, -0.45);
+    p.b.at(0, H + 0.12, 0.38, 0, () => p.b.box(W * 0.98, 0.19, 0.075, 0, 0, 0, C.cloth, 0, p.a.head(head, 5)), 1, -0.45);
+    crown(p, L, H + 0.56, 0.78, -0.03);
+    return H + 0.95;
+  }
   goldPosts(p, L, [-W / 2 + 0.03, W / 2 - 0.03], [0.3], H + 0.14);
-  sign(p, L, head, W * 1.02, H + 0.22, 0.05, 0.19);
-  crown(p, L, H + 0.68, 0.8, 0.05);
-  return H + 0.95;
+  sign(p, L, head, W * 1.02, H + 0.2, 0.05, 0.19);
+  crown(p, L, H + 0.5, 0.74, -0.22);
+  return H + 0.76;
+}
+
+/** 朝天仰着的爆炸牌：从上往下看也是一张正脸 */
+function burst(p: Parts, L: Look, x: number, y: number, z: number, R: number, tilt: number) {
+  const spikes = L === 1 ? 9 : 12;
+  const edge = ['#ffd23f', '#ffd23f', GOLD_SOFT, GOLD, '#ffeec8'][L - 1];
+  const back = ['#e4402f', '#e4402f', '#17554a', '#7d1a2c', '#4a35b4'][L - 1];
+  const eg = L >= 3 ? p.m : p.b;
+  eg.at(x, y, z, 0, () => eg.at(0, 0, 0, 0, () => eg.star(R, R * 0.78, 0.03, edge, spikes)), 1, tilt);
+  p.b.at(x, y, z, 0, () => p.b.at(0, 0, 0.02, 0.0, () => p.b.star(R * 0.86, R * 0.7, 0.03, back, spikes)), 1, tilt);
+  // 贴图里“特价”那个圆，只取圆心一块
+  const { u0, u1, v0, v1 } = p.a.sale;
+  const cut = { u0: u0 + (u1 - u0) * 0.1, u1: u0 + (u1 - u0) * 0.9, v0: v0 + (v1 - v0) * 0.33, v1: v0 + (v1 - v0) * 0.86 };
+  const q = R * 0.62;
+  p.b.at(x, y, z, 0, () => {
+    const n = 16;
+    const at = (i: number): [number, number, number] => [Math.sin((i / n) * Math.PI * 2) * q, Math.cos((i / n) * Math.PI * 2) * q, 0.062];
+    const uv = (i: number): [number, number] => [(cut.u0 + cut.u1) / 2 + (Math.sin((i / n) * Math.PI * 2) * (cut.u1 - cut.u0)) / 2, (cut.v0 + cut.v1) / 2 + (Math.cos((i / n) * Math.PI * 2) * (cut.v1 - cut.v0)) / 2];
+    const c = p.b.vert([0, 0, 0.062], [0, 0, 1], (cut.u0 + cut.u1) / 2, (cut.v0 + cut.v1) / 2, [1, 1, 1]);
+    const ring = Array.from({ length: n + 1 }, (_, i) => p.b.vert(at(i), [0, 0, 1], uv(i)[0], uv(i)[1], [1, 1, 1]));
+    for (let i = 0; i < n; i++) p.b.idx.push(c, ring[i + 1], ring[i]);
+  }, 1, tilt);
 }
 
 function promo(p: Parts, L: Look, variant: number): number {
   const C = PAL[L];
   const id: GoodId = (['can1', 'can2', 'can3'] as const)[variant % 3];
   const good = GOODS[id];
-  let y = 0.12;
+  const k = 1.18;
+  // 罐头盖子上一枚彩色瓶盖：俯着看不再是一片灰
+  const caps = [['#ff6a4d', '#fff3dc'], ['#ff5a3c', '#ffd23f'], ['#2fa884', '#ffe3a3'], ['#ffc62e', '#e0322a'], ['#b9a4ff', '#8fe3ff']][L - 1];
+  const can = (x: number, y: number, z: number, r: number, c: number) => p.goods.push({
+    order: r * 20 + p.rng.next() * 12,
+    fn: (g) => {
+      g.at(x, y, z, 0, () => good.draw(g, p.a, 0, 0, 0), k);
+      g.lathe([[0.05, good.h * k - 0.004, caps[c % 2]], [0.045, good.h * k + 0.012, caps[c % 2]], [0, good.h * k + 0.013, caps[c % 2]]], x, y, z, 8);
+    },
+  });
+  const step = 0.16;
+  const h = good.h * k;
+  const square = (y: number, rows: number, from: number) => {
+    for (let r = 0; r < rows; r++) {
+      const n = from - r;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) can((i - (n - 1) / 2) * step, y + r * h, (j - (n - 1) / 2) * step, r, i + j + r);
+    }
+  };
+  const round = (y: number, r0: number, r: number, c: number) => {
+    const n = Math.max(1, Math.floor((r0 * Math.PI * 2) / step));
+    for (let i = 0; i < n; i++) can(Math.sin((i / n) * Math.PI * 2) * r0, y, Math.cos((i / n) * Math.PI * 2) * r0, r, i + c);
+  };
   if (L === 1) {
-    // 木托盘
+    // 木托盘上随手一堆，插块纸牌
     for (const z of [-0.3, 0, 0.3]) p.b.box(0.78, 0.05, 0.12, 0, 0.06, z, '#c9a678');
     for (const x of [-0.3, 0, 0.3]) p.b.box(0.1, 0.06, 0.74, x, 0, 0, '#b08d5e');
-  } else if (L === 2) {
-    p.b.box(0.84, 0.16, 0.84, 0, 0, 0, '#ef5a4c', 0.03);
-    p.b.box(0.8, 0.03, 0.8, 0, 0.16, 0, '#fff0cf', 0.01);
-    y = 0.19;
-  } else {
-    const c1 = L === 3 ? '#17554a' : C.cloth;
-    const lathe = (g: Geo, pr: [number, number, string][]) => g.lathe(pr, 0, 0, 0, 20);
-    lathe(p.b, [[0.45, 0, c1], [0.45, 0.16, c1], [0, 0.16, c1]]);
-    lathe(p.m, [[0.462, 0.1, C.gold], [0.462, 0.17, C.gold], [0.4, 0.172, C.gold]]);
-    lathe(p.g, [[0.468, 0.03, C.bar], [0.468, 0.055, C.bar]]);
-    y = 0.172;
+    square(0.12, 2, 5);
+    burst(p, 1, 0, 0.12 + 2 * h + 0.16, 0.1, 0.26, -0.8);
+    return 0.12 + 2 * h + 0.36;
   }
-  const n0 = 5;
-  const rows = L === 1 ? 3 : 5;
-  const step = 0.16;
-  for (let r = 0; r < rows; r++) {
-    const n = n0 - r;
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const x = (i - (n - 1) / 2) * step;
-      const z = (j - (n - 1) / 2) * step;
-      const yy = y + r * good.h * 1.18;
-      p.goods.push({ order: r * 20 + p.rng.next() * 12, fn: (g) => g.at(x, yy, z, 0, () => good.draw(g, p.a, 0, 0, 0), 1.18) });
+  if (L === 2) {
+    // 红箱子上的方塔，两面小旗
+    p.b.box(0.92, 0.2, 0.92, 0, 0, 0, '#e4402f', 0.03);
+    for (let i = 0; i < 5; i++) p.b.box(0.1, 0.19, 0.93, (i - 2) * 0.185, 0.005, 0, i % 2 ? '#e4402f' : '#fff0cf');
+    p.b.box(0.94, 0.03, 0.94, 0, 0.2, 0, '#ffd23f', 0.01);
+    square(0.23, 4, 5);
+    const y = 0.23 + 4 * h;
+    for (const s of [-1, 1]) {
+      p.b.box(0.025, 0.95, 0.025, s * 0.43, 0.2, -0.4, '#fff0cf');
+      p.b.quad([s * 0.43, 0.9, -0.4], [s * 0.43 + s * 0.26, 1.0, -0.36], [s * 0.43 + s * 0.26, 1.02, -0.36], [s * 0.43, 1.14, -0.4], '#ffd23f');
+      p.b.quad([s * 0.43, 1.14, -0.402], [s * 0.69, 1.02, -0.362], [s * 0.69, 1.0, -0.362], [s * 0.43, 0.9, -0.402], '#ffd23f');
     }
+    burst(p, 2, 0, y + 0.12, 0.04, 0.33, -0.8);
+    return y + 0.4;
   }
-  const top = y + rows * good.h * 1.18;
-  if (L === 1) return top;
-  const poleY = top + 0.02;
-  const pole = L === 2 ? p.b : p.m;
-  pole.box(0.03, 0.34 + rows * 0.02, 0.03, 0, poleY - 0.05, 0, L === 2 ? '#e8e3d8' : C.gold);
-  const sy = poleY + 0.2;
-  if (L >= 3) p.m.box(0.42, 0.52, 0.05, 0, sy - 0.03, 0, C.gold, 0.02);
-  p.b.box(0.345, 0.46, L >= 3 ? 0.066 : 0.03, 0, sy, 0, '#e4402f', 0, p.a.sale, 'b', p.a.sale);
-  if (L >= 4) {
-    crown(p, L, sy + 0.5, 0.75);
+  // 旗舰往上是一层层的圆台，像婚礼蛋糕；层数和花样一级比一级多
+  const cake = (r: number, y: number, t: number, c: string) => {
+    p.b.lathe([[r, y, c], [r, y + t, c], [0, y + t, c]], 0, 0, 0, 22);
+    p.m.lathe([[r + 0.012, y + t - 0.055, C.gold], [r + 0.016, y + t + 0.008, C.gold], [r - 0.05, y + t + 0.01, C.gold]], 0, 0, 0, 22);
+    p.g.lathe([[r + 0.016, y + 0.025, C.bar], [r + 0.016, y + 0.05, C.bar]], 0, 0, 0, 22);
+  };
+  const c1 = C.cloth;
+  if (L === 3) {
+    cake(0.56, 0, 0.16, c1);
+    round(0.17, 0.46, 0, 0);
+    round(0.17 + h, 0.46, 1, 1);
+    cake(0.37, 0.17, 2 * h + 0.03, c1);
+    round(0.2 + 2 * h, 0.27, 2, 0);
+    round(0.2 + 2 * h, 0.1, 2, 1);
+    burst(p, 3, 0, 0.2 + 3 * h + 0.2, 0.06, 0.36, -0.8);
+    return 0.2 + 3 * h + 0.5;
+  }
+  if (L === 4) {
+    cake(0.64, 0, 0.13, c1);
+    round(0.14, 0.54, 0, 0);
+    cake(0.45, 0.14, h + 0.05, c1);
+    round(0.19 + h, 0.36, 1, 1);
+    cake(0.27, 0.19 + h, h + 0.05, c1);
+    round(0.24 + 2 * h, 0.17, 2, 0);
+    const y = 0.24 + 3 * h;
+    p.m.lathe([[0.05, 0.24 + 2 * h, C.gold], [0.05, y + 0.12, C.gold]], 0, 0, 0, 8);
+    burst(p, 4, 0, y + 0.22, 0.08, 0.4, -0.75);
+    crown(p, L, y + 0.5, 0.8, -0.12);
     for (let i = 0; i < 4; i++) {
       const a = Math.PI / 4 + (i * Math.PI) / 2;
-      p.m.at(Math.sin(a) * 0.56, 0, Math.cos(a) * 0.56, 0, () => p.m.lathe([[0.06, 0, C.gold], [0.03, 0.05, C.gold], [0.025, 0.42, C.gold], [0.05, 0.45, C.gold]], 0, 0, 0, 8));
-      p.g.ball(0.055, 0.055, 0.055, Math.sin(a) * 0.56, 0.5, Math.cos(a) * 0.56, C.bulb, 8, 6);
+      const x = Math.sin(a) * 0.72;
+      const z = Math.cos(a) * 0.6;
+      p.m.lathe([[0.06, 0, C.gold], [0.03, 0.05, C.gold], [0.025, 0.42, C.gold], [0.05, 0.45, C.gold]], x, 0, z, 8);
+      p.g.ball(0.06, 0.06, 0.06, x, 0.5, z, C.bulb, 8, 6);
     }
+    return y + 0.72;
   }
-  return sy + (L >= 4 ? 0.8 : 0.5);
+  // 璀璨：悬空的光环托着罐头转，一圈套一圈
+  cake(0.6, 0, 0.13, c1);
+  round(0.14, 0.5, 0, 0);
+  cake(0.38, 0.14, h + 0.05, '#7b62e6');
+  round(0.19 + h, 0.28, 1, 1);
+  for (const [r, y, c] of [[0.74, 0.44, '#8fe3ff'], [0.56, 0.82, '#ffb3e2'], [0.38, 1.12, '#ffe58a']] as const) {
+    p.m.lathe([[r - 0.045, y - 0.03, C.gold], [r + 0.045, y - 0.03, C.gold], [r + 0.045, y + 0.03, C.gold], [r - 0.045, y + 0.03, C.gold], [r - 0.045, y - 0.03, C.gold]], 0, 0, 0, 26);
+    for (let i = 0; i < 10; i++) p.g.ball(0.04, 0.04, 0.04, Math.sin((i / 10) * 6.283) * r, y + 0.05, Math.cos((i / 10) * 6.283) * r, c, 6, 5);
+  }
+  p.m.lathe([[0.06, 0.19 + h, C.gold], [0.045, 1.1, C.gold]], 0, 0, 0, 8);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    p.m.box(Math.abs(Math.sin(a)) > 0.5 ? 1.1 : 0.03, 0.025, Math.abs(Math.sin(a)) > 0.5 ? 0.03 : 1.1, 0, 0.81, 0, C.gold);
+  }
+  round(0.86, 0.24, 2, 0);
+  burst(p, 5, 0, 1.2, 0.3, 0.36, -0.75);
+  crown(p, L, 1.28, 0.95, -0.1);
+  return 1.75;
 }
 
 function chiller(p: Parts, L: Look): number {
@@ -393,7 +620,7 @@ function chiller(p: Parts, L: Look): number {
   p.b.box(W, 0.2, D, 0, 0, 0, body, 0.025);
   p.b.box(W, 0.1, D, 0, H - 0.06, 0, body, 0.03);
   for (let i = 0; i < 4; i++) p.b.box(W - 0.34, 0.014, 0.01, 0, 0.05 + i * 0.032, D / 2, L === 1 ? '#aab5b8' : '#7e8a88');
-  p.g.box(W - 0.13, H - 0.28, 0.02, 0, 0.2, -D / 2 + 0.07, L === 4 ? '#fff2c2' : '#d9f4fb');
+  p.g.box(W - 0.13, H - 0.28, 0.02, 0, 0.2, -D / 2 + 0.07, L === 4 ? '#ffe6a0' : L === 5 ? '#a9b6ff' : '#d9f4fb');
   const names: GoodId[] = ['milk1', 'juice', 'can1', 'milk2', 'soda', 'tea', 'can3', 'grape'];
   const tiers = 4;
   const gap = (H - 0.3) / tiers;
@@ -415,17 +642,21 @@ function chiller(p: Parts, L: Look): number {
     p.b.box(W - 0.2, 0.14, 0.05, 0, H - 0.1, D / 2 - 0.02, '#8fc6d2');
     return H;
   }
-  sign(p, L, '冷藏鲜饮', W, H + 0.08, D / 2 - 0.12, 0.23);
+  sign(p, L, '冷藏鲜饮', L === 5 ? 1.5 : W, H + 0.08, D / 2 - 0.12, 0.23);
   if (L === 3) {
-    p.m.box(W + 0.04, 0.03, D + 0.03, 0, H + 0.02, 0, GOLD_SOFT);
+    p.m.box(W + 0.04, 0.03, D + 0.03, 0, H, 0, GOLD_SOFT);
     p.g.box(W, 0.016, D + 0.005, 0, H - 0.075, 0, '#ffdc8c');
   }
   if (L >= 4) {
-    p.m.box(W + 0.06, 0.04, D + 0.05, 0, H + 0.02, 0, C.gold, 0.014);
+    // 金边只包一圈，顶面还是深色，不然一大片反白
+    p.m.box(W + 0.06, 0.05, D + 0.05, 0, H - 0.03, 0, C.gold, 0.014);
+    p.b.box(W - 0.02, 0.05, D - 0.04, 0, H + 0.0, 0, C.cloth, 0.015);
+    roofTrim(p, L, W, D - 0.02, H + 0.042);
     p.m.box(W + 0.06, 0.04, D + 0.05, 0, 0.05, 0, C.gold, 0.014);
-    goldPosts(p, L, [-W / 2 + 0.01, W / 2 - 0.01], [D / 2 - 0.02], H + 0.04);
-    crown(p, L, H + 0.7, 0.95, D / 2 - 0.12);
-    return H + 1;
+    if (L === 5) regalia(p, 'ice', W, D - 0.02, H + 0.03);
+    else goldPosts(p, L, [-W / 2 + 0.01, W / 2 - 0.01], [D / 2 - 0.02], H + 0.04);
+    crown(p, L, H + (L === 5 ? 0.38 : 0.56), 0.88, L === 5 ? -0.2 : -0.02);
+    return H + 0.8;
   }
   return H + 0.42;
 }
@@ -495,10 +726,12 @@ function warehouse(p: Parts, L: Look, variant: number): number {
   p.b.box(W + 0.04, 0.07, D * 0.86, 0, H + 0.04, -0.03, C.cloth, 0.02);
   p.m.box(W + 0.09, 0.045, D * 0.86 + 0.05, 0, H + 0.055, -0.03, C.gold, 0.014);
   p.g.box(W, 0.018, D * 0.84, 0, H + 0.022, -0.03, C.bar, 0, undefined, '');
-  for (const x of [-W / 2 + 0.05, W / 2 - 0.05]) p.g.ball(0.07, 0.07, 0.07, x, H + 0.2, D / 2 - 0.08, C.bulb, 8, 6);
-  sign(p, L, '量贩仓储', 2, H + 0.18, 0.1, 0.29);
-  crown(p, L, H + 0.87, 1.05, 0.1);
-  return H + 1.12;
+  roofTrim(p, L, W + 0.02, D * 0.84, H + 0.1, -0.03);
+  if (L === 5) regalia(p, 'fort', W - 0.06, D - 0.06, H + 0.08);
+  else for (const x of [-W / 2 + 0.05, W / 2 - 0.05]) p.g.ball(0.07, 0.07, 0.07, x, H + 0.2, D / 2 - 0.08, C.bulb, 8, 6);
+  sign(p, L, '量贩仓储', 2, H + 0.16, 0.1, 0.29);
+  crown(p, L, H + (L === 5 ? 0.5 : 0.68), 1.0, -0.26);
+  return H + 0.95;
 }
 
 /** 卧式冰柜：矮柜敞口，冻品标签朝上，从高处看一目了然 */
@@ -557,9 +790,10 @@ function freezer(p: Parts, L: Look, variant: number): number {
   }
   p.m.box(W - 0.1, 0.045, 0.06, 0, top - 0.02, 0, C.gold, 0.012);
   p.g.box(W - 0.24, 0.02, 0.07, 0, top - 0.05, 0, C.bar, 0, undefined, '');
-  sign(p, L, '冰爽冻品', W * 0.98, top + 0.06, 0, 0.24);
-  crown(p, L, top + 0.7, 0.9);
-  return top + 0.95;
+  sign(p, L, '冰爽冻品', L === 5 ? 1.35 : W * 0.98, top + 0.06, 0, 0.24);
+  if (L === 5) regalia(p, 'dome', W, D - 0.04, H + 0.3);
+  crown(p, L, top + (L === 5 ? 0.36 : 0.52), 0.85, -0.3);
+  return top + 0.78;
 }
 
 /** 一只斜放的果蔬箱，朝 +z */
@@ -658,8 +892,9 @@ function produce(p: Parts, L: Look, variant: number): number {
   }
   p.g.box(S - 0.3, 0.022, 0.08, 0, top - 0.04, 0, C.bar, 0, undefined, '');
   sign(p, L, '生鲜果蔬', S * 0.98, top, 0, 0.3);
-  crown(p, L, top + 0.72, 1.05);
-  return top + 0.98;
+  if (L === 5) regalia(p, 'bower', S - 0.04, S - 0.06, top - 0.35);
+  crown(p, L, top + (L === 5 ? 0.36 : 0.6), 1.0, -0.36);
+  return top + 0.85;
 }
 
 function checkout(p: Parts): number {

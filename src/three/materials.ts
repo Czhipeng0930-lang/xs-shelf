@@ -26,11 +26,11 @@ function prism(m: THREE.Material, body: string) {
 export function makeMaterials(a: Atlas): Materials {
   return {
     pearl: prism(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.35, envMapIntensity: 0.9, emissive: '#ffdca0', emissiveIntensity: 0.14, shadowSide: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.35, envMapIntensity: 0.6, emissive: '#ffdca0', emissiveIntensity: 0.06, shadowSide: THREE.DoubleSide }),
       `float w = vAt.x * 0.55 + vAt.y * 0.8 - uShine * 0.22;
        vec3 pr = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.36, 0.68) + w));
        outgoingLight = mix(outgoingLight, outgoingLight * (0.5 + 0.8 * pr), 0.6);
-       outgoingLight += vec3(0.9, 0.95, 1.0) * pow(max(0.0, sin(6.2832 * (vAt.x * 0.3 + vAt.y * 0.22 - uShine * 0.32))), 26.0) * 0.8;`,
+       outgoingLight += vec3(0.9, 0.95, 1.0) * pow(max(0.0, sin(6.2832 * (vAt.x * 0.3 + vAt.y * 0.22 - uShine * 0.32))), 26.0) * 0.45;`,
     ) as THREE.MeshStandardMaterial,
     gem: prism(
       new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
@@ -43,7 +43,7 @@ export function makeMaterials(a: Atlas): Materials {
   };
 }
 
-/** 一间小影棚：天光 + 两块柔光板，给金属件反光用；只算一次 */
+/** 一间小影棚：天光 + 两块柔光板，给金属件反光用；只算一次。反光本来就是糊的，64 见方够用，开机快一大截 */
 export function makeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const scene = new THREE.Scene();
   const sky = new THREE.Mesh(
@@ -67,7 +67,7 @@ export function makeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   panel(-6, 3, 2, 2, 6, 4);
   panel(0, 6, -5, 6, 2, 3);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(scene, 0.03).texture;
+  const tex = pmrem.fromScene(scene, 0.03, 0.1, 100, { size: 64 }).texture;
   pmrem.dispose();
   return tex;
 }

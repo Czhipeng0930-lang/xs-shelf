@@ -28,6 +28,16 @@ export class Tempo {
   private len = 1;
   private depth = 1;
   private bigT = 0;
+  private waitT = 0;
+
+  /** 生意停几拍、画面照走：变身的时候用 */
+  wait(seconds: number) {
+    if (!this.calm) this.waitT = seconds;
+  }
+
+  get held() {
+    return this.waitT > 0;
+  }
 
   /** 顿一下 */
   hit(seconds: number) {
@@ -49,12 +59,13 @@ export class Tempo {
   }
 
   reset() {
-    this.stop = this.slowT = this.bigT = 0;
+    this.stop = this.slowT = this.bigT = this.waitT = 0;
   }
 
   /** 真实过了 real 秒，这一帧时间走几倍 */
   rate(real: number): number {
     this.bigT = Math.max(0, this.bigT - real);
+    this.waitT = Math.max(0, this.waitT - real);
     if (this.stop > 0) {
       this.stop -= real;
       return 0.02;

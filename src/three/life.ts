@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import type { Theme } from '../game/levels';
 import type { Board } from '../game/types';
 import { Geo } from './geo';
+import { frontOf } from './street';
 
 const BIRDS = 3;
+const CARS = 3;
 
 /** 店门口的小动静：晃着的灯笼、墙头坐着的橘猫、啄食的鸽子。不影响玩法，跑不动时鸽子先飞走 */
 export class Life {
@@ -12,6 +15,9 @@ export class Life {
   private tail: THREE.Mesh;
   private birds: THREE.InstancedMesh;
   private at = { x: 0, z: 0 };
+  private cars: THREE.InstancedMesh;
+  private road = { z: 0, theme: 'corner' as Theme };
+  private c = new THREE.Color();
   private scare = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -21,7 +27,7 @@ export class Life {
 
   constructor(body: THREE.Material) {
     const l = new Geo();
-    for (const s of [-1, 1]) l.at(s * 1.34, 0, 0, 0, () => {
+    for (const s of [-1, 1]) l.at(s * 1.06, 0, 0, 0, () => {
       l.box(0.012, 0.14, 0.012, 0, -0.14, 0, '#7a4a26');
       l.lathe([[0.06, -0.17, '#ffc62e'], [0.075, -0.14, '#ffc62e'], [0, -0.13, '#ffc62e']], 0, 0, 0, 8);
       l.ball(0.14, 0.12, 0.14, 0, -0.28, 0, '#ff5a3c', 10, 7);
@@ -59,19 +65,33 @@ export class Life {
     }
     this.birds = new THREE.InstancedMesh(b.build(), body, BIRDS);
     this.birds.frustumCulled = false;
-    this.group.add(this.lamps, this.cat, this.tail, this.birds);
+    // 门前马路上来来往往的小车：车身白的，颜色一辆一辆给
+    const v = new Geo();
+    v.box(1.9, 0.42, 0.92, 0, 0.12, 0, '#ffffff', 0.12);
+    v.box(1.15, 0.36, 0.8, -0.1, 0.5, 0, '#bfe4f2', 0.12);
+    v.box(1.0, 0.06, 0.72, -0.1, 0.84, 0, '#ffffff', 0.03);
+    for (const s of [-1, 1]) {
+      v.box(0.05, 0.1, 0.16, 0.95, 0.3, s * 0.28, '#fff3b0');
+      v.box(0.05, 0.1, 0.16, -0.95, 0.3, s * 0.28, '#e2342f');
+      for (const w of [-0.58, 0.58]) v.ball(0.2, 0.2, 0.08, w, 0.16, s * 0.44, '#2b2f33', 9, 6);
+    }
+    this.cars = new THREE.InstancedMesh(v.build(), body, CARS);
+    for (let i = 0; i < CARS; i++) this.cars.setColorAt(i, this.c.set(['#ff6a4d', '#4a90e2', '#ffc62e'][i % 3]));
+    this.cars.frustumCulled = false;
+    this.group.add(this.cars, this.lamps, this.cat, this.tail, this.birds);
   }
 
-  place(board: Board) {
-    const { cols, rows, doorX, doorW } = board;
-    const cx = doorX + doorW / 2 - cols / 2;
-    const z = rows / 2;
-    this.at = { x: cx, z };
-    this.lamps.position.set(cx, 1.06, z + 0.74);
-    // 猫坐在离门远一点的矮墙头上
-    const side = cx > 0 ? -1 : 1;
-    this.cat.position.set(cx + side * 2.1, 0.4, z + 0.06);
+  place(board: Board, theme: Theme) {
+    const f = frontOf(board);
+    const z = board.rows / 2;
+    this.at = { x: f.sign, z };
+    this.lamps.position.set(f.door, 0.96, z + 0.3);
+    // 猫坐在门边的矮墙头上，离招牌远一点
+    const x = f.door - f.side * 1.55;
+    this.cat.position.set(Math.abs(x) < board.cols / 2 - 0.2 ? x : f.sign - f.side * (f.w / 2 + 0.05), 0.4, z + 0.06);
     this.tail.position.set(this.cat.position.x - 0.17, 0.44, z + 0.1);
+    this.cars.visible = true;
+    this.road = { z: z + 4.8, theme };
   }
 
   /** 大老板来了，鸽子扑棱棱飞走，过一会儿再落回来 */
@@ -87,6 +107,17 @@ export class Life {
     // 一会儿看看街，一会儿看看店里
     this.cat.rotation.y = Math.sin(t * 0.45) * 0.5;
     this.tail.rotation.z = Math.sin(t * 1.3) * 0.25 + Math.max(0, Math.sin(t * 0.7)) * Math.sin(t * 9) * 0.25;
+    this.cars.visible = lite < 1;
+    if (this.cars.visible) {
+      const slow = this.road.theme === 'fresh' ? 0.9 : 1.7;
+      for (let i = 0; i < CARS; i++) {
+        const dir = i === 1 ? -1 : 1;
+        const x = (((t * slow * (1 + i * 0.13) + i * 11) % 30) - 15) * dir;
+        this.m.compose(this.p.set(x, -0.08, this.road.z + (dir < 0 ? -1.15 : 0.75)), this.q.setFromEuler(this.e.set(0, dir < 0 ? Math.PI : 0, 0)), this.s.set(1, 1, 1));
+        this.cars.setMatrixAt(i, this.m);
+      }
+      this.cars.instanceMatrix.needsUpdate = true;
+    }
     this.birds.visible = lite < 2;
     if (!this.birds.visible) return;
     const fly = this.scare > 0 ? Math.min(1, (6 - this.scare) * 1.4, this.scare * 1.2) : 0;
@@ -95,7 +126,7 @@ export class Life {
       const hop = Math.max(0, Math.sin(t * 5 + i * 2)) * (Math.sin(u * 1.7) > 0.3 ? 0.08 : 0);
       const peck = Math.sin(u * 2.3) > 0.2 ? Math.max(0, Math.sin(t * 7 + i)) * 0.5 : 0;
       const side = this.at.x > 0 ? -1 : 1;
-      this.p.set(this.at.x + side * (2.5 + i * 0.55) + Math.sin(u) * 0.35 + fly * side * 3, -0.08 + hop + fly * 3.5, this.at.z + 1.25 + (i % 2) * 0.5 + Math.cos(u * 0.8) * 0.2 + fly * 2);
+      this.p.set(this.at.x + side * (i * 0.55 - 0.4) + Math.sin(u) * 0.35 + fly * side * 3, -0.08 + hop + fly * 3.5, this.at.z + 1.95 + (i % 2) * 0.2 + Math.cos(u * 0.8) * 0.2 + fly * 2);
       this.e.set(peck, u + fly * 2, fly ? Math.sin(t * 40) * 0.5 : 0);
       this.m.compose(this.p, this.q.setFromEuler(this.e), this.s.set(1.15, 1.15, 1.15));
       this.birds.setMatrixAt(i, this.m);

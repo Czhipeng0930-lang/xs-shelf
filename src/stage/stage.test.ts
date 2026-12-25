@@ -185,6 +185,33 @@ describe('手指按在店里', () => {
     expect(b.bays[0]!.tier).toBe(2);
   });
 
+  it('厂家来送货的时候，买卡片会说先点一件货架，钱和卡都不动', () => {
+    put(0, 'snack', 1);
+    b.phase = 'gift';
+    run(40);
+    const { coins } = b;
+    bridge.pressCard({ offer: 0, kind: b.offers[0].kind, tier: b.offers[0].tier }, ev(50, 700));
+    lift(50, 700);
+    expect(store.useStore.getState().toast).toContain('先点一件货架');
+    expect(b.coins).toBe(coins);
+  });
+
+  it('变身那一下生意先停，过了 0.6 秒接着做', () => {
+    put(2, 'promo', 3);
+    b.perks.push('promo');
+    b.call();
+    run(4);
+    const p = spot(2);
+    press(p.x, p.y);
+    lift(p.x, p.y);
+    run(2);
+    const t = b.t;
+    run(28);
+    expect(b.t).toBe(t);
+    run(30);
+    expect(b.t).toBeGreaterThan(t);
+  });
+
   it('切到后台，拖着的东西先放下，回来还能接着点', () => {
     put(0, 'snack', 1);
     run(2);
@@ -234,7 +261,11 @@ describe('整局跑一遍', () => {
       if (b.phase === 'gift') b.gift(b.bays.findIndex((x) => x && x.tier < 5));
     }
     for (const r of RISK_IDS) b.events.push({ kind: 'risk', risk: r });
+    // 有的开局一整局都碰不上抢购圈，手动塞一个，画法照样走一遍
+    b.events.push({ kind: 'zone', x: 3, y: 2.5, r: 1.3 });
+    b.zones.push({ id: 1, x: 3, y: 2.5, r: 1.3, t: 2, power: 0, shelf: 0 });
     b.events.push({ kind: 'freeze', bay: 3, range: 2.4 });
+    b.events.push({ kind: 'drop', x: 2, y: 2.5, coins: 1 } as never);
     run(3);
     for (const k of ['evolve', 'boss', 'streak', 'sweep', 'order', 'zone', 'pop', 'freeze', 'risk', 'merge', 'paid', 'clear']) expect([...seen]).toContain(k);
     expect(Number.isFinite(bridge.getView()!.zoom)).toBe(true);
