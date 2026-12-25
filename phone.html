@@ -68,6 +68,7 @@ add('AUTO3',async()=>{const R=[];const ok=(n,c)=>R.push((c?'ok ':'BAD ')+n);S().
  const p=b.parcel;const q=V().project(V().cellWorld(p.x,p.y,.3));const t0=b.bays[1].tier;P('pointerdown',q.x,q.y);await wait(30);P('pointerup',q.x,q.y);await wait(80);ok('tap opens, tier '+t0+'->'+b.bays[1].tier,!b.parcel&&b.parcels.opened===1);}
  b.shoutT=0;b.loud=true;await tapAt(at(0));ok('loud shout',b.shoutT>0&&!b.loud);await wait(400);
  S().setPaused(true);await wait(100);const w=b.wave;ok('paused',true);say(R.join('\n'))});
+add('order now',()=>{const b=B();b.order={id:77,kind:'merge',need:3,have:1,t:20,life:25,reward:args()[0]||'lift'}});
 add('ready',()=>{const b=B();b.guests.length=0;b.queue=[]});
 add('fails',()=>say(getComputedStyle?[...f.contentDocument.querySelectorAll('button,.order,.sheet,.panel,.top,.chip,h1,h2,p')].map(e=>{const r=e.getBoundingClientRect();return r.width&&(r.right>f.width*1+1||r.left<-1||r.bottom>f.height*1+1)?e.className+'|'+e.textContent.slice(0,12)+' '+[r.left,r.top,r.right,r.bottom].map(Math.round):0}).filter(Boolean).join('\n')||'none out':''));
 add('small',()=>say([...f.contentDocument.querySelectorAll('.app button')].map(e=>{const r=e.getBoundingClientRect();return r.width&&Math.min(r.width,r.height)<48?(e.className||e.ariaLabel)+'|'+e.textContent.slice(0,10)+' '+Math.round(r.width)+'x'+Math.round(r.height):0}).filter(Boolean).join('\n')||'all>=48'));
