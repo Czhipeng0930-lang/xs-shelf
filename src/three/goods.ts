@@ -213,7 +213,8 @@ type Produce = (g: Geo, x: number, y: number, z: number, k: number) => void;
 const orb =
   (r: number, body: string, dot: string, ry = 0.94): Produce =>
   (g, x, y, z) => {
-    g.ball(r, r * ry, r, x, y, z, body, 6, 4);
+    // 底下看不见，只画上面六成
+    g.ball(r, r * ry, r, x, y, z, body, 7, 3, 0, 0.62);
     // 果蒂只有一小撮，三角就够
     g.lathe([[0.014, 0, dot], [0, 0.03, dot]], x, y + r * ry - 0.008, z, 3);
   };
@@ -236,8 +237,8 @@ export const PRODUCE: Record<'apple' | 'orange' | 'tomato' | 'pear' | 'melon' | 
     r: 0.17,
     draw: (g, x, y, z, k) => {
       g.at(x, y, z, k, () => {
-        g.ball(0.165, 0.155, 0.165, 0, 0, 0, '#2f8a45', 10, 7);
-        for (let i = 0; i < 5; i++) g.at(0, 0, 0, (i / 5) * Math.PI * 2, () => g.ball(0.02, 0.152, 0.02, 0, 0, 0.152, '#1c5c30', 4, 5));
+        g.ball(0.165, 0.155, 0.165, 0, 0, 0, '#2f8a45', 9, 5, 0, 0.7);
+        for (let i = 0; i < 5; i++) g.at(0, 0, 0, (i / 5) * Math.PI * 2, () => g.ball(0.02, 0.152, 0.02, 0, 0, 0.152, '#1c5c30', 3, 4));
       });
     },
   },
@@ -262,10 +263,10 @@ export const PRODUCE: Record<'apple' | 'orange' | 'tomato' | 'pear' | 'melon' | 
   pine: {
     r: 0.12,
     draw: (g, x, y, z, k) => {
-      g.ball(0.105, 0.15, 0.105, x, y + 0.04, z, k > 3 ? '#e39a22' : '#f0ab2c', 8, 6);
+      g.ball(0.105, 0.15, 0.105, x, y + 0.04, z, k > 3 ? '#e39a22' : '#f0ab2c', 7, 4, 0, 0.75);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
-        g.at(x, y + 0.17, z, a, () => g.ball(0.022, 0.1, 0.012, 0, 0.07, 0.03, i % 2 ? '#3f9444' : '#5cb352', 5, 4), 1, 0.35);
+        g.at(x, y + 0.17, z, a, () => g.ball(0.022, 0.1, 0.012, 0, 0.07, 0.03, i % 2 ? '#3f9444' : '#5cb352', 4, 3), 1, 0.35);
       }
     },
   },

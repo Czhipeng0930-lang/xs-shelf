@@ -25,8 +25,8 @@ function ringSheet(make: MakeCanvas) {
   const W = (a: number) => `rgba(255,255,255,${a})`;
   cell('zone', () => {
     const g = c.createRadialGradient(0, 0, 20, 0, 0, 112);
-    g.addColorStop(0, W(0.16));
-    g.addColorStop(1, W(0.5));
+    g.addColorStop(0, W(0.08));
+    g.addColorStop(1, W(0.34));
     c.fillStyle = g;
     c.beginPath();
     c.arc(0, 0, 112, 0, 7);
@@ -108,6 +108,7 @@ export class Rings {
   readonly mesh: THREE.InstancedMesh;
   private col: THREE.InstancedBufferAttribute;
   private tile: THREE.InstancedBufferAttribute;
+  private bound = new THREE.Vector2(20, 20);
   private n = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -123,13 +124,13 @@ export class Rings {
     g.setAttribute('aColor', this.col);
     g.setAttribute('aTile', this.tile);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: ringSheet(make) } },
+      uniforms: { map: { value: ringSheet(make) }, bound: { value: this.bound } },
       transparent: true,
       depthWrite: false,
-      vertexShader: `attribute vec4 aColor; attribute float aTile; varying vec4 vC; varying vec2 vU;
-        void main(){ vC = aColor; vU = (vec2(mod(aTile, 2.0), 1.0 - floor(aTile / 2.0)) + uv) * 0.5; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform sampler2D map; varying vec4 vC; varying vec2 vU;
-        void main(){ gl_FragColor = vec4(vC.rgb, texture2D(map, vU).a * vC.a); if (gl_FragColor.a < 0.01) discard;
+      vertexShader: `attribute vec4 aColor; attribute float aTile; varying vec4 vC; varying vec2 vU; varying vec2 vP;
+        void main(){ vC = aColor; vec4 w = instanceMatrix * vec4(position, 1.0); vP = w.xz; vU = (vec2(mod(aTile, 2.0), 1.0 - floor(aTile / 2.0)) + uv) * 0.5; gl_Position = projectionMatrix * modelViewMatrix * w; }`,
+      fragmentShader: `uniform sampler2D map; uniform vec2 bound; varying vec4 vC; varying vec2 vU; varying vec2 vP;
+        void main(){ if (abs(vP.x) > bound.x || abs(vP.y) > bound.y) discard; gl_FragColor = vec4(vC.rgb, texture2D(map, vU).a * vC.a); if (gl_FragColor.a < 0.01) discard;
         #include <colorspace_fragment>
         }`,
     });
@@ -137,6 +138,11 @@ export class Rings {
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     this.mesh.renderOrder = 5;
+  }
+
+  /** 光圈只画在店里，不漏到街上 */
+  clip(cols: number, rows: number) {
+    this.bound.set(cols / 2, rows / 2);
   }
 
   begin() {

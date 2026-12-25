@@ -10,7 +10,7 @@ import { Column, Fx, Halos } from './fx';
 import { fixtureModel, type FixtureModel } from './fixtures';
 import { Gems, gemGeometry } from './gems';
 import { Geo } from './geo';
-import { GOODS, PRODUCE, type GoodId } from './goods';
+import { GOODS, type GoodId } from './goods';
 import { Rings, Tips, type RingLook } from './ground';
 import { Lane } from './lane';
 import { Life } from './life';
@@ -210,7 +210,10 @@ export class ShopView {
     for (const [k, o] of Object.entries(THROW)) {
       const g = new Geo();
       const good = GOODS[o.good];
-      if (k === 'fresh') g.at(0, 0, 0, 0, () => PRODUCE.apple.draw(g, 0, 0, 0, 0), o.size);
+      if (k === 'fresh') g.at(0, 0, 0, 0, () => {
+        g.ball(0.088, 0.083, 0.088, 0, 0, 0, '#e2342f', 9, 6);
+        g.box(0.016, 0.04, 0.016, 0, 0.075, 0, '#6b4423');
+      }, o.size);
       else g.at(0, (-good.h * o.size) / 2, 0, 0, () => good.draw(g, this.atlas, 0, 0, 0), o.size);
       const m = new THREE.InstancedMesh(g.build(), this.mats.body, 48);
       m.count = 0;
@@ -377,6 +380,7 @@ export class ShopView {
       this.scene.add(this.shop.group);
       this.street.place(board.cols, board.rows);
       this.life.place(board);
+      this.rings.clip(board.cols, board.rows);
       this.halos.clip(board.cols, board.rows);
       this.lane.setMap(b.def.map);
       this.fitDirty = true;
@@ -804,9 +808,13 @@ export class ShopView {
     const g = this.rings;
     const { cols, rows } = this.def!.map.board;
     g.begin();
+    // 璀璨的多了，每件的光轮就淡一点，别把地上的人盖住
+    let fives = 0;
+    for (const n of this.nodes.values()) if (n.tier === 5) fives++;
+    const aura = 0.62 / Math.sqrt(Math.max(1, fives));
     for (const n of this.nodes.values()) {
       if (!n.group.visible) continue;
-      if (n.tier === 5) g.add('rays', n.x, n.z, 3.5, 3.5, PRISM[Math.floor(this.t * 1.5 + n.bay) % PRISM.length], 0.62, this.t * 0.45 + n.bay);
+      if (n.tier === 5) g.add('rays', n.x, n.z, 3.5, 3.5, PRISM[Math.floor(this.t * 1.5 + n.bay) % PRISM.length], aura, this.t * 0.45 + n.bay);
       if (n.ripe) {
         const beat = 0.5 + 0.5 * Math.sin(this.t * 6);
         g.add('rays', n.x, n.z, 3.3 + beat * 0.5, 3.3 + beat * 0.5, '#ffb300', 0.75, -this.t * 0.8);

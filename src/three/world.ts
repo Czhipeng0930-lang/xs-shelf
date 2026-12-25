@@ -213,15 +213,11 @@ export class Street {
     const side = (z: number, x: number, ry: number, paint: (g: Geo, l: Geo, sign: (x: number, y: number, z: number, w: number, i: number) => void) => void) => {
       const g = new Geo();
       const l = new Geo();
+      const n = new Geo();
       const sg = new THREE.Group();
-      paint(g, l, (sx, sy, sz, w, i) => {
-        const q = new THREE.PlaneGeometry(w, 0.62);
-        const uv = q.attributes.uv as THREE.BufferAttribute;
-        for (let k = 0; k < 4; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / 4);
-        const m = new THREE.Mesh(q, signMat);
-        m.position.set(sx, sy, sz);
-        sg.add(m);
-      });
+      // 几块店招拼成一块几何体，一次画完
+      paint(g, l, (sx, sy, sz, w, i) => n.quad([sx - w / 2, sy - 0.31, sz], [sx + w / 2, sy - 0.31, sz], [sx + w / 2, sy + 0.31, sz], [sx - w / 2, sy + 0.31, sz], '#ffffff', { u0: 0, u1: 1, v0: 1 - (i + 1) / 4, v1: 1 - i / 4 }));
+      if (n.tris > 0) sg.add(new THREE.Mesh(n.build(), signMat));
       const mesh = new THREE.Mesh(g.build(), m.body);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -503,12 +499,11 @@ export class Shop {
     for (const s of [-1, 1]) g.box(0.14, 1.5, 0.2, cx + s * 1.06, 0, zz, look.trim, 0.02);
     g.box(2.7, 0.56, 0.16, cx, 1.42, zz, look.trim, 0.03);
     const signMat = new THREE.MeshStandardMaterial({ map: canvasTex(make, 832, 176, (c) => drawShopSign(c, look.name, look.sign, look.gold)), roughness: 0.6 });
-    for (const s of [1, -1]) {
-      const board2 = new THREE.Mesh(new THREE.PlaneGeometry(2.64, 0.53), signMat);
-      board2.position.set(cx, 1.7, zz + s * 0.083);
-      board2.rotation.y = s > 0 ? 0 : Math.PI;
-      this.group.add(board2);
-    }
+    const face = new Geo();
+    const full = { u0: 0, v0: 0, u1: 1, v1: 1 };
+    face.at(cx, 1.7, zz, 0, () => face.quad([-1.32, -0.265, 0.083], [1.32, -0.265, 0.083], [1.32, 0.265, 0.083], [-1.32, 0.265, 0.083], '#ffffff', full));
+    face.at(cx, 1.7, zz, Math.PI, () => face.quad([-1.32, -0.265, 0.083], [1.32, -0.265, 0.083], [1.32, 0.265, 0.083], [-1.32, 0.265, 0.083], '#ffffff', full));
+    this.group.add(new THREE.Mesh(face.build(), signMat));
     this.signMat = signMat;
     for (let i = 0; i < 8; i++) {
       const x0 = cx - 1.32 + i * 0.33;
