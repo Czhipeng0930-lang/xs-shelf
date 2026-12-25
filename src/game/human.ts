@@ -14,6 +14,8 @@ export function playHuman(setup: Setup, seed = 1, limit = 1500, plead = true, ho
   const step = 1 / 20;
   let cd = 2;
   let n = 0;
+  let seen = 0;
+  let box = 0;
   while (!b.over && b.t < limit && n++ < 80000) {
     if (b.phase === 'down') {
       if (plead && g.next() < 0.85) b.plead();
@@ -39,8 +41,14 @@ export function playHuman(setup: Setup, seed = 1, limit = 1500, plead = true, ho
     b.update(step);
     how.watch?.(b, step);
     b.events.length = 0;
+    // 地上来了快递：愣两到六秒才看见，十回里有两回压根没看见
+    if (b.parcels.sent > seen) {
+      seen = b.parcels.sent;
+      box = g.next() < 0.2 ? Infinity : b.t + 2 + g.next() * 4;
+    }
     if ((cd -= step) > 0) continue;
     cd = 2 + g.next() + (g.next() < 0.06 ? 4 : 0);
+    if (b.parcel && b.t >= box && !no.has('parcel') && b.unpack()) continue;
     if (b.tips.length && !no.has('tips') && g.next() < 0.5) {
       for (const p of b.tips.slice(0, 2)) b.sweep(p.x, p.y, 0.9);
       cd = 0.9;

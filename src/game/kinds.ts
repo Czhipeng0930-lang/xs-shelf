@@ -25,11 +25,11 @@ export const KINDS: Record<KindId, KindDef> = {
   snack: { id: 'snack', name: '零食架', role: '均衡，偶尔爆单卖三倍', star: '爆单更勤', model: 'double-gondola', variant: 0, color: '#ff8a2a', price: 20, power: 10, every: 0.8, range: 2.5, from: 1 },
   drink: { id: 'drink', name: '饮料架', role: '出货飞快，专治跑得快的', star: '一次招呼两位', model: 'endcap', variant: 0, color: '#35a7ff', price: 20, power: 5.4, every: 0.36, range: 2.2, from: 1 },
   promo: { id: 'promo', name: '促销堆头', role: '一扔一片，专治扎堆的', star: '波及范围更大', model: 'promo-display', variant: 0, color: '#ff4d4d', price: 26, power: 8, every: 1.15, range: 2.4, from: 1 },
-  chill: { id: 'chill', name: '冷柜', role: '附近的人走慢，挑剔的也躲不开', star: '减速更狠', model: 'upright-chiller', variant: 0, color: '#58d6f0', price: 24, power: 8, every: 1.3, range: 2.3, from: 2 },
-  bulk: { id: 'bulk', name: '仓储架', role: '慢但管饱，专治推车和挑剔客', star: '大单加得更多', model: 'warehouse-rack', variant: 0, color: '#f0a63a', price: 34, power: 27.5, every: 2.3, range: 3.3, from: 4 },
-  daily: { id: 'daily', name: '日用架', role: '卖几次多赚几块，带快四周货架', star: '赚得更多', model: 'single-wall', variant: 2, color: '#a675ff', price: 22, power: 7.6, every: 0.9, range: 2.3, from: 6 },
-  fresh: { id: 'fresh', name: '生鲜台', role: '越试吃越想买，专治大客户', star: '叠得更高', model: 'wood-display', variant: 0, color: '#6fce3f', price: 30, power: 7.3, every: 0.7, range: 2.3, from: 8 },
-  ice: { id: 'ice', name: '冰柜', role: '冰棍传着吃，一人传三人', star: '多传两位', model: 'island-freezer', variant: 0, color: '#7c9bff', price: 28, power: 9.1, every: 1, range: 2.4, from: 10 },
+  chill: { id: 'chill', name: '冷柜', role: '附近的人走慢，挑剔的也躲不开', star: '减速更狠', model: 'upright-chiller', variant: 0, color: '#58d6f0', price: 24, power: 7.2, every: 1.3, range: 2.3, from: 2 },
+  bulk: { id: 'bulk', name: '仓储架', role: '慢但管饱，专治推车和挑剔客', star: '大单加得更多', model: 'warehouse-rack', variant: 0, color: '#f0a63a', price: 34, power: 28.5, every: 2.3, range: 3.3, from: 4 },
+  daily: { id: 'daily', name: '日用架', role: '卖几次多赚几块，带快四周货架', star: '赚得更多', model: 'single-wall', variant: 2, color: '#a675ff', price: 22, power: 8, every: 0.9, range: 2.3, from: 6 },
+  fresh: { id: 'fresh', name: '生鲜台', role: '越试吃越想买，专治大客户', star: '叠得更高', model: 'wood-display', variant: 0, color: '#6fce3f', price: 30, power: 8.9, every: 0.7, range: 2.3, from: 8 },
+  ice: { id: 'ice', name: '冰柜', role: '冰棍传着吃，一支招呼三位', star: '多传两位', model: 'island-freezer', variant: 0, color: '#7c9bff', price: 28, power: 8.5, every: 1, range: 2.4, from: 10 },
 };
 export const KIND_IDS = Object.keys(KINDS) as KindId[];
 
@@ -40,13 +40,13 @@ export const KIND_IDS = Object.keys(KINDS) as KindId[];
  */
 export const SIGS: Record<KindId, { name: string; desc: string; power: number }> = {
   snack: { name: '爆米花机', desc: '爆单时爆米花四溅，旁边的人都接到', power: 1.12 },
-  drink: { name: '畅饮喷泉', desc: '一次多招呼四位', power: 1.35 },
+  drink: { name: '畅饮喷泉', desc: '一次多招呼四位', power: 1.2 },
   promo: { name: '抢购台', desc: '砸中的地方留下抢购圈，路过的都要买', power: 1.05 },
-  chill: { name: '冰雪屋', desc: '每冒三次冷气，圈里的人定住一会儿', power: 1.2 },
+  chill: { name: '冰雪屋', desc: '每冒三次冷气，圈里的人定住一会儿', power: 1 },
   bulk: { name: '整车批发', desc: '一箱砸下来，后面四位跟着分', power: 1.05 },
-  daily: { name: '会员柜台', desc: '四周货架再快四成，赚的钱变三倍', power: 1.25 },
+  daily: { name: '会员柜台', desc: '四周货架再快四成，赚的钱变三倍', power: 1.6 },
   fresh: { name: '试吃专场', desc: '吃上瘾的会带着旁边的人一起上瘾', power: 1.25 },
-  ice: { name: '冰淇淋车', desc: '越传越多，传完一圈再传回来', power: 1.05 },
+  ice: { name: '冰淇淋车', desc: '越传越多，传完一圈再传回来', power: 1 },
 };
 export const SIG_TIER = 3;
 

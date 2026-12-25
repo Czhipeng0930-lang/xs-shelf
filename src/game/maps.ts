@@ -83,6 +83,34 @@ export function along(path: Pt[], d: number, out: { x: number; y: number; face: 
 
 export const bayCenter = (b: Bay): Pt => ({ x: b.x + 1, y: b.y + 0.5 });
 
+const corners = new WeakMap<ShopMap, Pt[]>();
+
+/**
+ * 放得下一个快递箱的角落：不占货位、离通道至少一格，也不在最靠面板的那一排。
+ * 蛇形通道每排货架总有一头不走人，就是那一格。
+ */
+export function nooks(map: ShopMap): Pt[] {
+  const hit = corners.get(map);
+  if (hit) return hit;
+  const { cols, rows } = map.board;
+  const len = pathLength(map.path);
+  const p = { x: 0, y: 0, face: 0 };
+  const out: Pt[] = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    if (map.bays.some((b) => y === b.y && (x === b.x || x === b.x + 1))) continue;
+    let near = 9;
+    for (let d = 0; d < len; d += 0.25) {
+      along(map.path, d, p);
+      near = Math.min(near, Math.hypot(p.x - x - 0.5, p.y - y - 0.5));
+    }
+    if (near >= 0.95) out.push({ x: x + 0.5, y: y + 0.5 });
+  }
+  const inner = out.filter((c) => c.y < rows - 2);
+  const list = inner.length ? inner : out;
+  corners.set(map, list);
+  return list;
+}
+
 const known = new WeakMap<ShopMap, Map<string, number>>();
 
 /** 这个货位够得着多长的通道：越长越好 */
