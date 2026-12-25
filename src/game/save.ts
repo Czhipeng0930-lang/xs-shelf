@@ -161,15 +161,22 @@ export const canEnter = (level: number) => openAll() || level <= reached();
 export const canUse = (k: KindId, level = 0) => KINDS[k].from <= Math.max(reached(), openAll() ? level : 0);
 export const endlessOpen = () => openAll() || reached() > 5;
 
-/** 连输几次，下一局开局多给多少钱：最多帮三次 */
-export const helpFor = (level: number) => Math.min(3, getSave().fails[level] ?? 0) * 60;
+/** 同一关连输几次，帮忙一次比一次多：头一次给钱，第二次再借一件旗舰，第三次起送一件能变身的黄金 */
+const HELP = [0, 60, 90, 120];
+export const helpFor = (level: number) => HELP[Math.min(HELP.length - 1, getSave().fails[level] ?? 0)];
 /** 新货架不从零练起：一解锁就有带着的那几种的平均等级，换上它不吃亏 */
 export const starterRank = (deck: KindId[]) => Math.floor(deck.reduce((n, k) => n + (getSave().ranks[k] ?? 0), 0) / Math.max(1, deck.length));
 /** 连输这么多次，换一种帮法：开局送一件点一下就能变身的黄金货架 */
 export const RESCUE_AT = 3;
 /** 送哪种：带着的里头最扛得住的。没到那一步是 null */
 export function rescueFor(level: number, deck: KindId[]): KindId | null {
-  if ((getSave().fails[level] ?? 0) < RESCUE_AT) return null;
+  return (getSave().fails[level] ?? 0) < RESCUE_AT ? null : sturdy(deck);
+}
+/** 连输两次：开局借一件旗舰，也是最扛得住的那种。没到、或者已经送黄金了是 null */
+export function lendFor(level: number, deck: KindId[]): KindId | null {
+  return (getSave().fails[level] ?? 0) === RESCUE_AT - 1 ? sturdy(deck) : null;
+}
+function sturdy(deck: KindId[]): KindId | null {
   const order: KindId[] = ['bulk', 'fresh', 'snack', 'ice', 'promo', 'drink', 'chill', 'daily'];
   return order.find((k) => deck.includes(k)) ?? null;
 }

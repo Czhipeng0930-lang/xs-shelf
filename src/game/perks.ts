@@ -77,7 +77,7 @@ export type BoonId = 'cash' | 'shelf' | 'perk' | 'voice' | 'heart' | 'price';
 export const BOONS: Record<BoonId, { name: string; desc: string }> = {
   cash: { name: '街坊凑钱', desc: '开局多 ¥60，每清一波再多 ¥15' },
   shelf: { name: '老店转让', desc: '开局就摆好一件旗舰货架' },
-  perk: { name: '老师傅带路', desc: '开局先送一项专属本事，少带 ¥30' },
+  perk: { name: '老师傅带路', desc: '开局先送一项专属本事，头一回不再挑' },
   voice: { name: '大嗓门', desc: '这一局吆喝卖得更快更久，歇得也短' },
   heart: { name: '老街坊撑腰', desc: '这一局多 2 点口碑' },
   price: { name: '批发市场', desc: '头 10 次进货都半价' },

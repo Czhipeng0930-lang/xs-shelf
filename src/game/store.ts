@@ -7,7 +7,7 @@ import { BOON_IDS, PERK_IDS, PERKS, RISK_IDS, RISKS, type BoonId, type PerkId, t
 import { orderOpen } from './coach';
 import { claimQuest } from './quests';
 import { createRng, dailySeed } from './rng';
-import { canHard, canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, onOtherTab, patchSave, RANK_MAX, rankPrice, reached, reachOf, readRun, rescueFor, starterRank, writeRun } from './save';
+import { canHard, canUse, DECK_SIZE, DECOR, decorNow, getSave, helpFor, lendFor, onOtherTab, patchSave, RANK_MAX, rankPrice, reached, reachOf, readRun, rescueFor, starterRank, writeRun } from './save';
 
 export type Screen = 'menu' | 'battle' | 'result';
 export type Mode = 'level' | 'daily' | 'endless';
@@ -36,6 +36,8 @@ export interface Result {
   help: number;
   /** 连输三次以后，下一局开局白送的那件黄金货架（点一下就变身）；没有是 null */
   rescue: KindId | null;
+  /** 连输两次以后，下一局开局先借一件旗舰货架，是哪种；没有是 null */
+  lend: KindId | null;
   /** 输了以后，下一局开局三选一的帮手 */
   boons: BoonId[];
   /** 今天第一次打每日：连着第几天、多给几张券 */
@@ -261,7 +263,7 @@ function checkout(b: Battle, mode: Mode, level: number): Result {
   patchSave({ tickets: getSave().tickets + tickets });
   const now = decorNow();
   const easy = mode === 'level' && !won && !b.hard;
-  return { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, unlockPerk, unlockRisk, hard: b.hard, crown, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: easy ? helpFor(level) : 0, rescue: easy ? rescueFor(level, b.deck) : null,
+  return { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, unlockPerk, unlockRisk, hard: b.hard, crown, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: easy ? helpFor(level) : 0, rescue: easy ? rescueFor(level, b.deck) : null, lend: easy ? lendFor(level, b.deck) : null,
     boons: mode === 'level' && !won ? createRng((Math.random() * 0xffffffff) >>> 0).shuffle([...BOON_IDS]).slice(0, 3) : [],
     streak, short: b.lastLeak && { kind: b.lastLeak.kind, part: b.lastLeak.short } };
 }
@@ -313,7 +315,7 @@ export const useStore = create<Store>((set, get) => ({
       ranks = Object.fromEntries(deck.map((k) => [k, 3]));
     }
     // 顾客每次一样，方便背板；货和本事每次重抽，局局不同
-    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' && !hard ? helpFor(level) : 0, orders: orderOpen(level, mode), boon: mode === 'level' ? boon : undefined, rescue: (mode === 'level' && !hard && rescueFor(level, deck)) || undefined, reach: mode === 'daily' ? LEVELS.length : Math.max(level, reachOf(level)) });
+    const battle = new Battle({ def, seed, deck, ranks, luck: mode === 'daily' ? seed : (Math.random() * 0xffffffff) >>> 0, extra: mode === 'level' && !hard ? helpFor(level) : 0, orders: orderOpen(level, mode), boon: mode === 'level' ? boon : undefined, lend: (mode === 'level' && !hard && lendFor(level, deck)) || undefined, rescue: (mode === 'level' && !hard && rescueFor(level, deck)) || undefined, reach: mode === 'daily' ? LEVELS.length : Math.max(level, reachOf(level)) });
     watch(mode, level, battle);
     set({ screen: 'battle', mode, level, hard, battle, result: null, paused: false, holding: null });
     patchSave({ runs: getSave().runs + 1 });

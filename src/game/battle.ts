@@ -326,6 +326,8 @@ export interface Setup {
   boon?: BoonId;
   /** 出不出街坊小单；还没教过吆喝的新手先不出。不给就是出（第一关怎么都不出） */
   orders?: boolean;
+  /** 同一关输了两次：开局先摆好一件旗舰 */
+  lend?: KindId;
   /** 同一关连输三次：开局送一件点一下就能变身的黄金货架 */
   rescue?: KindId;
   /** 打到第几关了：没打到的本事、冒险牌不进池子。不给就按这一关算，无尽和每日算全开 */
@@ -493,7 +495,7 @@ export class Battle {
     this.orders = (s.def.id < 1 || s.def.id >= RULES.orderFrom) && s.orders !== false;
     this.reach = s.reach ?? (s.def.id || 99);
     this.hearts = this.heartsMax = s.def.hearts + (s.boon === 'heart' ? 2 : 0);
-    this.coins = s.def.coins + (s.extra ?? 0) + (s.boon === 'cash' ? 60 : s.boon === 'perk' ? -30 : 0);
+    this.coins = s.def.coins + (s.extra ?? 0) + (s.boon === 'cash' ? 60 : 0);
     // 开张先攒好一半人气，头一波里就能放一场大促
     this.fever = RULES.fever * 0.5;
     this.bays = s.def.map.bays.map(() => null);
@@ -507,7 +509,15 @@ export class Battle {
       const at = this.bestFree(kind);
       if (at !== null) this.bays[at] = { ...this.fresh(kind, 3), paid: KINDS[kind].price };
     }
-    if (s.boon === 'perk') this.perks.push(other && other !== s.rescue ? other : first);
+    if (s.boon === 'perk') {
+      // 先拿一项，头一回就不再挑：早一步，不是多一项
+      this.perks.push(other && other !== s.rescue ? other : first);
+      this.skip = true;
+    }
+    if (s.lend) {
+      const at = this.bestFree(s.lend);
+      if (at !== null) this.bays[at] = { ...this.fresh(s.lend, 3), paid: KINDS[s.lend].price };
+    }
     if (s.rescue) {
       const at = this.bestFree(s.rescue);
       if (at !== null) this.bays[at] = { ...this.fresh(s.rescue, 4), paid: KINDS[s.rescue].price * 2 };
