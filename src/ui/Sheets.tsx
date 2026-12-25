@@ -1,19 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { sfx } from '../audio/sfx';
 import type { Battle } from '../game/battle';
-import { GUESTS, KIND_IDS, KINDS, TIER_NAME, type GuestKind, type KindId } from '../game/kinds';
-import { LEVELS } from '../game/levels';
-import { PERKS } from '../game/perks';
-import { getSave, RANK_MAX, rankPrice } from '../game/save';
+import { GUESTS } from '../game/kinds';
+import { PERKS, RISKS, type PerkId, type RiskId } from '../game/perks';
 import { useStore } from '../game/store';
-import { GuestIcon, Thumb, useBeat } from './bits';
-import { Icon, Star } from './icons';
+import { GuestIcon, Thumb, useBeat, useSettled } from './bits';
+import { hintOf, PERK_FACE, RISK_FACE } from './hints';
+import { Badge, Icon, Star } from './icons';
 
 /** 每两波挑一项本事 */
 export function PerkPick({ b }: { b: Battle }) {
   useBeat(120);
   if (b.phase !== 'perk') return null;
   return <PerkSheet key={b.wave} b={b} />;
+}
+
+export function PerkMark({ id, sig = false }: { id: PerkId; sig?: boolean }) {
+  const { kind } = PERKS[id];
+  if (kind) return <Thumb kind={kind} tier={3} sig={sig} />;
+  const face = PERK_FACE[id] ?? (['one', 'shop'] as const);
+  return <Badge id={face[0]} tone={face[1]} />;
 }
 
 function PerkSheet({ b }: { b: Battle }) {
@@ -23,15 +29,39 @@ function PerkSheet({ b }: { b: Battle }) {
       <div className="sheet perks">
         <h2>挑一项本事</h2>
         <div className="promos">
-          {b.choice.map((p, i) => (
-            <button key={p} onClick={() => { if (open && b.pick(i)) sfx.upgrade(2); }}>
-              {PERKS[p].kind ? <Thumb kind={PERKS[p].kind!} tier={3} /> : <span className="mark"><Star on /></span>}
-              <span><b>{PERKS[p].name}{b.has(p) > 0 && <em>已有 {b.has(p)} 个</em>}</b><i>{PERKS[p].desc}</i></span>
-            </button>
-          ))}
+          {b.choice.map((p, i) => {
+            const hint = hintOf(b, p);
+            return (
+              <button key={p} className={hint?.tone === 'sig' ? 'sig' : ''} onClick={() => { if (open && b.pick(i)) sfx.upgrade(2); }}>
+                <PerkMark id={p} sig={hint?.tone === 'sig'} />
+                <span>
+                  <b>{PERKS[p].name}</b>
+                  <i>{PERKS[p].desc}</i>
+                  {hint && <em className={`hint ${hint.tone}`}>{hint.tone === 'sig' && <Icon id="spark" />}{hint.text}</em>}
+                </span>
+              </button>
+            );
+          })}
         </div>
+        {b.risk && <RiskCard b={b} risk={b.risk} open={open} />}
       </div>
     </div>
+  );
+}
+
+/** 冒险牌：得什么、赔什么，各说一句 */
+function RiskCard({ b, risk, open }: { b: Battle; risk: RiskId; open: boolean }) {
+  const r = RISKS[risk];
+  const poor = b.hearts <= r.hearts;
+  return (
+    <button className="risk" disabled={poor} onClick={() => { if (open && b.gamble()) sfx.risk(); }}>
+      <span className="risk-mark"><Icon id={RISK_FACE[risk]} /></span>
+      <span>
+        <b>{r.name}<small>{poor ? '口碑不够，赔不起' : '想稳就别碰'}</small></b>
+        <i><u className="get">得</u>{risk === 'loan' ? `马上到手 ¥${b.loanCoins}` : r.gain}</i>
+        <i><u className="pay">赔</u>{r.cost}</i>
+      </span>
+    </button>
   );
 }
 
@@ -42,7 +72,7 @@ export function GiftBar({ b }: { b: Battle }) {
   return (
     <div className="giftbar">
       <Star on pop />
-      <div><b>厂家来升级，白送一级</b><span>点一件货架，挑哪件你定</span></div>
+      <div><b>厂家来了，白送一级</b><span>点一件货架，升哪件你定</span></div>
     </div>
   );
 }
@@ -53,14 +83,19 @@ export function PleaSheet({ b }: { b: Battle }) {
   return b.phase === 'down' ? <Plea b={b} /> : null;
 }
 
-/** 手指可能正在点别的，刚弹出来的半秒不收选择 */
-function useSettled(ms = 380) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setOpen(true), ms);
-    return () => clearTimeout(t);
-  }, [ms]);
-  return open;
+/** 差多少说清楚：最后走掉的那位，还差几成 */
+export function Gap({ kind, part, children }: { kind: keyof typeof GUESTS; part: number; children?: React.ReactNode }) {
+  const pct = Math.max(1, Math.min(99, Math.round(part * 100)));
+  return (
+    <div className="gap">
+      <GuestIcon kind={kind} />
+      <div>
+        <b>{GUESTS[kind].name}{pct <= 40 ? '只差' : '还差'} <strong>{pct}%</strong> 就买够了</b>
+        <span className="bar"><u style={{ transform: `scaleX(${(100 - pct) / 100})` }} /></span>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function Plea({ b }: { b: Battle }) {
@@ -69,10 +104,20 @@ function Plea({ b }: { b: Battle }) {
   return (
     <div className="veil">
       <div className="sheet plea">
-        <h2>{left === 0 ? '最后一波了，再拼一把？' : `口碑掉光了，还剩 ${left} 波`}</h2>
-        <p>街坊愿意帮你一次：口碑回 2 点，店里的人回头再逛一圈，马上放一场大促。这一局最多拿一颗星。</p>
+        <h2>{left <= 0 ? '最后一波了，再拼一把？' : `口碑掉光了，还剩 ${left} 波`}</h2>
+        {b.lastLeak && <Gap kind={b.lastLeak.kind} part={b.lastLeak.short} />}
+        <p>街坊帮你一次：口碑回 2 点，走掉的人劝回来，马上放大促。这一局最多一颗星。</p>
         <div className="btns">
-          <button className="btn" onClick={() => { if (open) b.giveUp(); }}>算了</button>
+          <button
+            className="btn"
+            onClick={() => {
+              if (!open) return;
+              // 已经说了算了，就别再等，直接去看结果
+              b.giveUp();
+              sfx.over();
+              useStore.getState().finish();
+            }}
+          >算了</button>
           <button className="btn go big wide nudge" onClick={() => { if (open && b.plead()) sfx.gold(); }}>再拼一把</button>
         </div>
       </div>
@@ -83,86 +128,23 @@ function Plea({ b }: { b: Battle }) {
 export function Pause({ b }: { b: Battle }) {
   const { setPaused, retry, toMenu, toggleMusic } = useStore.getState();
   const music = useStore((s) => s.music);
+  const [sure, setSure] = useState(false);
   return (
     <div className="veil mid">
       <div className="sheet">
         <h2>歇一会儿</h2>
-        {b.perks.length > 0 && <div className="owned">{[...new Set(b.perks)].map((p) => <span key={p}><b>{PERKS[p].name}</b>{PERKS[p].desc}</span>)}</div>}
+        {b.perks.length > 0 && (
+          <div className="owned">
+            {[...new Set(b.perks)].map((p) => <span key={p}><PerkMark id={p} /><i><b>{PERKS[p].name}{b.has(p) > 1 ? ` ×${b.has(p)}` : ''}</b>{PERKS[p].desc}</i></span>)}
+          </div>
+        )}
         <button className="btn go big" onClick={() => setPaused(false)}>继续营业</button>
         <div className="btns">
-          <button className="btn wide" onClick={() => retry()}>重新开始</button>
+          <button className={`btn wide ${sure ? 'warn' : ''}`} onClick={() => (sure || b.wave === 0 ? retry() : setSure(true))}>{sure ? '确定重开' : '重新开始'}</button>
           <button className="btn wide" onClick={toMenu}>回首页</button>
-          <button className="btn" onClick={toggleMusic} aria-label="声音开关"><Icon id={music ? 'sound' : 'mute'} /></button>
+          <button className="btn icon" onClick={toggleMusic} aria-label="声音开关"><Icon id={music ? 'sound' : 'mute'} /></button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-/** 每种顾客漏掉时怎么补救 */
-const CURE: Record<GuestKind, string> = {
-  normal: '人多的时候，两件一样的尽快合成，别攒着不合',
-  fast: '跑得快的，靠饮料架和冷柜留住',
-  kid: '孩子成堆来，摆一件促销堆头，一扔一大片',
-  cart: '推车客要得多，仓储架一箱顶十件',
-  picky: '挑剔客看不上小件，先合一件旗舰再说',
-  naughty: '货架被弄乱了，点它吆喝一声就能马上理好',
-  star: '主播让身边的人都变快，先用吆喝把 TA 招呼走',
-  boss: '大促留到大老板进门再放，再挨个货架吆喝',
-};
-
-export function ResultSheet({ b }: { b: Battle }) {
-  const r = useStore((s) => s.result);
-  const mode = useStore((s) => s.mode);
-  const level = useStore((s) => s.level);
-  const { retry, start, toMenu, rankUp } = useStore.getState();
-  useStore((s) => s.tick);
-  if (!r) return null;
-  const top = KIND_IDS.reduce<KindId | null>((a, k) => ((b.sold[k] ?? 0) > (a ? b.sold[a] ?? 0 : 0) ? k : a), null);
-  const all = Object.values(b.sold).reduce((x, y) => x + (y ?? 0), 0);
-  const worst = (Object.keys(b.leaks) as GuestKind[]).sort((x, y) => (b.leaks[y] ?? 0) * GUESTS[y].hearts - (b.leaks[x] ?? 0) * GUESTS[x].hearts)[0];
-  const left = r.waves - r.wave;
-  const save = getSave();
-  // 手上的券够升这一局带的哪一种，就近给个按钮
-  const up = mode === 'daily' ? undefined : [...b.deck].sort((x, y) => (save.ranks[x] ?? 0) - (save.ranks[y] ?? 0) || (b.sold[y] ?? 0) - (b.sold[x] ?? 0)).find((k) => (save.ranks[k] ?? 0) < RANK_MAX && save.tickets >= rankPrice(save.ranks[k] ?? 0));
-  const last = level >= LEVELS.length;
-  const go = r.won && mode === 'level' && !last;
-  return (
-    <div className="veil result">
-      <div className="sheet">
-        <h2>{r.won ? '守住了口碑！' : mode === 'level' ? (left <= 0 ? '倒在最后一波，太可惜了' : left <= 2 ? `就差 ${left} 波了` : `撑到第 ${r.wave} 波`) : `撑到第 ${r.wave} 波`}</h2>
-        {mode === 'level' && r.won ? (
-          <div className="big-stars">{[1, 2, 3].map((i) => <Star key={i} on={r.stars >= i} pop={r.stars >= i} />)}</div>
-        ) : mode !== 'level' ? (
-          <p className={r.record ? 'news' : ''}>{r.record ? '新纪录！' : `最好成绩：招呼完 ${r.best} 波`}</p>
-        ) : null}
-        {r.won && r.stars < 3 && <p>{b.pleaded ? '下次不求街坊帮忙，就能多拿星' : r.stars === 2 ? '一位都不漏就是三颗星' : '少漏两位就能多一颗星'}</p>}
-        {worst && !(r.won && r.stars === 3) && (
-          <div className="why"><GuestIcon kind={worst} /><span><b>{GUESTS[worst].name}漏了 {b.leaks[worst]} 位</b>{CURE[worst]}</span></div>
-        )}
-        <div className="facts">
-          <div className="mvp">{top && <Thumb kind={top} tier={b.bestTier} />}<span><b>{top ? KINDS[top].name : '还没开张'}</b>占销量 {all ? Math.round(((top ? b.sold[top] ?? 0 : 0) / all) * 100) : 0}%</span></div>
-          <div><b>{TIER_NAME[b.bestTier - 1]}</b><span>最高合到</span></div>
-          <div><b>+{r.tickets}</b><span>升级券</span></div>
-        </div>
-        {r.unlock && <p className="news">新货架到手：{KINDS[r.unlock].name}，{KINDS[r.unlock].role}</p>}
-        {r.decor && <p className="news">店面新装饰：{r.decor}</p>}
-        {up && (
-          <button className="btn grow" onClick={() => { if (rankUp(up)) sfx.upgrade(2); }}>
-            <Thumb kind={up} tier={3} />
-            <span>{KINDS[up].name}练一级，卖力 +5%<small>花 {rankPrice(save.ranks[up] ?? 0)} 张券，手上有 {save.tickets} 张</small></span>
-          </button>
-        )}
-        {r.help > 0 && <p className="news">街坊凑了点钱，下一局开局多 ¥{r.help}</p>}
-        <div className="btns">
-          <button className="btn" onClick={toMenu}>首页</button>
-          {go ? (
-            <>
-              {r.stars < 3 && <button className="btn" onClick={() => retry()}>再来一次</button>}
-              <button className="btn go big wide" onClick={() => start('level', level + 1)}>下一关</button>
-            </>
-          ) : <button className="btn go big wide nudge" onClick={() => retry()}>再来一局</button>}
-        </div>
+        {b.wave > 0 && <p className="fine">现在走，挣到的券照样算</p>}
       </div>
     </div>
   );

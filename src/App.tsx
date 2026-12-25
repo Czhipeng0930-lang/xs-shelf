@@ -1,10 +1,11 @@
 import { useMusic, useTrack } from './audio/useMusic';
 import { useStore } from './game/store';
 import { Stage } from './stage/Stage';
-import { EdgeGlow, TopBar } from './ui/Hud';
+import { EdgeGlow, TopBar, Upright } from './ui/Hud';
 import { Menu } from './ui/Menu';
 import { Newcomer, Panel } from './ui/Panel';
-import { GiftBar, Pause, PerkPick, PleaSheet, ResultSheet } from './ui/Sheets';
+import { ResultSheet } from './ui/Result';
+import { GiftBar, Pause, PerkPick, PleaSheet } from './ui/Sheets';
 
 const showFps = typeof location !== 'undefined' && location.hash === '#fps';
 
@@ -33,7 +34,8 @@ export default function App() {
       )}
       {b && screen === 'result' && <ResultSheet b={b} />}
       {screen === 'menu' && <Menu />}
-      {toast && <div className="toast">{toast}</div>}
+      {toast && <div className="toast" role="status">{toast}</div>}
+      <Upright />
       {showFps && <div id="fps" />}
     </div>
   );

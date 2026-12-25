@@ -1,4 +1,6 @@
-import { RULES, type Battle } from '../game/battle';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { Battle } from '../game/battle';
+import { orderText, rewardText, type Order } from '../game/orders';
 import { useStore } from '../game/store';
 import { Coin, Icon } from './icons';
 import { Heart, useBeat } from './bits';
@@ -9,7 +11,6 @@ export function TopBar({ b }: { b: Battle }) {
   const { setPaused, toggleSpeed } = useStore.getState();
   const mode = useStore((s) => s.mode);
   const left = b.guests.length;
-  const k = b.phase === 'wave' ? 1 - Math.min(1, left / 10) : 0;
   return (
     <div className="top" data-inset="top">
       <div className="row">
@@ -17,23 +18,68 @@ export function TopBar({ b }: { b: Battle }) {
         <div className={`pill hearts ${b.hearts <= 2 ? 'low' : ''}`} aria-label={`口碑 ${b.hearts}`}>
           {Array.from({ length: b.heartsMax }, (_, i) => <Heart key={i} on={i < b.hearts} />)}
         </div>
-        <div className="pill cash"><Coin /><b>{b.coins}</b></div>
+        <div className="pill cash" data-cash><Coin /><b>{b.coins}</b></div>
       </div>
       <div className="row sub">
-        <div className="wave">
-          <b>{b.wave === 0 ? '还没开门' : mode === 'level' ? `第 ${b.wave} / ${b.def.waves} 波` : `第 ${b.wave} 波`}</b>
-          {mode === 'level' ? (
-            <span className={`pips ${b.def.waves > 9 ? 'many' : ''}`}>{Array.from({ length: b.def.waves }, (_, i) => <i key={i} className={i + 1 < b.wave ? 'done' : i + 1 === b.wave ? 'now' : ''} style={i + 1 === b.wave ? { opacity: 0.55 + 0.45 * k } : undefined} />)}</span>
-          ) : <span>{left ? `还有 ${left} 位` : ''}</span>}
+        <div className="chip wave">
+          <b>{b.wave === 0 ? '还没开门' : mode === 'level' ? `${b.wave}/${b.def.waves} 波` : `第 ${b.wave} 波`}</b>
+          {mode === 'level' ? <Waves now={b.wave} all={b.def.waves} /> : left > 0 && <span>剩 {left} 位</span>}
         </div>
         {b.wave > 0 && !b.over && (
-          <div className={`voice ${b.shoutT <= 0 ? 'on' : ''}`}>
-            <u style={{ transform: `scaleX(${1 - b.shoutT / RULES.shoutEvery})` }} />
+          <div className={`chip voice ${b.shoutT <= 0 ? 'on' : ''}`}>
+            <u style={{ transform: `scaleX(${1 - Math.min(1, b.shoutT / b.shoutEvery)})` }} />
+            <Icon id="horn" />
             <span>{b.shoutT <= 0 ? '点货架吆喝' : '嗓子歇着'}</span>
           </div>
         )}
         <button className={`fast ${speed === 2 ? 'on' : ''}`} onClick={toggleSpeed} aria-label="切换速度">×{speed}</button>
       </div>
+      {!(mode === 'level' && b.def.id === 1 && b.wave < 2) && <OrderStrip b={b} />}
+    </div>
+  );
+}
+
+/** 波数少的时候一格一波；多了就画成一条。两种都一样宽，后面的按钮不会被挤走 */
+function Waves({ now, all }: { now: number; all: number }) {
+  if (all > 9) {
+    return (
+      <span className="waves">
+        <i className="done" style={{ flex: Math.max(0, now - 1) }} />
+        <i className="now" style={{ flex: now > 0 ? 1 : 0 }} />
+        <i style={{ flex: all - Math.max(0, now) }} />
+      </span>
+    );
+  }
+  return <span className="waves cut">{Array.from({ length: all }, (_, i) => <i key={i} className={i + 1 < now ? 'done' : i + 1 === now ? 'now' : ''} />)}</span>;
+}
+
+/** 街坊小单：平时安安静静一条，做成了亮一下 */
+function OrderStrip({ b }: { b: Battle }) {
+  const [done, setDone] = useState<Order | null>(null);
+  useBeat(120);
+  useEffect(() => {
+    let last = b.order;
+    let n = b.stats.orders;
+    const t = setInterval(() => {
+      if (b.stats.orders > n) setDone(last);
+      else if (b.order && b.order !== last) setDone(null);
+      n = b.stats.orders;
+      last = b.order;
+    }, 80);
+    return () => clearInterval(t);
+  }, [b]);
+  const o = b.order ?? done;
+  if (!o || b.over) return null;
+  if (!b.order) {
+    return <div className="order done" key={`d${o.id}`} role="status"><Icon id="check" /><b>小单做成</b><em>{rewardText(o)}</em></div>;
+  }
+  return (
+    <div className="order" key={o.id}>
+      <u style={{ transform: `scaleX(${o.have / o.need})` }} />
+      <Icon id="order" />
+      <b>{orderText(o)}</b>
+      {o.need > 1 && <span>{o.have}/{o.need}</span>}
+      <em>{rewardText(o)}</em>
     </div>
   );
 }
@@ -42,4 +88,22 @@ export function TopBar({ b }: { b: Battle }) {
 export function EdgeGlow({ b }: { b: Battle }) {
   useBeat(120);
   return <div className={`edge-glow ${b.feverT > 0 ? 'gold' : b.hearts <= 2 && !b.over ? 'peak' : ''}`} />;
+}
+
+const flatQuery = '(orientation: landscape) and (max-height: 479px)';
+const watchFlat = (f: () => void) => {
+  const q = matchMedia(flatQuery);
+  q.addEventListener('change', f);
+  return () => q.removeEventListener('change', f);
+};
+
+/** 手机横过来没法玩：盖一层请转回来，顺手暂停 */
+export function Upright() {
+  const flat = useSyncExternalStore(watchFlat, () => matchMedia(flatQuery).matches);
+  const playing = useStore((s) => s.screen === 'battle');
+  useEffect(() => {
+    if (flat && playing) useStore.getState().setPaused(true);
+  }, [flat, playing]);
+  if (!flat) return null;
+  return <div className="turn" role="alert"><Icon id="phone" /><b>请竖过来玩</b></div>;
 }

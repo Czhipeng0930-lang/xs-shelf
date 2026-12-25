@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GuestKind, KindId, Tier } from '../game/kinds';
-import { KINDS, TIER_NAME } from '../game/kinds';
+import { KINDS, SIGS, TIER_NAME } from '../game/kinds';
 import { getView, whenView } from '../stage/bridge';
 
 /** 战况在 React 外面跑，界面每隔一会儿看一眼 */
@@ -12,10 +12,94 @@ export function useBeat(ms = 100) {
   }, [ms]);
 }
 
-export function Thumb({ kind, tier = 1, sig = false }: { kind: KindId; tier?: Tier; sig?: boolean }) {
+/** 手指可能正在点别的，刚弹出来的一小会儿不收选择 */
+export function useSettled(ms = 380) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setOpen(true), ms);
+    return () => clearTimeout(t);
+  }, [ms]);
+  return open;
+}
+
+/** 小图是带底色的：从四边往里抠掉底色，剩下的涂成一个颜色，就是没见过的剪影 */
+const shades = new Map<string, Promise<string>>();
+function shadeOf(src: string): Promise<string> {
+  const hit = shades.get(src);
+  if (hit) return hit;
+  const job = new Promise<string>((done) => {
+    const img = new Image();
+    img.onerror = () => done('');
+    img.onload = () => {
+      const w = 132;
+      const h = 120;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const x = c.getContext('2d', { willReadFrequently: true })!;
+      x.drawImage(img, 0, 0, w, h);
+      const im = x.getImageData(0, 0, w, h);
+      const d = im.data;
+      const ground = [d[0], d[1], d[2]];
+      const out = new Uint8Array(w * h);
+      const todo: number[] = [];
+      const visit = (i: number) => {
+        if (out[i]) return;
+        const p = i * 4;
+        if (d[p + 3] > 20 && Math.abs(d[p] - ground[0]) + Math.abs(d[p + 1] - ground[1]) + Math.abs(d[p + 2] - ground[2]) > 26) return;
+        out[i] = 1;
+        todo.push(i);
+      };
+      for (let i = 0; i < w; i++) {
+        visit(i);
+        visit((h - 1) * w + i);
+      }
+      for (let i = 0; i < h; i++) {
+        visit(i * w);
+        visit(i * w + w - 1);
+      }
+      while (todo.length) {
+        const i = todo.pop()!;
+        const col = i % w;
+        if (col > 0) visit(i - 1);
+        if (col < w - 1) visit(i + 1);
+        if (i >= w) visit(i - w);
+        if (i < w * (h - 1)) visit(i + w);
+      }
+      for (let i = 0; i < w * h; i++) {
+        d[i * 4] = 0xb9;
+        d[i * 4 + 1] = 0xa5;
+        d[i * 4 + 2] = 0x7a;
+        d[i * 4 + 3] = out[i] ? 0 : 255;
+      }
+      x.putImageData(im, 0, 0);
+      done(c.toDataURL());
+    };
+    img.src = src;
+  });
+  shades.set(src, job);
+  return job;
+}
+
+export function Thumb({ kind, tier = 1, sig = false, shade = false }: { kind: KindId; tier?: Tier; sig?: boolean; shade?: boolean }) {
   const [src, setSrc] = useState('');
-  useEffect(() => whenView(() => queueMicrotask(() => setSrc(getView()?.thumbOf(kind, tier, sig) ?? ''))), [kind, tier, sig]);
-  return <span className={`thumb t${tier}`}>{src && <img src={src} alt={`${TIER_NAME[tier - 1]}${KINDS[kind].name}`} draggable={false} />}</span>;
+  useEffect(() => {
+    let live = true;
+    const off = whenView(() => queueMicrotask(() => {
+      const url = getView()?.thumbOf(kind, tier, sig) ?? '';
+      if (!shade || !url) {
+        if (live) setSrc(url);
+        return;
+      }
+      void shadeOf(url).then((u) => live && setSrc(u));
+    }));
+    return () => {
+      live = false;
+      off();
+    };
+  }, [kind, tier, sig, shade]);
+  const name = shade ? '还没见过' : sig ? SIGS[kind].name : `${TIER_NAME[tier - 1]}${KINDS[kind].name}`;
+  return <span className={`thumb t${tier} ${sig ? 'sig' : ''}`}>{src && <img src={src} alt={name} draggable={false} />}</span>;
 }
 
 export function Heart({ on }: { on: boolean }) {
