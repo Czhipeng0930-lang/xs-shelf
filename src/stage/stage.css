@@ -57,7 +57,7 @@
   }
 }
 
-.badge {
+.spark {
   position: absolute;
   left: 0;
   top: 0;
@@ -65,7 +65,7 @@
   white-space: nowrap;
   color: #fff;
 }
-.badge.streak {
+.spark.streak {
   padding: 3px 11px;
   border-radius: 16px;
   border: 2px solid #fff;
@@ -73,54 +73,54 @@
   font-size: 14px;
   box-shadow: 0 3px 8px rgba(40, 30, 10, 0.35);
 }
-.badge.streak b {
+.spark.streak b {
   font-size: 19px;
 }
-.badge.streak i {
+.spark.streak i {
   margin-left: 6px;
   font-style: normal;
   color: #ffe98a;
   font-size: 19px;
 }
-.badge.streak.s1 {
+.spark.streak.s1 {
   background: #2467b5;
   font-size: 15px;
 }
-.badge.streak.s1 b {
+.spark.streak.s1 b {
   font-size: 22px;
 }
-.badge.streak.s2 {
+.spark.streak.s2 {
   background: #7a45c9;
   font-size: 16px;
 }
-.badge.streak.s2 b {
+.spark.streak.s2 b {
   font-size: 25px;
 }
-.badge.streak.s3 {
+.spark.streak.s3 {
   background: #c93f1c;
   font-size: 17px;
 }
-.badge.streak.s3 b {
+.spark.streak.s3 b {
   font-size: 28px;
 }
-.badge.streak.s4 {
+.spark.streak.s4 {
   background: linear-gradient(#e0322a, #a3123c);
   font-size: 18px;
 }
-.badge.streak.s4 b {
+.spark.streak.s4 b {
   font-size: 32px;
 }
-.badge.streak.prize {
+.spark.streak.prize {
   border-color: #ffd84a;
   box-shadow: 0 0 0 4px rgba(255, 200, 40, 0.55), 0 4px 12px rgba(120, 50, 0, 0.5);
 }
-.badge.sweep {
+.spark.sweep {
   font-size: 26px;
   color: #fff3a8;
   -webkit-text-stroke: 5px #a35a00;
   paint-order: stroke fill;
 }
-.badge.sweep.lucky {
+.spark.sweep.lucky {
   font-size: 34px;
   color: #ffffff;
   -webkit-text-stroke-color: #d8431a;

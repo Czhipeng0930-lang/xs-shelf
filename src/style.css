@@ -2224,3 +2224,11 @@ u {
     transition: none !important;
   }
 }
+
+.gap small {
+  display: block;
+  margin-top: 4px;
+  color: var(--brown);
+  font-size: 13px;
+  line-height: 1.35;
+}

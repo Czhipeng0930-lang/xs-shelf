@@ -82,7 +82,7 @@ export class Overlay {
       b = { el, at, x: NaN, y: NaN, t: 0, hold };
       this.badges.set(id, b);
     }
-    b.el.className = `badge ${cls}`;
+    b.el.className = `spark ${cls}`;
     b.el.innerHTML = html;
     b.at = at;
     b.t = 0;

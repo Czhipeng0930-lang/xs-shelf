@@ -90,7 +90,7 @@ export function Gap({ kind, part, children }: { kind: keyof typeof GUESTS; part:
     <div className="gap">
       <GuestIcon kind={kind} />
       <div>
-        <b>{GUESTS[kind].name}{pct <= 40 ? '只差' : '还差'} <strong>{pct}%</strong> 就买够了</b>
+        {pct <= 40 ? <b>{GUESTS[kind].name}只差 <strong>{pct}%</strong> 就买够了</b> : <b>{GUESTS[kind].name}才买到 <strong>{100 - pct}%</strong> 就走了</b>}
         <span className="bar"><u style={{ transform: `scaleX(${(100 - pct) / 100})` }} /></span>
         {children}
       </div>
