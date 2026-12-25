@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Battle } from '../game/battle';
 import { orderText, rewardText, type Order } from '../game/orders';
 import { coachOf, newcomerOf, orderOpen, useStore } from '../game/store';
+import { markSeen } from '../game/coach';
 import { getSave } from '../game/save';
 import { Coin, Icon } from './icons';
 import { Heart, useBeat } from './bits';
@@ -41,9 +42,9 @@ export function TopBar({ b }: { b: Battle }) {
             <span>{b.shoutT > 0 ? '嗓子歇着' : shouts ? '能吆喝了' : '点货架吆喝'}</span>
           </div>
         )}
-        <button className={`fast ${speed === 2 ? 'on' : ''}`} onClick={toggleSpeed} aria-label="切换速度">×{speed}</button>
+        <button className={`fast ${speed === 2 ? 'on' : ''} ${coach?.id === 'fast' && speed === 1 ? 'ask' : ''}`} onClick={() => { toggleSpeed(); markSeen('fast'); }} aria-label={speed === 2 ? '两倍速，点一下回到正常' : '正常速度，点一下快一倍'}>×{speed}</button>
       </div>
-      {quiet && orderOpen(level, mode) && <OrderStrip b={b} fresh={!seen.includes('order')} />}
+      {orderOpen(level, mode) && <OrderStrip b={b} quiet={quiet} fresh={!seen.includes('order')} shouts={shouts} />}
     </div>
   );
 }
@@ -62,36 +63,50 @@ function Waves({ now, all }: { now: number; all: number }) {
   return <span className="waves cut">{Array.from({ length: all }, (_, i) => <i key={i} className={i + 1 < now ? 'done' : i + 1 === now ? 'now' : ''} />)}</span>;
 }
 
-/** 街坊小单：平时安安静静一条，做成了亮一下。还没做成过的，框亮一点、写明是小单 */
-function OrderStrip({ b, fresh }: { b: Battle; fresh: boolean }) {
+/**
+ * 街坊小单：左边要做什么、做了多少，右边金牌子上是做成了给什么。
+ * 有人在教话的时候它先让开，但做成了一定亮一下：给了什么得让人看见。
+ */
+function OrderStrip({ b, quiet, fresh, shouts }: { b: Battle; quiet: boolean; fresh: boolean; shouts: boolean }) {
   const [done, setDone] = useState<Order | null>(null);
   useBeat(120);
   useEffect(() => {
     let last = b.order;
     let n = b.stats.orders;
+    let off = 0;
     const t = setInterval(() => {
-      if (b.stats.orders > n) setDone(last);
-      else if (b.order && b.order !== last) setDone(null);
+      if (b.stats.orders > n) {
+        setDone(last);
+        off = 0;
+      } else if (b.order ? b.order !== last : (off += 80) > 2600) setDone(null);
       n = b.stats.orders;
-      last = b.order;
+      last = b.order ?? last;
     }, 80);
     return () => clearInterval(t);
   }, [b]);
   const o = b.order ?? done;
-  if (!o || b.over) return null;
+  if (!o || b.over || (b.order && !quiet)) return null;
   if (!b.order) {
-    return <div className="order done" key={`d${o.id}`} role="status"><Icon id="check" /><b>小单做成</b><em>{rewardText(o)}</em></div>;
+    return <div className="order done" key={`d${o.id}`} role="status"><Icon id="check" /><b>小单做成</b><Prize o={o} /></div>;
   }
+  // 还没学过吆喝的，把怎么吆喝写在单子上
+  const what = o.kind === 'shout' && !shouts ? '点货架吆喝' : orderText(o);
   return (
     <div className={`order ${o.t < 4 ? 'soon' : ''} ${fresh ? 'fresh' : ''}`} key={o.id}>
       <u style={{ transform: `scaleX(${o.have / o.need})` }} />
       <Icon id="order" />
-      <b>{fresh && '小单：'}{orderText(o)}</b>
-      {o.need > 1 && <span>{o.have}/{o.need}</span>}
-      <em>{rewardText(o)}</em>
+      <b>{what}</b>
+      {o.need > 1 && <span>{Math.floor(o.have)}/{o.need}</span>}
+      <Prize o={o} />
       <s style={{ transform: `scaleX(${Math.max(0, o.t / o.life)})` }} />
     </div>
   );
+}
+
+/** 做成了给什么：钱就画个钱币，别的写字 */
+function Prize({ o }: { o: Order }) {
+  const money = o.reward === 'coins';
+  return <em aria-label={`做成了给：${rewardText(o)}`}>{money ? <><Coin />{rewardText(o).replace('¥', '+')}</> : <><Icon id="gift" />{rewardText(o)}</>}</em>;
 }
 
 /** 屏幕四边的光：大促泛金，口碑见底泛红 */

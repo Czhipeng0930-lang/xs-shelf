@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { sfx } from '../audio/sfx';
 import { RULES, type Battle } from '../game/battle';
 import { GUESTS } from '../game/kinds';
 import { PERKS, RISKS, type PerkId, type RiskId } from '../game/perks';
+import { markSeen, momentOf } from '../game/coach';
 import { useStore } from '../game/store';
-import { GuestIcon, Thumb, useBeat, useSettled } from './bits';
+import { GuestIcon, MoreBody, Thumb, useBeat, useSettled } from './bits';
 import { hintOf, PERK_FACE, RISK_FACE, wavesLeft } from './hints';
 import { Badge, Icon, Star } from './icons';
+import { leave } from './run';
 
 /** 每两波挑一项本事；有时一连挑两项 */
 export function PerkPick({ b }: { b: Battle }) {
@@ -27,15 +29,23 @@ export function PerkMark({ id, sig = false }: { id: PerkId; sig?: boolean }) {
 
 export function PerkSheet({ b, again }: { b: Battle; again: boolean }) {
   const open = useSettled();
+  // 头一回碰上才说，而且一次只说一句；挑过就算会了
+  const [first] = useState(() => momentOf(b)?.id ?? null);
+  const text = first ? momentOf(b)?.text : null;
+  const done = () => {
+    markSeen('perk');
+    if (first === 'risk') markSeen('risk');
+  };
   return (
     <div className="veil">
       <div className="sheet perks">
         <h2>{again ? '再挑一项' : '挑一项本事'}</h2>
+        {first === 'perk' && <p className="first">{text}</p>}
         <div className="promos">
           {b.choice.map((p, i) => {
             const hint = hintOf(b, p);
             return (
-              <button key={p} className={hint?.tone === 'sig' ? 'sig' : ''} onClick={() => { if (open && b.pick(i)) sfx.upgrade(2); }}>
+              <button key={p} className={hint?.tone === 'sig' ? 'sig' : ''} onClick={() => { if (open && b.pick(i)) { done(); sfx.upgrade(2); } }}>
                 <PerkMark id={p} sig={hint?.tone === 'sig'} />
                 <span>
                   <b>{PERKS[p].name}</b>
@@ -46,6 +56,7 @@ export function PerkSheet({ b, again }: { b: Battle; again: boolean }) {
             );
           })}
         </div>
+        {first === 'risk' && b.risk && <p className="first">{text}</p>}
         {b.risk && <RiskCard b={b} risk={b.risk} open={open} />}
       </div>
     </div>
@@ -57,7 +68,7 @@ function RiskCard({ b, risk, open }: { b: Battle; risk: RiskId; open: boolean })
   const r = RISKS[risk];
   const poor = b.hearts <= r.hearts;
   return (
-    <button className="risk" disabled={poor} onClick={() => { if (open && b.gamble()) sfx.risk(); }}>
+    <button className="risk" disabled={poor} onClick={() => { if (open && b.gamble()) { markSeen('risk'); sfx.risk(); } }}>
       <span className="risk-mark"><Icon id={RISK_FACE[risk]} /></span>
       <span>
         <b>{r.name}<small>{poor ? '口碑不够，赔不起' : '想稳就别碰'}</small></b>
@@ -71,11 +82,16 @@ function RiskCard({ b, risk, open }: { b: Battle; risk: RiskId; open: boolean })
 /** 过半时厂家来一趟：白升一级，点哪件玩家定 */
 export function GiftBar({ b }: { b: Battle }) {
   useBeat(120);
-  if (b.phase !== 'gift') return null;
+  const here = b.phase === 'gift';
+  useEffect(() => {
+    // 真点了一件才算会；中途回首页的不算
+    if (here) return () => { if (b.phase !== 'gift') markSeen('gift'); };
+  }, [b, here]);
+  if (!here) return null;
   return (
     <div className="giftbar" onClick={() => { sfx.no(); useStore.getState().showToast('先点一件货架，升一级'); }}>
       <Star on pop />
-      <div><b>厂家来了，白送一级</b><span>点一件货架，升哪件你定</span></div>
+      <div><b>厂家来了，白送一级</b><span>{momentOf(b)?.text ?? '点一件货架，升哪件你定'}</span></div>
     </div>
   );
 }
@@ -109,7 +125,7 @@ function Plea({ b }: { b: Battle }) {
       <div className="sheet plea">
         <h2>{left === 1 ? '最后一波了，再拼一把？' : `口碑掉光了，还差 ${left} 波过关`}</h2>
         {b.lastLeak && <Gap kind={b.lastLeak.kind} part={b.lastLeak.short} />}
-        <p>街坊帮你一次：口碑回到 {RULES.plea} 点，最后走掉的那几位劝回来，马上放大促。这一局最多一颗星。</p>
+        <p>街坊把刚走的几位劝回来，口碑回到 {RULES.plea} 点，马上放一场大促。一局只帮这一回，过关算一颗星。</p>
         <div className="btns">
           <button
             className="btn"
@@ -129,26 +145,26 @@ function Plea({ b }: { b: Battle }) {
 }
 
 export function Pause({ b }: { b: Battle }) {
-  const { setPaused, retry, toMenu, toggleMusic } = useStore.getState();
+  const { setPaused, retry, toggleMusic } = useStore.getState();
   const music = useStore((s) => s.music);
   const [sure, setSure] = useState(false);
   return (
     <div className="veil mid">
       <div className="sheet">
         <h2>歇一会儿{b.wave > 0 && <small>{b.endless ? `第 ${b.wave} 波` : `第 ${b.wave}/${b.def.waves} 波`}</small>}</h2>
-        {b.wave > 0 && b.phase === 'wave' && b.waveT === 0 && <p>店里照原样摆好了，这一波从头打</p>}
+        {b.wave > 0 && b.phase === 'wave' && b.waveT < 0.1 && <p>店里照原样摆好了，这一波从头打</p>}
         {b.perks.length > 0 && (
-          <div className="owned">
+          <MoreBody className="owned">
             {[...new Set(b.perks)].map((p) => <span key={p}><PerkMark id={p} /><i><b>{PERKS[p].name}{b.has(p) > 1 ? ` ×${b.has(p)}` : ''}</b>{PERKS[p].desc}</i></span>)}
-          </div>
+          </MoreBody>
         )}
         <button className="btn go big start" onClick={() => setPaused(false)}>继续营业</button>
         <div className="btns">
-          <button className={`btn wide ${sure ? 'warn' : ''}`} onClick={() => (sure || b.wave === 0 ? retry() : setSure(true))}>{sure ? '确定重开' : '重新开始'}</button>
-          <button className="btn wide" onClick={toMenu}>回首页</button>
+          <button className={`btn wide ${sure ? 'warn' : ''}`} onClick={() => (sure || b.wave === 0 ? retry() : setSure(true))}>{sure ? '这局不要了？' : '重新开始'}</button>
+          <button className="btn wide" onClick={() => leave(b)}>回首页</button>
           <button className="btn icon" onClick={toggleMusic} aria-label="声音开关"><Icon id={music ? 'sound' : 'mute'} /></button>
         </div>
-        {b.wave > 0 && <p className="fine">重开或回首页，这一局就在这里结账</p>}
+        {b.wave > 0 && <p className="fine">{sure ? '再点一下就重开，这一局当场结账' : '回首页会替你留着这一局，下回接着打'}</p>}
       </div>
     </div>
   );

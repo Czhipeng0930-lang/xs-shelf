@@ -135,6 +135,8 @@ u {
   max-width: 560px;
   margin: 0 auto;
   display: grid;
+  /* 钱再多也不把这一行撑出屏幕：口碑那块让一让 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   pointer-events: none;
 }
@@ -330,6 +332,9 @@ u {
 .claim::before {
   inset: -6px;
 }
+.fast::before {
+  inset: -9px -4px;
+}
 .turn-l::before {
   inset: 0 -4px 0 -12px;
 }
@@ -340,6 +345,17 @@ u {
   background: var(--orange-d);
   border-color: #8f2f0c;
   color: #fff;
+}
+/* 提一句“可以快一倍”的时候，亮一圈就够了 */
+.fast.ask {
+  border-color: var(--gold-d);
+  background: #ffe9b0;
+  animation: ask 1.1s ease-in-out infinite;
+}
+@keyframes ask {
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 198, 46, 0.65);
+  }
 }
 /* 街坊小单：压在后墙上，不占店面的地方 */
 .order {
@@ -352,13 +368,13 @@ u {
   gap: 6px;
   width: max-content;
   max-width: 100%;
-  height: 28px;
-  padding: 0 6px 0 9px;
+  height: 32px;
+  padding: 0 4px 2px 10px;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 16px;
   background: rgba(23, 70, 60, 0.9);
   color: #fff;
-  font-size: 14px;
+  font-size: 15px;
   white-space: nowrap;
   animation: slide 0.3s;
 }
@@ -408,14 +424,23 @@ u {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+/* 右边这块金牌子就是奖：扫一眼先看见它 */
 .order em {
-  padding: 0 7px;
-  border-radius: var(--r-s);
-  background: #ffe9b0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 3px;
+  padding: 0 9px 0 5px;
+  border-radius: 12px;
+  background: linear-gradient(#ffe48a, #ffc940);
   color: var(--brown);
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 20px;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 24px;
+}
+.order em .coin {
+  width: 18px;
+  height: 18px;
 }
 .order.done {
   background: linear-gradient(100deg, #ffc02a, #ffe28a);
@@ -1024,18 +1049,57 @@ u {
 .sheet > * {
   flex: none;
 }
-/* 放不下时只滚中间，按钮一直在 */
+/* 放不下时只滚中间，按钮一直在；底下还有没露出来的，就挂一句“往下还有” */
 .sheet > .body {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   scrollbar-width: none;
 }
-.body,
 .foot {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.body > *,
+.owned > * {
+  flex: none;
+}
+/* 粘在滚动区的下沿，把切了一半的那行盖住；不占高度 */
+.more-tip {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 46px;
+  margin-top: -54px;
+  visibility: hidden;
+  background: linear-gradient(rgba(255, 250, 240, 0), var(--cream) 58%);
+  color: var(--green-d);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 18px;
+  pointer-events: none;
+}
+.owned > .more-tip {
+  display: flex;
+  margin-top: -52px;
+}
+.more > .more-tip {
+  visibility: visible;
+}
+.more-tip .ico {
+  width: 16px;
+  height: 16px;
+  transform: rotate(180deg);
 }
 @keyframes rise {
   from {
@@ -1069,6 +1133,17 @@ u {
 }
 .sheet p.fine {
   font-size: 14px;
+}
+/* 头一回碰上时说的那一句 */
+.sheet p.first {
+  justify-self: center;
+  align-self: center;
+  padding: 3px 14px;
+  border-radius: var(--r-m);
+  background: var(--ink);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
 }
 .badge {
   display: grid;
@@ -1394,7 +1469,8 @@ u {
 
 /* 歇一会儿 */
 .owned {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
   max-height: 34vh;
   overflow: auto;
@@ -1402,7 +1478,7 @@ u {
   font-size: 14px;
   line-height: 1.3;
 }
-.owned > span {
+.owned > span:not(.more-tip) {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
   gap: 9px;
@@ -1452,6 +1528,86 @@ u {
   animation-delay: 0.24s;
   animation-fill-mode: backwards;
 }
+/* 三颗星：后面透出一圈光 */
+.big-stars.full {
+  background: radial-gradient(closest-side, rgba(255, 214, 90, 0.75), rgba(255, 214, 90, 0));
+}
+/* 赢了：彩纸从上面飘下来，三秒收场 */
+.ribbons {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ribbons i {
+  position: absolute;
+  top: -20px;
+  left: 6%;
+  width: 9px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--gold);
+  opacity: 0;
+  animation: ribbon 2.8s 0.1s ease-in 1;
+}
+.ribbons i:nth-child(3n) {
+  background: #ff6f3c;
+}
+.ribbons i:nth-child(3n + 1) {
+  background: #35c08a;
+}
+.ribbons i:nth-child(2n) {
+  animation-duration: 2.3s;
+  animation-delay: 0.45s;
+}
+.ribbons i:nth-child(5n) {
+  animation-duration: 3.2s;
+  animation-delay: 0.7s;
+}
+.ribbons i:nth-child(2) { left: 13%; }
+.ribbons i:nth-child(3) { left: 21%; }
+.ribbons i:nth-child(4) { left: 27%; }
+.ribbons i:nth-child(5) { left: 34%; }
+.ribbons i:nth-child(6) { left: 41%; }
+.ribbons i:nth-child(7) { left: 47%; }
+.ribbons i:nth-child(8) { left: 54%; }
+.ribbons i:nth-child(9) { left: 60%; }
+.ribbons i:nth-child(10) { left: 67%; }
+.ribbons i:nth-child(11) { left: 74%; }
+.ribbons i:nth-child(12) { left: 81%; }
+.ribbons i:nth-child(13) { left: 88%; }
+.ribbons i:nth-child(14) { left: 94%; }
+@keyframes ribbon {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(18px, 70vh) rotate(620deg);
+    opacity: 0;
+  }
+}
+/* 下一关有什么：就挂在“下一关”上面 */
+.sheet .ahead {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 2px 10px;
+  border-radius: var(--r-m);
+  background: var(--mint);
+  color: var(--green-d);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ahead .guest {
+  width: 28px;
+  height: 28px;
+}
 .gap,
 .why {
   display: flex;
@@ -1480,6 +1636,13 @@ u {
   font-size: 23px;
   font-weight: 900;
   line-height: 1.1;
+}
+.gap small {
+  display: block;
+  margin-top: 4px;
+  color: var(--brown);
+  font-size: 13px;
+  line-height: 1.35;
 }
 .bar {
   display: block;
@@ -1520,6 +1683,9 @@ u {
   grid-template-columns: 1.7fr 1fr 0.8fr;
   gap: 6px;
 }
+.facts.two {
+  grid-template-columns: 1fr 1fr;
+}
 .facts > div {
   display: grid;
   align-content: center;
@@ -1559,8 +1725,9 @@ u {
 }
 .news.gift {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: 50px minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 7px 10px;
   align-items: center;
   text-align: left;
   font-size: 14px;
@@ -1602,8 +1769,18 @@ u {
   border-color: #dd9a12;
   background: #fff3cf;
 }
-.near.train {
+.near.train,
+.near.swap-row {
   padding-left: 6px;
+}
+.near.swap-row {
+  border-color: var(--green);
+  background: var(--mint);
+  line-height: 1.3;
+}
+.near.swap-row > span:nth-of-type(2) {
+  flex: 1;
+  min-width: 0;
 }
 .near .thumb {
   flex: none;
@@ -1627,6 +1804,14 @@ u {
   color: var(--brown);
   font-size: 15px;
   font-weight: 900;
+}
+/* 已经换上了，留个反悔的小按钮 */
+.claim.undo {
+  border-color: var(--line);
+  background: #fff;
+  box-shadow: var(--key);
+  color: var(--soft);
+  font-size: 14px;
 }
 .claim:active,
 .goal.ready:active {
@@ -2056,7 +2241,8 @@ u {
   border: 2px solid #fff;
 }
 
-/* 货架、图鉴两页 */
+/* 货架、图鉴两页，还有“那一局没打完”的小窗 */
+.ask-run,
 .shelves {
   pointer-events: auto;
   background: rgba(50, 30, 10, 0.45);
@@ -2341,10 +2527,22 @@ u {
     height: 44px;
   }
 }
-/* 又矮又要放照顾：先收掉销量那一行 */
-@media (max-height: 620px) {
-  .helped .facts {
+/* 矮屏的结算页：顺手能做的只留最要紧的一件，别的在首页都找得到 */
+@media (max-height: 700px) {
+  .result .extra {
     display: none;
+  }
+}
+/* 再矮（320×568）：留住差多少、谁走了怎么治、帮手、再来；多一行都会切成半截 */
+@media (max-height: 620px) {
+  .helped .facts,
+  .won-it .why,
+  .why.spare,
+  .daily ~ .thing {
+    display: none;
+  }
+  .daily-deck .thumb {
+    height: 40px;
   }
 }
 /* 窄屏：先收间距和装饰，字不缩到 12 以下 */
@@ -2373,6 +2571,25 @@ u {
   }
   .btn {
     padding: 0 12px;
+  }
+  /* 句子要两行才放得下，先收小图 */
+  .swap-row .thumb,
+  .news.gift .thumb,
+  .order > .ico:first-of-type {
+    display: none;
+  }
+  .news.gift {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .sheet .ahead {
+    padding: 2px 6px;
+    font-size: 14px;
+  }
+  .order {
+    font-size: 14px;
+  }
+  .order em {
+    font-size: 14px;
   }
   .gap b {
     font-size: 15px;
@@ -2423,12 +2640,4 @@ u {
     animation: none !important;
     transition: none !important;
   }
-}
-
-.gap small {
-  display: block;
-  margin-top: 4px;
-  color: var(--brown);
-  font-size: 13px;
-  line-height: 1.35;
 }

@@ -1,5 +1,6 @@
-import type { Battle } from '../game/battle';
+import { Battle } from '../game/battle';
 import { GUESTS, KINDS, SIGS, type GuestKind, type KindId } from '../game/kinds';
+import { levelDef, LEVELS, SHOP_NAME } from '../game/levels';
 import { PERKS, type BoonId, type PerkId, type RiskId } from '../game/perks';
 import { canUse } from '../game/save';
 import type { IconId, Tone } from './icons';
@@ -35,6 +36,32 @@ function helped(b: Battle, p: PerkId): number {
   return after.filter((v, i) => v > before[i] * 1.001).length;
 }
 
+/** 挑了以后店里变成什么样：抄一份店，让规则真挑一次，再去读数。同一刻只算一次 */
+const peeks = new WeakMap<Battle, { key: string; got: Map<PerkId | '', Battle | null> }>();
+function peek(b: Battle, p: PerkId | ''): Battle | null {
+  const key = `${b.wave}/${b.perks.length}/${b.coins}/${b.hearts}`;
+  let seen = peeks.get(b);
+  if (seen?.key !== key) peeks.set(b, (seen = { key, got: new Map() }));
+  let c = seen.got.get(p);
+  if (c === undefined) {
+    c = Battle.load(b.def, b.save());
+    if (c && p) {
+      c.phase = 'perk';
+      c.choice = [p];
+      c.risk = null;
+      c.pick(0);
+    }
+    seen.got.set(p, c);
+  }
+  return c;
+}
+/** 清一波、提前叫能拿多少 */
+const clearPay = (b: Battle | null) => {
+  if (!b) return 0;
+  b.phase = 'wave';
+  return b.callBonus;
+};
+
 /** 这项本事和眼下的店有什么关系，一眼看懂 */
 export function hintOf(b: Battle, p: PerkId): Hint | null {
   const { kind } = PERKS[p];
@@ -43,50 +70,119 @@ export function hintOf(b: Battle, p: PerkId): Hint | null {
     if (note === 'now') return { tone: 'sig', text: `挑了马上能变身：${SIGS[kind].name}` };
     if (note === 'soon') return { tone: 'sig', text: `合到旗舰就能变身：${SIGS[kind].name}` };
     const own = b.bays.filter((s) => s?.kind === kind).length;
-    return own ? { tone: 'good', text: `店里有 ${own} 件用得上` } : { tone: 'dim', text: `店里还没有${KINDS[kind].name}` };
+    return own ? { tone: 'good', text: `店里有 ${own} 件用得上` } : { tone: 'dim', text: `店里眼下没有${KINDS[kind].name}` };
   }
   const fits = (n: number, no: string): Hint => (n > 0 ? { tone: 'good', text: `店里有 ${n} 件用得上` } : { tone: 'dim', text: no });
   switch (p) {
-    case 'single': return fits(helped(b, p), '眼下没有独一件的');
-    case 'set': return b.bays.some((s) => s && b.bays.filter((q) => q?.kind === s.kind).length === 2) && !helped(b, p) ? { tone: 'good', text: '再摆一件就成排' } : fits(helped(b, p), '要先摆三件同一种的');
-    case 'small': return fits(b.smallCount, '店里没有旗舰以下的');
-    case 'shine': return fits(helped(b, p), '先合出一件黄金');
+    case 'single': return fits(helped(b, p), '眼下每种都不止一件');
+    case 'set': return b.bays.some((s) => s && b.bays.filter((q) => q?.kind === s.kind).length === 2) && !helped(b, p) ? { tone: 'good', text: '再摆一件就成排' } : fits(helped(b, p), '得先摆三件同一种的');
+    case 'small': return fits(b.smallCount, '店里都是黄金以上了');
+    case 'shine': return fits(helped(b, p), '得先合出一件黄金');
     case 'cash': {
       const now = Math.round(b.cashBonus * 100);
       return { tone: now > 0 ? 'good' : 'dim', text: `手上 ¥${b.coins}，现在加 ${now}%` };
     }
-    case 'heart': return b.hearts < b.heartsMax ? { tone: 'good', text: `口碑现在 ${b.hearts}/${b.heartsMax}，马上回满` } : { tone: 'good', text: '口碑是满的，上限再高两格' };
-    case 'bigfish': return b.def.cast.includes('cart') || b.def.cast.includes('boss') ? { tone: 'good', text: '这一局会来大客户' } : { tone: 'dim', text: '这一关不来大客户' };
-    default: return b.has(p) > 0 ? { tone: 'good', text: '已有一层，再叠上去' } : null;
+    case 'heart': {
+      const c = peek(b, p);
+      if (!c) return null;
+      return { tone: 'good', text: b.hearts < b.heartsMax ? `口碑从 ${b.hearts} 点回到 ${c.hearts} 点` : `口碑上限从 ${b.heartsMax} 点变 ${c.heartsMax} 点` };
+    }
+    case 'interest': {
+      const n = clearPay(peek(b, p)) - clearPay(peek(b, ''));
+      return n > 0 ? { tone: 'good', text: `照手上的钱，清一波多 ¥${n}` } : null;
+    }
+    case 'charge': {
+      const c = peek(b, p);
+      return c && { tone: 'good', text: `招呼 ${Math.ceil(c.feverNeed)} 位左右就能放一场` };
+    }
+    case 'fever': {
+      const c = peek(b, p);
+      return c && { tone: 'good', text: `一场从 ${b.feverLong} 秒变 ${c.feverLong} 秒` };
+    }
+    case 'bigfish': return b.def.cast.includes('cart') || b.def.cast.includes('boss') ? { tone: 'good', text: '这一关真有大客户来' } : { tone: 'dim', text: '这一关不来大客户' };
+    default: return b.has(p) > 0 ? { tone: 'good', text: '已经有一层，还能再叠' } : null;
   }
 }
 
-/** 每种顾客漏掉时怎么补救 */
-export const CURE: Record<GuestKind, string> = {
+/** 每种顾客漏掉时怎么补救：不管带的是什么货架都做得到 */
+const CURE: Record<GuestKind, string> = {
   normal: '一样的尽快合成，别攒着',
-  fast: '多摆饮料架，冷柜能让人走慢',
-  kid: '摆件促销堆头，一扔一大片',
-  cart: '摆件仓储架，专挑大单送',
-  picky: '小件只收一点，快合出旗舰',
+  fast: '他走得快，在拐角多摆几件',
+  kid: '孩子一来一群，先多铺几件再合',
+  cart: '他要得多，快合出旗舰',
+  picky: '他嫌小件，快合出旗舰',
   naughty: '货架乱了，吆喝一声就理好',
-  star: '先招呼主播，人一走大家就慢了',
+  star: '主播走近时，吆喝他身边的货架',
   boss: '大促留到大老板进门再放',
 };
 
-/** 哪种货架治哪种顾客 */
-const MATCH: Record<GuestKind, KindId[]> = {
-  normal: [], fast: ['drink', 'chill'], kid: ['promo', 'ice'], cart: ['bulk', 'fresh'], picky: ['bulk'], naughty: [], star: ['chill'], boss: ['fresh', 'bulk'],
+/** 哪种货架治哪种顾客，该怎么用；排在前面的更对路 */
+const MATCH: Record<GuestKind, [KindId, string][]> = {
+  normal: [],
+  fast: [['drink', '多摆饮料架，他跑多快都跟得上'], ['chill', '他路过的地方摆件冷柜，走不快']],
+  kid: [['promo', '摆件促销堆头，一扔一大片'], ['ice', '摆件冰柜，一根冰棍传着吃']],
+  cart: [['bulk', '摆件仓储架，专挑大单送'], ['fresh', '摆件生鲜台，越试吃越想买']],
+  picky: [['bulk', '摆件仓储架，大箱子他不挑']],
+  naughty: [],
+  star: [['chill', '摆件冷柜，主播身边的人也走不快']],
+  boss: [['fresh', '生鲜台摆在他路过的地方，大促也留着'], ['bulk', '仓储架专挑老板送，大促也留着']],
 };
 
-/** 这一关来的人里，手上这四种最治不住谁、该换上哪种；漏得多的先看 */
-export function fitOf(b: Battle, level: number): { bring: KindId; guest: GuestKind } | null {
+/** 漏了这种人该怎么办：手上带着对路的货架就说怎么用，没带就说谁都做得到的那一招 */
+export function cureOf(guest: GuestKind, deck: KindId[]): string {
+  return (guest !== 'boss' && MATCH[guest].find(([k]) => deck.includes(k))?.[1]) || CURE[guest];
+}
+
+export interface Fit {
+  bring: KindId;
+  guest: GuestKind;
+}
+/** 这一关来的人里，手上这四种最治不住谁、该换上哪种；漏得多的先看。only 是只看真漏过的 */
+export function fitOf(b: Battle, level: number, deck = b.deck, only = false): Fit | null {
   const lost = (g: GuestKind) => (b.leaks[g] ?? 0) * GUESTS[g].hearts;
   for (const guest of [...b.def.cast].sort((x, y) => lost(y) - lost(x))) {
-    if (!MATCH[guest].length || MATCH[guest].some((k) => b.deck.includes(k))) continue;
-    const bring = MATCH[guest].find((k) => canUse(k, level));
+    if ((only && !lost(guest)) || !MATCH[guest].length || MATCH[guest].some(([k]) => deck.includes(k))) continue;
+    const bring = MATCH[guest].find(([k]) => canUse(k, level))?.[0];
     if (bring) return { bring, guest };
   }
   return null;
+}
+
+/** 换上 bring，该换下谁：先留住下一局唯一治得住某种顾客的，剩下的里头挑这一局卖得最少的 */
+export function dropFor(b: Battle, level: number, bring: KindId, deck: KindId[]): KindId {
+  const { cast } = levelDef(level);
+  const needed = (k: KindId) => cast.some((g) => {
+    const good = MATCH[g].map(([x]) => x);
+    return good.includes(k) && !good.includes(bring) && !good.some((x) => x !== k && deck.includes(x));
+  });
+  const list = deck.filter((k) => k !== bring);
+  const free = list.filter((k) => !needed(k));
+  return [...(free.length ? free : list)].sort((x, y) => (b.sold[x] ?? 0) - (b.sold[y] ?? 0))[0];
+}
+
+/** 新货架到手，一句话说它治谁 */
+export const BEATS: Record<KindId, string> = {
+  snack: '什么人都招呼得来',
+  drink: '专治跑得快的',
+  promo: '专治扎堆来的',
+  chill: '让人走慢，谁都跑不掉',
+  bulk: '专治推车客，一箱管饱',
+  daily: '边卖边多赚钱，还带快四周',
+  fresh: '专治推车客和大老板',
+  ice: '人一扎堆，冰棍传着卖',
+};
+
+/** 下一关有什么新鲜的：头一回来的人 > 换了新店 > 老板又来了 > 那一关的名字 */
+export function aheadOf(level: number): { guest: GuestKind | null; text: string } | null {
+  if (level >= LEVELS.length) return null;
+  const next = levelDef(level + 1);
+  const met = new Set(LEVELS.slice(0, level).flatMap((l) => l.cast));
+  const face = next.cast.find((k) => !met.has(k));
+  const who = face && GUESTS[face].name;
+  if (face && who) return { guest: face, text: next.name.includes(who) ? `下一关：${next.name}` : `下一关「${next.name}」：${who}来了` };
+  if (next.theme !== levelDef(level).theme) return { guest: null, text: `下一关换新店：${SHOP_NAME[next.theme]}` };
+  if (next.cast.includes('boss')) return { guest: 'boss', text: next.name.includes('老板') ? `下一关：${next.name}` : `下一关「${next.name}」：大老板来了` };
+  return { guest: next.cast.at(-1)!, text: `下一关：${next.name}` };
 }
 
 /** 连眼前这一波在内还差几波。求情页和结算页数法一样 */

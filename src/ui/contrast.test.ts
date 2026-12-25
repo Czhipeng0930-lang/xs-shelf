@@ -60,13 +60,13 @@ const PAIRS: [string, string, boolean?][] = [
   ['.sale|color', '.sale|background'], ['.sale|color', '.sale u|background'], ['.sale.live|color', '.sale.live|background'], ['.sale.live|color', '.sale.live u|background'],
   // 顶上
   ['.voice.on|color', '.voice.on u|background'], [ink, '.voice|background'], [ink, '.voice u|background'], ['.fast.on|color', '.fast.on|background'], [ink, '.fast|background'],
-  ['.order|color', '.order u|background'], ['.order em|color', '.order em|background'],
+  ['.order|color', '.order u|background'], ['.order em|color', '.order em|background'], [ink, '.fast.ask|background'],
   // 卡片
   ['.card > i|color', '.card|background'], ['.card > i|color', '.card.must|background'], ['.card > i|color', '.card.tier2:not(.off):not(.must)|background'],
   ['.card.off b|color', '.card.off|background'], ['.card.off > i|color', '.card.off|background'], ['.card.off b|color', '.card.dice|background'], ['.card.off > i|color', '.card.dice|background'], ['.card em|color', '.card small|background'],
   // 弹窗里的灰字
   ['.sheet p|color', cream], ['.sheet h2 small|color', cream], ['.promos i|color', '.promos button|background'], ['.promos i|color', '.promos button.sig|background'], ['.newcomer span|color', '.newcomer|background'], ['.newcomer.n-boss span|color', '.newcomer.n-boss|background'],
-  ['.boons span:last-child|color', '.boons button|background'], ['.gap b|color', '.gap|background'], ['.gap small|color', '.gap|background'], [ink, '.why|background'], ['.facts > div|color', '.facts > div|background'], ['.giftbar|color', '.giftbar|background'],
+  ['.boons span:last-child|color', '.boons button|background'], ['.gap b|color', '.gap|background'], ['.gap small|color', '.gap|background'], [ink, '.why|background'], ['.facts > div|color', '.facts > div|background'], ['.giftbar|color', '.giftbar|background'], ['.sheet .ahead|color', '.sheet .ahead|background'], ['.claim.undo|color', '.claim.undo|background'], ['.more-tip|color', cream], ['.sheet p.first|color', '.sheet p.first|background'], [ink, '.near.swap-row|background'],
   // 冒险牌
   ['.risk|color', '.risk|background'], ['.risk b|color', '.risk|background'], ['.risk small|color', '.risk|background'], ['.risk|color', '.risk:disabled|background'], ['.risk small|color', '.risk:disabled|background'], ['.risk u|color', '.risk .get|background'], ['.risk u|color', '.risk .pay|background'],
   // 每日成绩单、连输的照顾
@@ -95,5 +95,16 @@ describe('对比度', () => {
   it('字都不小于 12 像素', () => {
     const small = [...css.matchAll(/font-size:\s*([\d.]+)px/g)].map((m) => Number(m[1])).filter((n) => n < 12);
     expect(small).toEqual([]);
+  });
+
+  it('×2 按钮看着小，按着至少 48×48，也不出屏幕', () => {
+    const px = (v: string) => v.split(/\s+/).map((x) => parseFloat(x));
+    const [y, x] = px(get('.fast::before', 'inset'));
+    const edge = parseFloat(get('.fast', 'border'));
+    const w = parseFloat(get('.fast', 'width')) - edge * 2 - x * 2;
+    const h = parseFloat(get('.fast', 'height')) - edge * 2 - y * 2;
+    expect(Math.min(w, h)).toBeGreaterThanOrEqual(48);
+    // 右边离屏幕 8 像素，多出去的不能比这还多
+    expect(-x - edge).toBeLessThanOrEqual(8);
   });
 });
