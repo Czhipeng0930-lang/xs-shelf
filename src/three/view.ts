@@ -1,19 +1,23 @@
 import * as THREE from 'three';
 import type { Battle, Guest } from '../game/battle';
-import { KINDS, looksOf, type KindId, type Tier } from '../game/kinds';
+import { GUESTS, KINDS, type KindId, type Tier } from '../game/kinds';
 import type { LevelDef } from '../game/levels';
 import { bayCenter } from '../game/maps';
-import type { FixtureTypeId, Level } from '../game/types';
+import type { FixtureTypeId } from '../game/types';
 import { makeAtlas, type Atlas, type MakeCanvas } from './atlas';
 import { Bars } from './bars';
-import { Fx, Halos } from './fx';
+import { Column, Fx, Halos } from './fx';
 import { fixtureModel, type FixtureModel } from './fixtures';
+import { Gems, gemGeometry } from './gems';
 import { Geo } from './geo';
-import { GOODS, PRODUCE, type GoodId } from './goods';
+import { GOODS, type GoodId } from './goods';
+import { Rings, Tips, type RingLook } from './ground';
 import { Lane } from './lane';
+import { Life } from './life';
 import { FloorMarks } from './marks';
-import { makeEnvironment, makeMaterials, type Materials } from './materials';
+import { makeEnvironment, makeMaterials, shine, type Materials } from './materials';
 import { MAX_PEOPLE, PeopleMesh, type Pose } from './people';
+import { sigModel } from './sigs';
 import { Shop, Street, blobTexture, floorTexture } from './world';
 
 export interface Insets {
@@ -27,6 +31,9 @@ interface Node {
   bay: number;
   kind: KindId;
   tier: Tier;
+  sig: boolean;
+  ripe: boolean;
+  fit: [number, number, number];
   group: THREE.Group;
   model: FixtureModel;
   pop: number;
@@ -50,6 +57,8 @@ const THROW: Record<KindId, { good: GoodId; size: number }> = {
 };
 /** 店外同时有几个路人 */
 const STROLL = 3;
+/** 璀璨货架脚下的光轮换这几种颜色 */
+const PRISM = ['#ff9bd6', '#8fe3ff', '#ffe27a', '#b9a4ff', '#9df5d0'];
 
 /** 一天里的光：早上 → 中午 → 傍晚 → 入夜 */
 const SKY = [
@@ -64,6 +73,7 @@ export interface Hold {
   from: number;
   kind: KindId;
   tier: Tier;
+  sig?: boolean;
   /** 手指底下的货位 */
   over: number | null;
   /** 世界坐标 */
@@ -86,6 +96,15 @@ export class ShopView {
   triangles = 0;
   /** 正拖着的那件 */
   hold: Hold | null = null;
+
+  /** 系统开了“减少动态效果”：不震屏 */
+  calm = false;
+  /** 画面比规则多走了不到一步的零头，补上才顺滑 */
+  lead = 0;
+  /** 手指正在扫的这一圈（格子坐标） */
+  broom: { x: number; y: number; r: number } | null = null;
+  /** 大老板进门前压一压光，0~1 */
+  hush = 0;
 
   private pitch = 1.02;
   private W = 1;
@@ -122,6 +141,18 @@ export class ShopView {
   private gold = 0;
   private twinkleT = 0;
   private thumbs = new Map<string, string>();
+  private rings: Rings;
+  private tips: Tips;
+  private gems: Gems;
+  private gemGeo = gemGeometry();
+  private column: Column;
+  private life: Life;
+  private waves: { look: RingLook; x: number; z: number; r: number; color: string; t: number; max: number }[] = [];
+  private breathT = 0;
+  private tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), a: new THREE.Vector3(), z: new THREE.Vector3(), v: new THREE.Vector3() };
+  private dark = 0;
+  private isFlat: boolean;
+  private box = new THREE.Box3();
   private ray = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   /** 店员正在哪件货架旁边吆喝 */
@@ -133,6 +164,7 @@ export class ShopView {
     /** 测试用的平面画法，平时不传 */
     flat?: THREE.WebGLRenderer,
   ) {
+    this.isFlat = !!flat;
     this.renderer = flat ?? new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const r = this.renderer;
     r.toneMapping = THREE.NeutralToneMapping;
@@ -140,11 +172,13 @@ export class ShopView {
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.shadowMap.autoUpdate = false;
+    // 自己清零，阴影那几十次绘制才算得进去
+    if (!flat) r.info.autoReset = false;
     r.localClippingEnabled = true;
     this.atlas = makeAtlas(make);
     this.mats = makeMaterials(this.atlas);
     this.floorTex = floorTexture(make);
-    if (!flat) this.scene.environment = this.mats.metal.envMap = makeEnvironment(r);
+    this.light();
 
     this.sun = new THREE.DirectionalLight('#fff', 2.5);
     this.sun.position.set(-7, 12, 5.5);
@@ -166,11 +200,20 @@ export class ShopView {
     this.fx = new Fx(make);
     this.halos = new Halos(make);
     this.marks = new FloorMarks(make);
+    this.rings = new Rings(make);
+    this.tips = new Tips(this.mats.body);
+    this.gems = new Gems(this.gemGeo, this.mats.gem);
+    this.column = new Column(make);
+    this.life = new Life(this.mats.body);
+    this.scene.add(this.rings.mesh, this.tips.group, this.gems.mesh, this.column.mesh, this.life.group);
     this.scene.add(this.people.group, this.fx.group, this.halos.group, this.marks.group, this.bars.group, this.lane.group);
     for (const [k, o] of Object.entries(THROW)) {
       const g = new Geo();
       const good = GOODS[o.good];
-      if (k === 'fresh') g.at(0, 0, 0, 0, () => PRODUCE.apple.draw(g, 0, 0, 0, 0), o.size);
+      if (k === 'fresh') g.at(0, 0, 0, 0, () => {
+        g.ball(0.088, 0.083, 0.088, 0, 0, 0, '#e2342f', 9, 6);
+        g.box(0.016, 0.04, 0.016, 0, 0.075, 0, '#6b4423');
+      }, o.size);
       else g.at(0, (-good.h * o.size) / 2, 0, 0, () => good.draw(g, this.atlas, 0, 0, 0), o.size);
       const m = new THREE.InstancedMesh(g.build(), this.mats.body, 48);
       m.count = 0;
@@ -180,6 +223,18 @@ export class ShopView {
       this.scene.add(m);
     }
     this.applySky(0);
+  }
+
+  /** 金属反光用的影棚图 */
+  private light() {
+    if (this.isFlat) return;
+    this.scene.environment = this.mats.metal.envMap = this.mats.pearl.envMap = makeEnvironment(this.renderer);
+  }
+
+  /** 显卡把画面收走又还回来：反光图和阴影要重做，不然金属发暗 */
+  restore() {
+    this.light();
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   // ---------- 布局 ----------
@@ -256,7 +311,7 @@ export class ShopView {
     cam.position.set(Math.sin(this.yaw) * cp * d, Math.sin(this.pitch) * d, Math.cos(this.yaw) * cp * d);
     cam.lookAt(0, 0, 0);
     if (withView) {
-      const s = this.shake > 0 ? this.shake * 6 : 0;
+      const s = this.shake > 0 && !this.calm ? this.shake * 6 : 0;
       cam.setViewOffset(this.W, this.H, this.offset.x * this.zoom - this.pan.x + Math.sin(this.t * 71) * s, this.offset.y * this.zoom - this.pan.y + Math.cos(this.t * 83) * s, this.W, this.H);
     } else cam.clearViewOffset();
     cam.updateProjectionMatrix();
@@ -324,6 +379,8 @@ export class ShopView {
       this.shop.setDecor(this.decor);
       this.scene.add(this.shop.group);
       this.street.place(board.cols, board.rows);
+      this.life.place(board);
+      this.rings.clip(board.cols, board.rows);
       this.halos.clip(board.cols, board.rows);
       this.lane.setMap(b.def.map);
       this.fitDirty = true;
@@ -345,11 +402,11 @@ export class ShopView {
 
   topOf(bay: number): THREE.Vector3 {
     const n = this.nodes.get(bay);
-    return this.bayWorld(bay, n ? n.model.height * this.fitOf(n.kind)[1] : 0.4);
+    return this.bayWorld(bay, n ? n.model.height * n.fit[1] : 0.4);
   }
 
-  private fitOf(kind: KindId): [number, number, number] {
-    return FIT[KINDS[kind].model] ?? [1, 1, 1];
+  private fitOf(kind: KindId, sig = false): [number, number, number] {
+    return (sig ? undefined : FIT[KINDS[kind].model]) ?? [1, 1, 1];
   }
 
   private meshes(model: FixtureModel) {
@@ -363,7 +420,7 @@ export class ShopView {
       return m;
     };
     add(model.body, this.mats.body, true);
-    add(model.metal, this.mats.metal, true);
+    add(model.metal, model.pearl ? this.mats.pearl : this.mats.metal, true);
     add(model.glow, this.mats.glow, false);
     const goods = add(model.goods, this.mats.body, false);
     if (goods) goods.receiveShadow = true;
@@ -371,30 +428,30 @@ export class ShopView {
   }
 
 
-  private modelOf(kind: KindId, tier: Tier) {
+  private modelOf(kind: KindId, tier: Tier, sig = false) {
     const k = KINDS[kind];
-    return fixtureModel(this.atlas, k.model, looksOf(tier), k.variant);
+    return sig ? sigModel(this.atlas, kind, tier) : fixtureModel(this.atlas, k.model, tier, k.variant);
   }
 
   private syncBays(pop: boolean) {
     const b = this.battle!;
     b.bays.forEach((s, i) => {
       const n = this.nodes.get(i);
-      if (n && s && n.id === s.id && n.tier === s.tier) return;
+      if (n && s && n.id === s.id && n.tier === s.tier && n.sig === s.sig) return;
       if (n) {
         this.scene.remove(n.group);
         this.nodes.delete(i);
         this.renderer.shadowMap.needsUpdate = true;
       }
       if (!s) return;
-      const model = this.modelOf(s.kind, s.tier);
+      const model = this.modelOf(s.kind, s.tier, s.sig);
       const group = this.meshes(model);
       const at = this.bayWorld(i);
       group.position.copy(at);
-      group.userData.flat = ['', '#dfe5e2', '#d29a5b', '#2f7a68', '#ffc62e', '#ffdf6e'][s.tier];
-      group.userData.tag = KINDS[s.kind].name.slice(0, 2) + s.tier;
+      group.userData.flat = ['', '#dfe5e2', '#d29a5b', '#2f7a68', '#ffc62e', '#a99bff'][s.tier];
+      group.userData.tag = KINDS[s.kind].name.slice(0, 2) + s.tier + (s.sig ? '★' : '');
       this.scene.add(group);
-      this.nodes.set(i, { id: s.id, bay: i, kind: s.kind, tier: s.tier, group, model, pop: pop ? 0.42 : 0, popFull: 0.42, kick: 0, x: at.x, z: at.z });
+      this.nodes.set(i, { id: s.id, bay: i, kind: s.kind, tier: s.tier, sig: s.sig, ripe: false, fit: this.fitOf(s.kind, s.sig), group, model, pop: pop ? 0.42 : 0, popFull: 0.42, kick: 0, x: at.x, z: at.z });
       this.renderer.shadowMap.needsUpdate = true;
     });
   }
@@ -402,7 +459,7 @@ export class ShopView {
   /** 卡片拖出来、货架拎起来：跟着手指走的那一件 */
   setHold(h: Hold | null) {
     this.hold = h;
-    const key = h ? `${h.kind}/${h.tier}` : '';
+    const key = h ? `${h.kind}/${h.tier}/${h.sig ? 1 : 0}` : '';
     if (key === this.ghostKey) return;
     if (this.ghost) this.scene.remove(this.ghost);
     this.ghost = null;
@@ -411,11 +468,11 @@ export class ShopView {
       this.renderer.shadowMap.needsUpdate = true;
       return;
     }
-    this.ghost = this.meshes(this.modelOf(h.kind, h.tier));
+    this.ghost = this.meshes(this.modelOf(h.kind, h.tier, h.sig));
     this.ghost.traverse((o) => (o.castShadow = false));
     this.ghost.userData.flat = '#8de0b4';
     this.ghost.position.set(h.x, 0.5, h.z);
-    this.ghost.scale.set(...this.fitOf(h.kind));
+    this.ghost.scale.set(...this.fitOf(h.kind, h.sig));
     this.scene.add(this.ghost);
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -461,6 +518,10 @@ export class ShopView {
       this.sun.color.lerp(new THREE.Color('#ffc94a'), this.gold * 0.7);
       this.hemi.color.lerp(new THREE.Color('#ffd98a'), this.gold * 0.6);
     }
+    if (this.dark > 0) {
+      this.sun.intensity *= 1 - this.dark * 0.6;
+      this.hemi.intensity *= 1 - this.dark * 0.4;
+    }
     this.street.setNight(Math.max(0, p - 1.6) / 1.4);
     this.shop?.setGlow(a.glow + (b.glow - a.glow) * f);
     this.scene.environmentIntensity = a.env + (b.env - a.env) * f;
@@ -468,11 +529,57 @@ export class ShopView {
 
   // ---------- 动作特效 ----------
 
-  mergeFx(bay: number, tier: Tier) {
+  /** big：这一刻没有别的大场面，才放整套 */
+  mergeFx(bay: number, tier: Tier, big = true) {
     const p = this.bayWorld(bay);
-    const colors = tier >= 4 ? ['#ffd23f', '#fff6c8', '#ffb300'] : tier === 3 ? ['#e6bd72', '#2fa884', '#fff3d6'] : ['#e8b070', '#fff0cf'];
-    this.fx.burst(p.x, 0.8, p.z, [0, 0, 22, 34, 64, 90][tier], colors, tier >= 4 ? 1.5 : 1.1, tier >= 4 ? 'star' : 'spark');
-    if (tier >= 4) this.shake = 0.7;
+    const colors = [[], [], ['#e8b070', '#fff0cf'], ['#e6bd72', '#2fa884', '#fff3d6'], ['#ffd23f', '#fff6c8', '#ffb300'], ['#ffffff', '#9deaff', '#ffa8dc', '#ffe27a', '#b9a4ff']][tier];
+    this.fx.burst(p.x, 0.8, p.z, big ? [0, 0, 22, 34, 58, 84][tier] : 16, colors, tier >= 4 ? 1.5 : 1.1, tier >= 4 ? 'star' : 'spark');
+    this.ringWave(tier >= 4 ? 'rays' : 'zone', p.x, p.z, [0, 0, 2.6, 3.2, 4.6, 5.6][tier], colors[0], tier >= 4 ? 0.7 : 0.4);
+    if (tier >= 4 && big) {
+      this.shake = 0.7;
+      this.column.fire(p.x, p.z, tier === 5 ? '#d9ccff' : '#ffd75e', 0.75, 0.8);
+    }
+  }
+
+  /** 变身：光柱冲天，花瓣一样的光往外炸 */
+  evolveFx(bay: number, color: string) {
+    const p = this.bayWorld(bay);
+    this.column.fire(p.x, p.z, '#ffe58a', 1.25, 1.15);
+    this.ringWave('rays', p.x, p.z, 7, '#ffd23f', 1);
+    this.ringWave('zone', p.x, p.z, 5, '#ffffff', 0.55);
+    this.fx.burst(p.x, 1, p.z, 60, ['#ffffff', '#ffe27a', color, '#ffd23f'], 1.8, 'star');
+    this.shake = 0.8;
+    const n = this.nodes.get(bay);
+    if (n) n.pop = n.popFull = 0.8;
+  }
+
+  /** 冰雪屋：冰圈一下子铺开 */
+  freezeFx(bay: number, range: number) {
+    const p = this.bayWorld(bay);
+    this.ringWave('ice', p.x, p.z, range * 2, '#9fe6ff', 0.8);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      this.fx.emit({ x: p.x + Math.cos(a) * range * 0.8, y: 0.2, z: p.z + Math.sin(a) * range * 0.8, vy: 0.9, size: 0.34, color: i % 2 ? '#c9f3ff' : '#ffffff', max: 0.7, vr: 2, twinkle: true });
+    }
+  }
+
+  /** 爆米花四溅 */
+  popFx(x: number, y: number, r: number) {
+    const p = this.cellWorld(x, y);
+    this.fx.burst(p.x, 0.9, p.z, 14, ['#fff6d8', '#ffe08a', '#fffdf2'], 0.75 + r * 0.25, 'corn');
+  }
+
+  /** 一枚硬币飞去收钱的地方 */
+  coinTo(from: THREE.Vector3, px: number, py: number, late = 0) {
+    this.aim(px, py);
+    const to = this.ray.ray.at(this.dist * 0.8, new THREE.Vector3());
+    this.fx.emit({ icon: 'coin', x: from.x, y: from.y, z: from.z, size: 0.36, color: '#ffffff', max: 0.5 + late, vr: 4, home: to });
+  }
+
+  /** 一个圈从中间往外撑开再淡掉 */
+  ringWave(look: RingLook, x: number, z: number, r: number, color: string, max: number) {
+    if (this.waves.length > 10) this.waves.shift();
+    this.waves.push({ look, x, z, r, color, t: 0, max });
   }
 
   /** 货架出货时往前一顶 */
@@ -486,10 +593,19 @@ export class ShopView {
     this.shake = Math.max(this.shake, k);
   }
 
-  goldFx() {
+  /** 大老板进门：地上一圈金光，整间店一震 */
+  bossFx(x: number, z: number) {
+    this.ringWave('rays', x, z, 5.5, '#ffb300', 0.9);
+    this.ringWave('zone', x, z, 4, '#ff5a3c', 0.5);
+    this.fx.burst(x, 0.6, z, 40, ['#ffd23f', '#ffffff', '#ff8a3d'], 1.5, 'star');
+    this.shake = 1;
+    this.life.startle();
+  }
+
+  goldFx(n = 80) {
     this.gold = 1;
     const b = this.def!.map.board;
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < n; i++) {
       this.fx.emit({ icon: i % 3 ? 'spark' : 'star', x: (Math.random() - 0.5) * b.cols, y: 3 + Math.random() * 3, z: (Math.random() - 0.5) * b.rows, vy: -2.2 - Math.random() * 1.5, size: 0.3 + Math.random() * 0.25, color: i % 2 ? '#ffd23f' : '#fff6c8', max: 1.6, vr: 3 });
     }
   }
@@ -518,11 +634,11 @@ export class ShopView {
     this.aim(px, py);
     let best: number | null = null;
     let bd = Infinity;
-    const box = new THREE.Box3();
+    const box = this.box;
     const hit = new THREE.Vector3();
     for (const n of this.nodes.values()) {
       box.min.set(n.x - 0.98, 0, n.z - 0.5);
-      box.max.set(n.x + 0.98, n.model.height * this.fitOf(n.kind)[1] * 0.9, n.z + 0.5);
+      box.max.set(n.x + 0.98, n.model.height * n.fit[1] * 0.9, n.z + 0.5);
       if (!this.ray.ray.intersectBox(box, hit)) continue;
       const d = hit.distanceTo(this.ray.ray.origin);
       if (d < bd) {
@@ -530,7 +646,7 @@ export class ShopView {
         best = n.bay;
       }
     }
-    return best ?? this.nearBay(this.floorAt(px, py), 0.62);
+    return best ?? this.nearBay(this.floorAt(px, py), 0.55);
   }
 
   /** 离这个地板位置最近的货位，太远算没有 */
@@ -548,6 +664,23 @@ export class ShopView {
     return best;
   }
 
+  /** 手指离最近一份小费多少像素；地上没有就是无穷大 */
+  tipGap(px: number, py: number): number {
+    let d = Infinity;
+    for (const t of this.battle?.tips ?? []) {
+      const p = this.project(this.cellWorld(t.x, t.y, 0.2));
+      d = Math.min(d, Math.hypot(p.x - px, p.y - py));
+    }
+    return d;
+  }
+
+  /** 屏幕上一点落在店里哪一格 */
+  cellAt(px: number, py: number): { x: number; y: number } {
+    const p = this.floorAt(px, py);
+    const { cols, rows } = this.def!.map.board;
+    return { x: p.x + cols / 2, y: p.z + rows / 2 };
+  }
+
   project(v: THREE.Vector3): { x: number; y: number } {
     const p = v.clone().project(this.camera);
     return { x: (p.x * 0.5 + 0.5) * this.W, y: (0.5 - p.y * 0.5) * this.H };
@@ -555,9 +688,13 @@ export class ShopView {
 
   // ---------- 每帧 ----------
 
-  frame(dt: number) {
+  /** dt 会被慢动作压慢；real 是真实时间，震屏和镜头按它走 */
+  frame(dt: number, real = dt) {
     this.t += dt;
-    this.shake = Math.max(0, this.shake - dt * 1.6);
+    shine.value = this.t;
+    this.shake = Math.max(0, this.shake - real * 1.6);
+    this.dark += (this.hush - this.dark) * Math.min(1, real * 9);
+    if (this.dark < 0.01) this.dark = 0;
     const goldOn = (this.battle?.feverT ?? 0) > 0;
     this.gold += ((goldOn ? 1 : 0) - this.gold) * Math.min(1, dt * (goldOn ? 8 : 2.5));
     if (this.gold < 0.01) this.gold = 0;
@@ -580,7 +717,11 @@ export class ShopView {
     }
     this.animateHalos(dt);
     this.shop?.animate(this.t);
+    this.life.update(this.t, dt, this.lite);
+    this.breathe(dt);
     this.fx.update(dt);
+    this.column.update(real);
+    if (!this.isFlat) this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera);
     this.drawCalls = this.renderer.info.render.calls;
     this.triangles = this.renderer.info.render.triangles;
@@ -590,8 +731,9 @@ export class ShopView {
     const b = this.battle!;
     for (const n of this.nodes.values()) {
       const s = b.bays[n.bay]!;
-      const [fx, fy, fz] = this.fitOf(n.kind);
-      const big = n.tier === 5 ? 1.07 : 1;
+      const [fx, fy, fz] = n.fit;
+      const big = n.tier === 5 ? 1.05 : 1;
+      n.ripe = b.ripe(n.bay);
       let sx = 1;
       let sy = 1;
       if (n.pop > 0) {
@@ -609,6 +751,8 @@ export class ShopView {
         sx += k * 0.015;
       }
       if (s.hot > 0) sy += Math.abs(Math.sin(this.t * 13)) * 0.06;
+      // 能变身的一直在憋着劲儿往上蹦
+      if (n.ripe) sy += Math.max(0, Math.sin(this.t * 6)) * 0.07;
       n.group.scale.set(fx * sx * big, fy * sy * big, fz * sx * big);
       n.group.rotation.z = s.stun > 0 ? Math.sin(this.t * 22) * 0.045 : 0;
       n.group.visible = !(this.hold && this.hold.from === n.bay);
@@ -654,28 +798,91 @@ export class ShopView {
       if (s.stun > 0) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'empty' });
       else if (twin) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'order' });
     }
+    this.tips.update(b.tips, this.def!.map.board.cols, this.def!.map.board.rows, this.t);
+    this.animateRings(b);
     this.marks.setShade(shade);
     this.marks.setNeeds(needs, this.t);
+  }
+
+  private animateRings(b: Battle) {
+    const g = this.rings;
+    const { cols, rows } = this.def!.map.board;
+    g.begin();
+    // 璀璨的多了，每件的光轮就淡一点，别把地上的人盖住
+    let fives = 0;
+    for (const n of this.nodes.values()) if (n.tier === 5) fives++;
+    const aura = 0.62 / Math.sqrt(Math.max(1, fives));
+    for (const n of this.nodes.values()) {
+      if (!n.group.visible) continue;
+      if (n.tier === 5) g.add('rays', n.x, n.z, 3.5, 3.5, PRISM[Math.floor(this.t * 1.5 + n.bay) % PRISM.length], aura, this.t * 0.45 + n.bay);
+      if (n.ripe) {
+        const beat = 0.5 + 0.5 * Math.sin(this.t * 6);
+        g.add('rays', n.x, n.z, 3.3 + beat * 0.5, 3.3 + beat * 0.5, '#ffb300', 0.75, -this.t * 0.8);
+        g.add('frame', n.x, n.z, 2.3 + beat * 0.28, 1.35 + beat * 0.28, '#ff9d00', 0.95);
+      }
+    }
+    for (const z of b.zones) {
+      const k = Math.min(1, z.t / 0.5);
+      const d = z.r * 2.25 * (1 + 0.04 * Math.sin(this.t * 14 + z.id));
+      g.add('zone', z.x - cols / 2, z.y - rows / 2, d, d, '#ff3b2e', 0.8 * k, this.t * 1.6);
+    }
+    for (const q of b.guests) if (q.stop > 0) g.add('ice', q.x - cols / 2, q.y - rows / 2, 0.95, 0.95, '#6fd3ff', 0.9);
+    if (this.broom) g.add('zone', this.broom.x - cols / 2, this.broom.y - rows / 2, this.broom.r * 2, this.broom.r * 2, '#ffc62e', 0.55, this.t * 3);
+    for (const w of this.waves) {
+      const k = w.t / w.max;
+      const d = w.r * (0.25 + 0.75 * (1 - (1 - k) ** 3));
+      g.add(w.look, w.x, w.z, d, d, w.color, (1 - k) * 1.1, w.look === 'rays' ? k * 1.2 : 0);
+    }
+    g.end();
+    if (!this.isFlat) return;
+    this.scene.userData.tips = b.tips.map((t) => ({ x: t.x - cols / 2, z: t.y - rows / 2, big: t.coins >= 5 }));
+    this.scene.userData.zones = b.zones.map((z) => ({ x: z.x - cols / 2, z: z.y - rows / 2, r: z.r }));
+    this.scene.userData.ripe = [...this.nodes.values()].filter((n) => n.ripe).map((n) => ({ x: n.x, z: n.z }));
+  }
+
+  /** 货架自己的小动静：冷柜冒冷气，招牌货架各有各的 */
+  private breathe(dt: number) {
+    this.breathT -= dt;
+    this.waves = this.waves.filter((w) => (w.t += dt) < w.max);
+    if (this.breathT > 0) return;
+    this.breathT = this.lite ? 0.5 : 0.22;
+    // 地上的硬币时不时闪一下
+    const tips = this.battle?.tips ?? [];
+    if (tips.length) {
+      const t = tips[Math.floor(Math.random() * tips.length)];
+      const p = this.cellWorld(t.x, t.y, 0.42);
+      this.fx.emit({ x: p.x + 0.08, y: p.y, z: p.z, size: 0.42, color: '#ffffff', max: 0.45, vr: 3, twinkle: true });
+    }
+    if (!this.nodes.size) return;
+    const all = [...this.nodes.values()];
+    const n = all[Math.floor(Math.random() * all.length)];
+    if (!n.group.visible) return;
+    const r = () => Math.random() - 0.5;
+    const top = n.model.height * n.fit[1];
+    if (n.kind === 'chill' || n.kind === 'ice') this.fx.emit({ icon: 'dot', x: n.x + r() * 1.6, y: 0.25, z: n.z + 0.55, vx: r() * 0.3, vy: 0.12, vz: 0.3, size: 0.5, color: '#e9fbff', max: 1.5, twinkle: true, alpha: 0.4 });
+    if (!n.sig) return;
+    if (n.kind === 'snack') for (let i = 0; i < 3; i++) this.fx.emit({ icon: 'corn', x: n.x + r() * 0.3, y: top - 0.2, z: n.z - 0.1, vx: r() * 1.4, vz: r() * 1.4, vy: 2 + Math.random(), g: 6, size: 0.24, color: i % 2 ? '#fff6d8' : '#ffe08a', max: 0.8, vr: 6 });
+    else if (n.kind === 'drink') for (let i = 0; i < 3; i++) this.fx.emit({ icon: 'dot', x: n.x + r() * 0.2, y: top - 0.25, z: n.z, vx: r() * 1.3, vz: r() * 1.3, vy: 1.9, g: 6, size: 0.14, color: i % 2 ? '#8fe6ff' : '#ffffff', max: 0.75 });
+    else if (n.kind === 'promo') this.fx.emit({ icon: 'dot', x: n.x + 0.3, y: 1.1, z: n.z + 0.4, vx: r() * 2, vz: 1.4, vy: 1.6, g: 3.5, size: 0.16, color: ['#ff4d3d', '#ffd23f', '#3cc9a0', '#4fb0ff'][Math.floor(Math.random() * 4)], max: 1 });
+    else if (n.kind === 'bulk') this.fx.emit({ icon: 'dot', x: n.x - 0.95, y: 0.2, z: n.z + 0.2, vx: -0.4, vy: 0.4, size: 0.3, color: '#d9d2c6', max: 0.9, twinkle: true, alpha: 0.5 });
+    else this.fx.emit({ icon: n.kind === 'ice' ? 'heart' : 'star', x: n.x + r() * 1.5, y: top * 0.7 + r() * 0.5, z: n.z + 0.4, vy: 0.5, size: n.kind === 'ice' ? 0.3 : 0.22, color: n.kind === 'daily' ? '#ffd23f' : n.kind === 'fresh' ? '#aef07a' : '#ffffff', max: 0.9, vr: n.kind === 'ice' ? 0 : 2, twinkle: true });
   }
 
   private animateShots() {
     const b = this.battle!;
     const count: Record<string, number> = {};
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
+    const { m, q, e, a, z, v } = this.tmp;
+    const { cols, rows } = this.def!.map.board;
     for (const s of b.shots) {
       const mesh = this.throwers[s.kind];
       const i = count[s.kind] ?? 0;
       if (i >= 48) continue;
       count[s.kind] = i + 1;
-      const k = Math.min(1, s.t / s.time);
-      const from = this.cellWorld(s.from.x, s.from.y, 0.95);
-      const to = this.cellWorld(s.to.x, s.to.y, 0.6);
-      const p = from.lerp(to, k);
+      const k = Math.min(1, (s.t + this.lead) / s.time);
+      const p = a.set(s.from.x - cols / 2, 0.95, s.from.y - rows / 2).lerp(z.set(s.to.x - cols / 2, 0.6, s.to.y - rows / 2), k);
       p.y += Math.sin(k * Math.PI) * (s.kind === 'bulk' || s.kind === 'promo' ? 1.1 : 0.45);
       const size = (0.95 + s.tier * 0.1) * (s.crit ? 1.7 : 1);
-      m.compose(p, q.setFromEuler(e.set(k * 6, k * 7 + s.id, 0)), new THREE.Vector3(size, size, size));
+      m.compose(p, q.setFromEuler(e.set(k * 6, k * 7 + s.id, 0)), v.set(size, size, size));
       mesh.setMatrixAt(i, m);
     }
     for (const [k, mesh] of Object.entries(this.throwers)) {
@@ -686,13 +893,15 @@ export class ShopView {
   }
 
   private pose(g: Guest): Pose {
-    const at = this.cellWorld(g.x, g.y);
+    const { cols, rows } = this.def!.map.board;
+    const step = g.stop > 0 ? 0 : GUESTS[g.kind].speed * (1 - g.slow) * this.lead;
+    const at = { x: g.x - cols / 2 + Math.sin(g.face) * step, z: g.y - rows / 2 + Math.cos(g.face) * step };
     const h = Math.imul(g.id, 2654435761) >>> 0;
     // 一条通道里左右错开一点，不排成一条线
     const side = g.kind === 'boss' || g.kind === 'cart' ? 0 : (((h >>> 3) % 100) / 100 - 0.5) * 0.42;
     const look = { skin: h % 4, shirt: (h >>> 4) % 8, pants: (h >>> 7) % 4, hair: (h >>> 9) % 5, style: (h >>> 12) % 3 };
     const pose: Pose = {
-      x: at.x + Math.cos(g.face) * side, z: at.z - Math.sin(g.face) * side, face: g.face, walk: g.dist * 0.62, moving: true, look,
+      x: at.x + Math.cos(g.face) * side, z: at.z - Math.sin(g.face) * side, face: g.face, walk: g.dist * 0.62, moving: g.stop <= 0, ice: g.stop > 0 ? 1 : g.slowT > 0 ? 0.35 : 0, look,
       vip: g.kind === 'boss', basket: g.kind === 'normal' || g.kind === 'picky', staff: false, reach: 0, hop: g.bump * 0.07,
     };
     if (g.kind === 'fast') pose.wear = { shirt: '#ff4d3d', hat: false };
@@ -761,17 +970,21 @@ export class ShopView {
     const spark = this.twinkleT <= 0;
     if (spark) this.twinkleT = 0.09;
     const golds: Node[] = [];
+    this.gems.begin();
     for (const n of this.nodes.values()) {
       if (n.tier < 3 || !n.group.visible) continue;
-      list.push({ x: n.x, z: n.z, w: n.tier === 5 ? 2.5 : 1.9, d: n.tier === 5 ? 1.5 : 0.95, h: n.model.height, level: looksOf(n.tier) });
+      list.push({ x: n.x, z: n.z, w: n.tier === 5 ? 2.2 : 1.9, d: n.tier === 5 ? 1.3 : 0.95, h: n.model.height * n.fit[1], level: Math.min(4, n.tier), five: n.tier === 5 });
       if (n.tier >= 4) golds.push(n);
+      const j = n.model.gem;
+      if (j) this.gems.add(n.x + j.x * n.group.scale.x, j.y * n.group.scale.y, n.z + j.z * n.group.scale.z, j.s * 0.95, this.t);
     }
+    this.gems.end();
     this.halos.set(list, this.yaw, this.t, Math.max(0, this.phase - 1) / 2, this.gold);
     if (spark && golds.length > 0) {
       const count = Math.min(3, Math.ceil(golds.length / 3));
       for (let i = 0; i < count; i++) {
         const n = golds[Math.floor(Math.random() * golds.length)];
-        for (let k = 0; k < (n.tier === 5 ? 3 : 1); k++) this.fx.twinkle(n.x, 0.2, n.z, 2.4, n.model.height, 1.4);
+        for (let k = 0; k < (n.tier === 5 ? 3 : 1); k++) this.fx.twinkle(n.x, 0.2, n.z, 2.2, n.model.height * n.fit[1], 1.2, n.tier === 5);
       }
     }
   }
@@ -779,11 +992,11 @@ export class ShopView {
   // ---------- 缩略图 ----------
 
   /** 借主画布一角画一张卡片图，紧接着的下一帧会把它盖掉 */
-  thumb(typeId: FixtureTypeId, level: Level, variant = 0): string {
-    const key = `${typeId}/${level}/${variant}`;
+  thumb(typeId: FixtureTypeId, level: Tier, variant = 0, sig: KindId | null = null): string {
+    const key = `${sig ?? typeId}/${level}/${variant}`;
     const hit = this.thumbs.get(key);
     if (hit) return hit;
-    const model = fixtureModel(this.atlas, typeId, level, variant);
+    const model = sig ? sigModel(this.atlas, sig, level) : fixtureModel(this.atlas, typeId, level, variant);
     const scene = new THREE.Scene();
     scene.environment = this.scene.environment;
     scene.environmentIntensity = 0.25;
@@ -791,19 +1004,26 @@ export class ShopView {
     sun.position.set(-4, 7, 6);
     scene.add(sun, new THREE.HemisphereLight('#ffffff', '#e0c49a', 1.15));
     const group = this.meshes(model);
-    const f = SIZE[typeId];
+    const f = sig ? { w: 2, h: 1 } : SIZE[typeId];
+    if (model.gem) {
+      const j = new THREE.Mesh(this.gemGeo, this.mats.gem);
+      j.position.set(model.gem.x, model.gem.y, model.gem.z);
+      j.scale.setScalar(model.gem.s);
+      group.add(j);
+    }
     scene.add(group);
-    if (level === 4) {
+    if (level >= 4) {
       const halos = new Halos(this.make);
-      halos.set([{ x: 0, z: 0, w: f.w, d: f.h, h: model.height, level }], -0.55, 0.6, 0.4, 0);
+      halos.set([{ x: 0, z: 0, w: f.w, d: f.h, h: model.height, level: Math.min(4, level), five: level === 5 }], -0.55, 0.6, 0.4, 0);
       scene.add(halos.group);
     }
     const cam = new THREE.PerspectiveCamera(20, 1.1, 0.1, 60);
-    const r = Math.max(model.height * 0.62, Math.hypot(f.w, f.h) * 0.52) * (level === 4 && f.w < 3 ? 0.94 : 1.02);
+    const tall = Math.max(model.height, model.gem ? model.gem.y + model.gem.s * 0.2 : 0);
+    const r = Math.max(tall * 0.62, Math.hypot(f.w, f.h) * 0.52) * (level >= 4 && f.w < 3 ? 0.94 : 1.02);
     const d = r / Math.tan((10 * Math.PI) / 180) / 0.98;
     const a = typeId === 'checkout' ? 0.5 : -0.55;
-    cam.position.set(Math.sin(a) * d * 0.92, model.height * 0.46 + d * 0.38, Math.cos(a) * d * 0.92);
-    cam.lookAt(0, model.height * 0.46, 0);
+    cam.position.set(Math.sin(a) * d * 0.92, tall * 0.46 + d * 0.38, Math.cos(a) * d * 0.92);
+    cam.lookAt(0, tall * 0.46, 0);
     const w = 264;
     const h = 240;
     const px = this.renderer.getPixelRatio();
@@ -811,7 +1031,7 @@ export class ShopView {
     const prevMask = R.shadowMap.enabled;
     R.shadowMap.enabled = false;
     scene.background = null;
-    R.setClearColor('#fffaf0', 1);
+    R.setClearColor(level === 5 ? '#ece3ff' : '#fffaf0', 1);
     const vw = Math.min(w / px, this.W);
     const vh = Math.min(h / px, this.H);
     R.setViewport(0, 0, vw, vh);
@@ -837,9 +1057,8 @@ export class ShopView {
 
   /** 卡片和图鉴上的小图 */
   thumbOf(kind: KindId, tier: Tier, sig = false): string {
-    void sig; // TODO 变身后的样子
     const k = KINDS[kind];
-    return this.thumb(k.model, looksOf(tier), k.variant);
+    return this.thumb(k.model, tier, k.variant, sig ? kind : null);
   }
 
   dispose() {

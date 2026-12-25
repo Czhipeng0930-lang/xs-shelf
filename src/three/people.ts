@@ -21,6 +21,8 @@ export interface Pose {
   /** 伸手拿货 0~1 */
   reach: number;
   hop: number;
+  /** 冻住 1，走慢 0.35：身上泛冰蓝 */
+  ice?: number;
   /** 抱着一箱货 */
   box?: boolean;
   /** 推着购物车，装了几成 0~1 */
@@ -45,6 +47,8 @@ export class PeopleMesh {
   private p = new THREE.Vector3();
   private s = new THREE.Vector3(1, 1, 1);
   private c = new THREE.Color();
+  private frost = new THREE.Color('#8fdcff');
+  private ice = 0;
 
   constructor(mat: THREE.Material, blobTex: THREE.Texture) {
     const add = (id: string, fn: (g: Geo) => void, material: THREE.Material = mat) => {
@@ -59,40 +63,40 @@ export class PeopleMesh {
       this.group.add(mesh);
     };
     add('head', (g) => {
-      g.ball(0.205, 0.195, 0.19, 0, 0, 0, '#ffffff', 14, 10);
+      g.ball(0.205, 0.195, 0.19, 0, 0, 0, '#ffffff', 10, 7);
       for (const s of [-1, 1]) {
-        g.ball(0.024, 0.032, 0.014, s * 0.075, -0.005, 0.176, '#1b1714', 6, 5);
-        g.ball(0.03, 0.02, 0.01, s * 0.122, -0.055, 0.148, '#ff8f7a', 6, 4);
-        g.ball(0.036, 0.045, 0.03, s * 0.2, -0.02, 0, '#ffffff', 6, 5);
+        g.ball(0.024, 0.032, 0.014, s * 0.075, -0.005, 0.176, '#1b1714', 5, 3);
+        g.ball(0.03, 0.02, 0.01, s * 0.122, -0.055, 0.148, '#ff8f7a', 5, 3);
+        g.ball(0.036, 0.045, 0.03, s * 0.2, -0.02, 0, '#ffffff', 5, 3);
       }
       g.box(0.05, 0.012, 0.012, 0, -0.082, 0.17, '#a8503c');
     });
     const cap = (g: Geo) => {
-      g.ball(0.222, 0.212, 0.212, 0, 0.02, -0.022, '#ffffff', 14, 8, 0, 0.56);
-      g.at(0, 0.09, 0.115, 0, () => g.ball(0.19, 0.075, 0.09, 0, 0, 0, '#ffffff', 12, 6), 1, -0.35);
+      g.ball(0.222, 0.212, 0.212, 0, 0.02, -0.022, '#ffffff', 10, 5, 0, 0.56);
+      g.at(0, 0.09, 0.115, 0, () => g.ball(0.19, 0.075, 0.09, 0, 0, 0, '#ffffff', 8, 4), 1, -0.35);
     };
     add('hair0', cap);
     add('hair1', (g) => {
       cap(g);
-      g.ball(0.095, 0.095, 0.095, 0, 0.235, -0.06, '#ffffff', 10, 7);
+      g.ball(0.095, 0.095, 0.095, 0, 0.235, -0.06, '#ffffff', 7, 5);
     });
     add('hair2', (g) => {
       cap(g);
-      for (const s of [-1, 1]) g.ball(0.065, 0.15, 0.13, s * 0.175, -0.07, -0.045, '#ffffff', 8, 6);
-      g.ball(0.2, 0.19, 0.09, 0, -0.06, -0.13, '#ffffff', 10, 7);
+      for (const s of [-1, 1]) g.ball(0.065, 0.15, 0.13, s * 0.175, -0.07, -0.045, '#ffffff', 6, 4);
+      g.ball(0.2, 0.19, 0.09, 0, -0.06, -0.13, '#ffffff', 8, 5);
     });
     add('body', (g) => {
-      g.lathe([[0.135, 0, '#ffffff'], [0.17, 0.03, '#ffffff'], [0.158, 0.2, '#ffffff'], [0.09, 0.32, '#ffffff'], [0, 0.34, '#ffffff']], 0, 0, 0, 12);
+      g.lathe([[0.135, 0, '#ffffff'], [0.17, 0.03, '#ffffff'], [0.158, 0.2, '#ffffff'], [0.09, 0.32, '#ffffff'], [0, 0.34, '#ffffff']], 0, 0, 0, 9);
     });
     const arm = (g: Geo) => {
-      g.at(0, 0, 0, 0, () => g.ball(0.05, 0.12, 0.052, 0, -0.095, 0, '#ffffff', 8, 7));
-      g.ball(0.042, 0.042, 0.042, 0, -0.215, 0, '#ffe0c4', 7, 5);
+      g.at(0, 0, 0, 0, () => g.ball(0.05, 0.12, 0.052, 0, -0.095, 0, '#ffffff', 6, 4));
+      g.ball(0.042, 0.042, 0.042, 0, -0.215, 0, '#ffe0c4', 5, 3);
     };
     add('armL', arm);
     add('armR', arm);
     const leg = (g: Geo) => {
-      g.lathe([[0.062, -0.2, '#ffffff'], [0.074, 0, '#ffffff'], [0, 0.03, '#ffffff']], 0, 0, 0, 8);
-      g.box(0.115, 0.075, 0.17, 0, -0.25, 0.022, '#4a3a34', 0.025);
+      g.lathe([[0.062, -0.2, '#ffffff'], [0.074, 0, '#ffffff'], [0, 0.03, '#ffffff']], 0, 0, 0, 6);
+      g.box(0.115, 0.075, 0.17, 0, -0.25, 0.022, '#4a3a34');
     };
     add('legL', leg);
     add('legR', leg);
@@ -173,7 +177,7 @@ export class PeopleMesh {
     const mesh = this.parts[id];
     const i = this.counts[id]++;
     mesh.setMatrixAt(i, this.m);
-    if (color) mesh.setColorAt(i, this.c.set(color));
+    if (color) mesh.setColorAt(i, this.ice > 0 ? this.c.set(color).lerp(this.frost, this.ice * 0.6) : this.c.set(color));
   }
 
   private joint(x: number, y: number, z: number, rx: number, rz = 0) {
@@ -189,7 +193,9 @@ export class PeopleMesh {
 
   update(poses: Pose[]) {
     for (const k of Object.keys(this.parts)) this.counts[k] = 0;
-    for (const o of poses.slice(0, MAX_PEOPLE)) {
+    for (const o of poses) {
+      if (this.counts.blob >= MAX_PEOPLE) break;
+      this.ice = o.ice ?? 0;
       const sw = o.moving ? Math.sin(o.walk * 11) * 0.62 : 0;
       const bob = (o.moving ? Math.abs(Math.sin(o.walk * 11)) * 0.035 : Math.sin(o.walk * 2.4) * 0.006) + o.hop;
       const d = o.wear ? { tail: false, hat: false, glasses: false, skirt: false, kid: false, ...o.wear } : this.dress(o.look);

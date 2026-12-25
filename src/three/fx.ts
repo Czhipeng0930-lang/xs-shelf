@@ -3,7 +3,7 @@ import { FONT, type MakeCanvas } from './atlas';
 
 const MAX = 420;
 
-const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'want', 'star', 'dot', 'snack', 'drink', 'daily', 'cold', 'fresh', 'save'] as const;
+const ICONS = ['spark', 'heart', 'sad', 'wait', 'coin', 'want', 'star', 'dot', 'snack', 'drink', 'daily', 'cold', 'fresh', 'save', 'corn'] as const;
 export type IconId = (typeof ICONS)[number];
 
 function iconSheet(make: MakeCanvas) {
@@ -185,6 +185,21 @@ function iconSheet(make: MakeCanvas) {
     c.fillStyle = '#c92a2a';
     star(34, 15, 5);
   });
+  // 一朵爆米花
+  cell('corn', () => {
+    c.fillStyle = 'rgba(150,95,20,.55)';
+    for (const [x, y, r] of [[-20, 10, 29], [20, 12, 28], [0, -20, 31]]) {
+      c.beginPath();
+      c.arc(x, y + 3, r, 0, 7);
+      c.fill();
+    }
+    c.fillStyle = '#fff';
+    for (const [x, y, r] of [[-20, 10, 25], [20, 12, 24], [0, -20, 27], [0, 2, 20]]) {
+      c.beginPath();
+      c.arc(x, y, r, 0, 7);
+      c.fill();
+    }
+  });
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.generateMipmaps = false;
@@ -269,6 +284,10 @@ interface Particle {
   rot: number;
   vr: number;
   twinkle: boolean;
+  /** 最浓的时候有多浓 */
+  alpha: number;
+  /** 给了就往这儿飞，越飞越快 */
+  home: { x: number; y: number; z: number } | null;
 }
 
 export class Fx {
@@ -294,18 +313,18 @@ export class Fx {
   emit(p: Partial<Particle> & { x: number; y: number; z: number }) {
     if (this.list.length >= MAX) return;
     const max = p.max ?? 0.9;
-    this.list.push({ icon: 'spark', vx: 0, vy: 0, vz: 0, g: 0, size: 0.3, color: '#ffe27a', rot: 0, vr: 0, twinkle: false, ...p, life: max, max });
+    this.list.push({ icon: 'spark', vx: 0, vy: 0, vz: 0, g: 0, size: 0.3, color: '#ffe27a', rot: 0, vr: 0, twinkle: false, alpha: 1, home: null, ...p, life: max, max });
   }
 
   /** 金货架周围一闪一闪 */
-  twinkle(x: number, y: number, z: number, w: number, h: number, d: number) {
+  twinkle(x: number, y: number, z: number, w: number, h: number, d: number, five = false) {
     this.emit({
       x: x + (Math.random() - 0.5) * w,
       y: y + Math.random() * h,
       z: z + (Math.random() - 0.5) * d,
       vy: 0.25 + Math.random() * 0.2,
       size: 0.24 + Math.random() * 0.26,
-      color: Math.random() < 0.4 ? '#ffffff' : '#ffd23f',
+      color: Math.random() < 0.4 ? '#ffffff' : five ? ['#ff9bd6', '#7fe0ff', '#c3a8ff'][Math.floor(Math.random() * 3)] : '#ffd23f',
       max: 0.8 + Math.random() * 0.6,
       vr: 1.2,
       twinkle: true,
@@ -349,8 +368,15 @@ export class Fx {
       p.z += p.vz * dt;
       p.rot += p.vr * dt;
       const k = p.life / p.max;
+      if (p.home) {
+        // 剩下的路按剩下的时间分：先慢后快，正好到点
+        const f = Math.min(1, (dt / Math.max(dt, p.life)) * (1.6 - k));
+        p.x += (p.home.x - p.x) * f;
+        p.y += (p.home.y - p.y) * f;
+        p.z += (p.home.z - p.z) * f;
+      }
       const a = p.twinkle ? Math.sin(k * Math.PI) : Math.min(1, k * 2.4);
-      this.sparks.add(p.icon, p.x, p.y, p.z, p.size * (p.twinkle ? 0.5 + 0.5 * Math.sin(k * Math.PI) : 0.6 + 0.4 * k), p.color, a, p.rot);
+      this.sparks.add(p.icon, p.x, p.y, p.z, p.size * (p.twinkle ? 0.5 + 0.5 * Math.sin(k * Math.PI) : 0.6 + 0.4 * k), p.color, a * p.alpha, p.rot);
       this.list[w++] = p;
     }
     this.list.length = w;
@@ -417,7 +443,7 @@ export class Halos {
     ];
   }
 
-  set(list: { x: number; z: number; w: number; d: number; h: number; level: number }[], yaw: number, t: number, night: number, gold: number) {
+  set(list: { x: number; z: number; w: number; d: number; h: number; level: number; five?: boolean }[], yaw: number, t: number, night: number, gold: number) {
     let n = 0;
     let k = 0;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.6);
@@ -425,14 +451,14 @@ export class Halos {
     for (const f of list) {
       if (n >= 62 || f.level < 3) continue;
       const big = f.level === 4;
-      const grow = big ? 1.75 + pulse * 0.2 + gold * 0.7 : 0.85;
+      const grow = f.five ? 1 + pulse * 0.2 + gold * 0.5 : big ? 1.75 + pulse * 0.2 + gold * 0.7 : 0.85;
       this.m.makeScale(f.w + grow, 1, f.d + grow).setPosition(f.x, 0.014 + n * 0.0002, f.z);
       this.halo.setMatrixAt(n, this.m);
-      this.halo.setColorAt(n++, this.c.set(big ? '#ffb700' : '#ffdf9a'));
+      this.halo.setColorAt(n++, this.c.set(f.five ? '#c9a6ff' : big ? '#ffb700' : '#ffdf9a'));
       if (big && k < 31 && !this.lite) {
         this.m.compose(new THREE.Vector3(f.x, 0.05, f.z), q, new THREE.Vector3(f.w + 0.9 + gold * 0.5, f.h * (0.95 + pulse * 0.1) + gold * 1.2, 1));
         this.beam.setMatrixAt(k, this.m);
-        this.beam.setColorAt(k++, this.c.set('#ffd23f'));
+        this.beam.setColorAt(k++, this.c.set(f.five ? '#d5c2ff' : '#ffd23f'));
       }
     }
     this.halo.count = n;
@@ -443,5 +469,48 @@ export class Halos {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
+  }
+}
+
+/** 变身、出黄金时冲天的一根光柱。同一时刻只有一根 */
+export class Column {
+  readonly mesh: THREE.Mesh;
+  private mat: THREE.MeshBasicMaterial;
+  private t = 0;
+  private max = 1;
+  private size = 1;
+
+  constructor(make: MakeCanvas) {
+    const cv = make(4, 128);
+    const c = cv.getContext('2d')!;
+    const g = c.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.55, 'rgba(255,255,255,.55)');
+    g.addColorStop(1, 'rgba(255,255,255,1)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 4, 128);
+    const outer = new THREE.CylinderGeometry(1, 1.12, 1, 24, 1, true).translate(0, 0.5, 0);
+    this.mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    this.mesh = new THREE.Mesh(outer, this.mat);
+    this.mesh.renderOrder = 11;
+    this.mesh.visible = false;
+  }
+
+  fire(x: number, z: number, color: string, size: number, seconds: number) {
+    this.mesh.position.set(x, 0.02, z);
+    this.mat.color.set(color);
+    this.t = this.max = seconds;
+    this.size = size;
+  }
+
+  update(dt: number) {
+    this.t = Math.max(0, this.t - dt);
+    this.mesh.visible = this.t > 0;
+    if (!this.mesh.visible) return;
+    const k = 1 - this.t / this.max;
+    const up = 1 - (1 - Math.min(1, k * 4)) ** 3;
+    const w = this.size * (k < 0.7 ? 0.85 + Math.sin(k * 30) * 0.03 : 0.85 * (1 - (k - 0.7) / 0.3) + 0.02);
+    this.mesh.scale.set(w, 6 * up, w * 0.72);
+    this.mat.opacity = 0.75 * (k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3);
   }
 }

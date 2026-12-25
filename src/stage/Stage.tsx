@@ -1,20 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WebGLRenderer } from 'three';
 import { sfx } from '../audio/sfx';
-import type { Battle, BattleEvent } from '../game/battle';
+import type { Battle, BattleEvent, Phase } from '../game/battle';
 import { act } from '../game/bots';
-import { KINDS, TIER_NAME } from '../game/kinds';
+import { KINDS, SIGS, TIER_NAME } from '../game/kinds';
+import { rewardText } from '../game/orders';
+import { RISKS } from '../game/perks';
 import { createRng } from '../game/rng';
 import { decorNow } from '../game/save';
 import { coachOf, demoBattle, markSeen, useStore } from '../game/store';
 import { ShopView, type Hold } from '../three/view';
 import { setCardHandler, setView, type CardDrag } from './bridge';
+import { between, COIN_PX, grabOf, isTap, overOf, SLOP, stale, type Grab } from './gesture';
 import { Overlay } from './overlay';
 import { lean, Rig } from './rig';
+import './stage.css';
+import { Governor, STEP, Stepper, Tempo } from './tempo';
 
-const SLOP = 9;
 /** 手指上方多少像素才是货架的位置，免得被手指挡住 */
 const LIFT = 46;
+/** 手指扫小费够得着多远（格） */
+const REACH = 0.9;
+/** 省画质的几档：先收光柱和一点清晰度，再减路人、阴影 */
+const QUALITY = [{ lite: 0, dpr: 2 }, { lite: 1, dpr: 1.6 }, { lite: 2, dpr: 1.3 }, { lite: 2, dpr: 1 }];
 
 /** 测试环境没有显卡时，main 会先装上平面画法 */
 let flatRenderer: ((c: HTMLCanvasElement) => WebGLRenderer) | undefined;
@@ -51,9 +59,23 @@ export function Stage() {
     let raf = 0;
     let last = performance.now();
     let dead = false;
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
-    let lite = 0;
-    const fps = { n: 0, t: 0, value: 0, slow: 0 };
+    const sharp = Math.min(2, window.devicePixelRatio || 1);
+    let dpr = sharp;
+    let quality = 0;
+    const governor = new Governor(QUALITY.length - 1);
+    const fps = { n: 0, t: 0, value: 0 };
+    const stepper = new Stepper();
+    const tempo = new Tempo();
+    const calmQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const setCalm = () => {
+      view.calm = tempo.calm = !!calmQuery?.matches;
+    };
+    setCalm();
+    calmQuery?.addEventListener?.('change', setCalm);
+    /** 凑近看一眼；减少动态效果时不动镜头 */
+    const focus = (x: number, z: number, zoom: number, seconds: number) => {
+      if (!tempo.calm) rig.focus({ x, z, zoom }, seconds);
+    };
 
     const resize = () => {
       const r = canvas.parentElement!.getBoundingClientRect();
@@ -81,6 +103,9 @@ export function Stage() {
         drop();
         overlay.clear();
         rig.reset();
+        tempo.reset();
+        view.hush = 0;
+        bossT = 0;
       }
       if (s.tick !== p.tick || s.screen !== p.screen) view.setDecor(decorNow());
     });
@@ -88,6 +113,24 @@ export function Stage() {
 
     // ---------- 战况 → 画面、声音 ----------
     let paidT = 0;
+    /** 大老板进门前那半秒安静还剩多久 */
+    let bossT = 0;
+    let bossAt = 0;
+    /** 这一扫一共捡了多少，停手就清零 */
+    let swept = 0;
+    let sweptT = 0;
+    /** 收钱的地方在屏幕哪儿，硬币往那儿飞 */
+    let cash = { x: 200, y: 30 };
+    const bossIn = (b: Battle) => {
+      const { path, board } = b.def.map;
+      const at = view.cellWorld(path[1].x, path[1].y);
+      view.hush = 0;
+      sfx.alarm();
+      view.bossFx(at.x, at.z);
+      focus(at.x, at.z + 0.6, 1.6, 1.1);
+      overlay.float('大老板来了！', view.cellWorld(path[1].x + (board.entryX ? -1.5 : 1.5), 1.2, 1.8), 'hot huge', 1.8);
+      navigator.vibrate?.([30, 40, 60]);
+    };
     const onEvent = (e: BattleEvent, b: Battle, loud: boolean) => {
       if (e.kind === 'shot') view.kick(e.bay);
       else if (e.kind === 'hit') {
@@ -113,7 +156,8 @@ export function Stage() {
         view.fx.coins(at.x, 1, at.z, boss ? 22 : e.guest === 'cart' ? 6 : 2);
         view.fx.emit({ icon: 'heart', x: at.x, y: 1.3, z: at.z, vy: 1.5, size: boss ? 1.1 : 0.55, color: '#ffffff', max: 0.7 });
         if (loud) {
-          if (boss || e.guest === 'cart' || paidT <= 0) {
+          // 连招牌子亮着的时候，零碎的钱数就不飘了
+          if (boss || e.guest === 'cart' || (paidT <= 0 && b.streak < 3)) {
             overlay.float(`+${e.coins}`, at, boss ? 'gold big' : 'gold', 0.9);
             paidT = 0.12;
           }
@@ -130,23 +174,95 @@ export function Stage() {
         sfx.lost();
       } else if (e.kind === 'place' && loud) sfx.place();
       else if (e.kind === 'merge') {
-        view.mergeFx(e.bay, e.tier);
+        const big = e.tier >= 4 && (!loud || tempo.grab(0.9));
+        view.mergeFx(e.bay, e.tier, e.tier < 4 || big);
         if (!loud) return;
         const at = view.topOf(e.bay);
-        overlay.float(e.jump ? `连跳！${TIER_NAME[e.tier - 1]}` : TIER_NAME[e.tier - 1], at, e.tier >= 4 ? 'gold big' : 'big', e.tier >= 4 ? 1.6 : 1.1);
+        overlay.float(e.jump ? `连跳！${TIER_NAME[e.tier - 1]}` : TIER_NAME[e.tier - 1], at, e.tier === 5 ? 'prism huge' : e.tier >= 4 ? 'gold huge' : 'big', e.tier >= 4 ? 1.6 : 1.1);
         sfx.upgrade(Math.min(4, e.tier));
         navigator.vibrate?.(e.tier >= 4 ? [20, 40, 40] : 18);
-        if (e.tier >= 4) rig.focus({ x: at.x, z: at.z, zoom: 1.7 }, 0.9);
+        // 越高级顿得越久，黄金以上再慢半拍
+        if (e.tier >= 3) tempo.hit(0.04 + e.tier * 0.015);
+        if (big) {
+          tempo.slow(e.tier === 5 ? 0.5 : 0.36, 0.28);
+          focus(at.x, at.z, 1.7, 0.9);
+        }
+      } else if (e.kind === 'evolve') {
+        view.evolveFx(e.bay, KINDS[e.shelf].color);
+        if (!loud) return;
+        // 一局里最大的一刻：别的大场面都给它让路
+        tempo.grab(1.6, true);
+        tempo.hit(0.1);
+        tempo.slow(0.5, 0.2);
+        const at = view.topOf(e.bay);
+        focus(at.x, at.z, 1.95, 1.25);
+        overlay.float(SIGS[e.shelf].name, at, 'gold giant', 2.1);
+        overlay.float(SIGS[e.shelf].desc, view.bayWorld(e.bay, 0.1), 'note', 2.6);
+        sfx.evolve();
+        navigator.vibrate?.([30, 50, 30, 50, 90]);
+      } else if (e.kind === 'sweep') {
+        const at = view.cellWorld(e.x, e.y, 0.3);
+        const lucky = e.n % 10 === 0;
+        const n = Math.min(4, 1 + Math.floor(e.coins / 6));
+        view.fx.burst(at.x, 0.3, at.z, lucky ? 16 : 4, ['#fff6c8', '#ffd23f'], lucky ? 0.9 : 0.5, lucky ? 'star' : 'spark');
+        if (!loud) return;
+        for (let i = 0; i < n; i++) view.coinTo(at, cash.x, cash.y, i * 0.06);
+        swept += e.coins;
+        sweptT = 1.1;
+        sfx.sweep(e.n);
+        overlay.badge('sweep', `+${swept}`, drag?.finger ?? at, lucky ? 'sweep lucky' : 'sweep', 0.9);
+        if (lucky) navigator.vibrate?.(22);
+        else if (e.n % 2) navigator.vibrate?.(7);
+      } else if (e.kind === 'streak') {
+        const prize = e.coins > 0;
+        const at = view.cellWorld(e.x, e.y, 1.7);
+        if (!loud) return;
+        if (prize) {
+          view.fx.burst(at.x, 1.4, at.z, 22, ['#ffd23f', '#ff8a3d', '#ffffff'], 1.2, 'star');
+          for (let i = 0; i < 5; i++) view.coinTo(at, cash.x, cash.y, i * 0.07);
+        }
+        sfx.streak(e.n, prize);
+        if (e.n >= 3) overlay.badge('streak', `连招 <b>×${e.n}</b>${prize ? `<i>+${e.coins}</i>` : ''}`, at, `streak s${Math.min(4, Math.floor(e.n / 8))}${prize ? ' prize' : ''}`, prize ? 1.9 : 1.6);
+        if (prize) {
+          tempo.hit(0.05);
+          navigator.vibrate?.(24);
+        }
+      } else if (e.kind === 'order') {
+        if (!loud) return;
+        const { cols, rows } = b.def.map.board;
+        overlay.float(`小单做成！${rewardText(e.order)}`, view.cellWorld(cols / 2, rows * 0.42, 1.2), 'gold big', 1.7);
+        sfx.order();
+      } else if (e.kind === 'pop') view.popFx(e.x, e.y, e.r);
+      else if (e.kind === 'zone') {
+        const at = view.cellWorld(e.x, e.y);
+        view.fx.burst(at.x, 0.3, at.z, 7, ['#ff4d3d', '#ffd23f'], 0.8);
+      } else if (e.kind === 'freeze') {
+        view.freezeFx(e.bay, e.range);
+        if (loud) sfx.freeze();
+      } else if (e.kind === 'risk' && loud) {
+        const { cols, rows } = b.def.map.board;
+        overlay.float(`${RISKS[e.risk].name}！`, view.cellWorld(cols / 2, rows * 0.4, 1.2), 'hot huge', 1.6);
+        sfx.risk();
+        view.bump(0.4);
       } else if (e.kind === 'stun' && loud) {
         overlay.float('被弄乱了', view.topOf(e.bay), 'bad', 1);
         sfx.no();
       } else if (e.kind === 'wave' && loud) {
-        if (e.boss) sfx.alarm();
-        else sfx.bell();
+        sfx.bell();
       } else if (e.kind === 'boss' && loud) {
-        const at = view.cellWorld(b.def.map.path[1].x, b.def.map.path[1].y);
-        rig.focus({ x: at.x, z: at.z + 0.6, zoom: 1.6 }, 1.2);
-        overlay.float('大老板来了！', view.cellWorld(b.def.map.path[1].x + (b.def.map.board.entryX ? -1.5 : 1.5), 1.2, 1.8), 'hot big', 1.8);
+        const now = performance.now();
+        // 一波来好几位老板，隔得近的不重复摆排场
+        if (now - bossAt < 5000) return;
+        bossAt = now;
+        if (!tempo.grab(1.8)) {
+          bossIn(b);
+          return;
+        }
+        // 先静半秒、压一压光，再隆重登场
+        sfx.hush(0.6);
+        view.hush = 1;
+        tempo.slow(0.5, 0.22);
+        bossT = 0.5;
       } else if (e.kind === 'clear' && loud) {
         overlay.float(`这一波招呼完了 +${e.coins}`, view.cellWorld(b.def.map.board.cols / 2, b.def.map.board.rows / 2, 1.5), 'gold big', 1.4);
         sfx.star(1);
@@ -158,7 +274,7 @@ export function Stage() {
           markSeen('shout');
         }
       } else if (e.kind === 'fever') {
-        view.goldFx();
+        view.goldFx(!loud || tempo.grab(0.8) ? 80 : 24);
         if (loud) {
           sfx.gold();
           navigator.vibrate?.(40);
@@ -174,6 +290,10 @@ export function Stage() {
 
     // ---------- 主循环 ----------
     let insetT = 0;
+    let panelTop = Infinity;
+    let phase: Phase = 'ready';
+    let giftT = 0;
+    const tagIds: { rent: string; ripe: string }[] = [];
     let endT = 0;
     let coachKey = '';
     let coachT = 0;
@@ -182,21 +302,26 @@ export function Stage() {
       raf = requestAnimationFrame(loop);
       const real = (now - last) / 1000;
       last = now;
-      const dt = Math.min(0.05, real);
+      const dt = Math.min(0.1, real);
+      const pace = tempo.rate(dt);
       paidT -= dt;
+      if ((sweptT -= dt) <= 0) swept = 0;
       const s = useStore.getState();
       let b = s.battle;
       const playing = s.screen === 'battle' && !!b;
       view.sway = !b;
       if (playing && b) {
         view.setBattle(b);
-        if (!s.paused) {
-          for (let i = 0; i < s.speed; i++) {
-            // 固定步长：同样的操作，快机慢机结果一样
-            b.update(dt);
-          }
+        if (!s.paused) for (let n = stepper.take(dt * pace, s.speed); n > 0; n--) b.update(STEP);
+        view.lead = s.paused || b.halted ? 0 : stepper.lead;
+        if (b.phase !== phase) {
+          phase = b.phase;
+          if (phase === 'gift') giftT = now;
+          // 停下来等玩家拿主意了，手上拖着的先放下
+          if (b.halted || b.over) drop();
         }
         for (const e of b.drain()) onEvent(e, b, true);
+        if (bossT > 0 && !s.paused && (bossT -= dt) <= 0) bossIn(b);
         view.setTime(b.over ? 3 : Math.min(2.6, 0.4 + (b.wave / Math.min(16, b.def.waves)) * 2.2));
         if (b.over) {
           endT += dt;
@@ -209,7 +334,8 @@ export function Stage() {
         const d = demoOf(s.level);
         b = d.b;
         view.setBattle(b);
-        b.update(dt);
+        for (let n = stepper.take(dt); n > 0; n--) b.update(STEP);
+        view.lead = stepper.lead;
         d.cd -= dt;
         if (b.phase === 'perk') b.pick(0);
         if (b.phase === 'gift') b.gift(b.bays.findIndex((x) => x && x.tier < 5));
@@ -226,8 +352,11 @@ export function Stage() {
         const look = rig.update(dt, playing ? lean(b.guests.map((g) => ({ x: g.x - cols / 2, z: g.y - rows / 2, k: g.dist / b.length }))) : { x: 0, z: 0, zoom: 1 });
         view.lookAt(look);
         b.def.map.bays.forEach((bay, i) => {
-          const show = playing && !b.rented[i];
-          overlay.tag(`rent${i}`, show ? `<b>租 ¥${bay.rent}</b>` : null, view.bayWorld(i, 0.1), b.coins >= bay.rent ? 'rent can' : 'rent');
+          const { rent, ripe } = tagIds[i] ?? (tagIds[i] = { rent: `rent${i}`, ripe: `ripe${i}` });
+          if (playing && !b.rented[i]) overlay.tag(rent, `<b>租 ¥${bay.rent}</b>`, view.bayWorld(i, 0.1), b.coins >= bay.rent ? 'rent can' : 'rent');
+          else overlay.tag(rent, null);
+          if (playing && !b.halted && !b.over && drag?.from !== i && b.ripe(i)) overlay.tag(ripe, '<b>点我变身</b>', view.topOf(i), 'ripe');
+          else overlay.tag(ripe, null);
         });
       }
       // 新手小手
@@ -258,9 +387,12 @@ export function Stage() {
         insetT = 0.25;
         const top = document.querySelector('[data-inset="top"]')?.getBoundingClientRect();
         const bot = document.querySelector('[data-inset="bottom"]')?.getBoundingClientRect();
-        view.setInsets({ top: top ? top.bottom - base.top + 4 : 130, bottom: playing ? 216 : bot ? base.bottom - bot.top : 300 });
+        panelTop = bot ? bot.top - base.top : Infinity;
+        const purse = document.querySelector('.cash')?.getBoundingClientRect();
+        if (purse) cash = { x: purse.left - base.left + 16, y: purse.top - base.top + purse.height / 2 };
+        view.setInsets({ top: top ? top.bottom - base.top + 4 : 130, bottom: bot ? Math.round(base.bottom - bot.top) + (playing ? 12 : 0) : playing ? 216 : 300 });
       }
-      view.frame(dt);
+      view.frame(dt * pace, dt);
       overlay.update(view, dt);
 
       fps.n++;
@@ -269,26 +401,42 @@ export function Stage() {
         fps.value = fps.n / fps.t;
         fps.n = 0;
         fps.t = 0;
-        // 跑不动就一档一档省：先收光柱和路人，再降清晰度，最后减半阴影。卡得厉害时不等
-        const bad = fps.value < 28 ? 2 : fps.value < 48 ? 1 : 0;
-        fps.slow = bad && !document.hidden ? fps.slow + bad : 0;
-        if (fps.slow >= 3) {
-          fps.slow = 0;
-          if (lite === 0) lite = 1;
-          else if (dpr > 1.35) dpr = Math.max(1.35, dpr - 0.35);
-          else if (lite === 1) lite = 2;
-          else dpr = Math.max(1, dpr - 0.2);
-          view.setLite(lite);
+        // 跑不动就一档一档省；省了没用（锁帧、省电模式）就退回来，不白白糊掉
+        if (document.hidden) governor.skip();
+        const q = document.hidden ? quality : governor.feed(fps.value);
+        if (q !== quality) {
+          quality = q;
+          dpr = Math.min(sharp, QUALITY[q].dpr);
+          view.setLite(QUALITY[q].lite);
           resize();
         }
         const tag = document.getElementById('fps');
-        if (tag) tag.textContent = `${fps.value.toFixed(0)} 帧/秒 · 清晰度 ${dpr.toFixed(2)} · 省电 ${lite} · 绘制 ${view.drawCalls} 次 · ${(view.triangles / 1000).toFixed(0)}k 面`;
+        if (tag) tag.textContent = `${fps.value.toFixed(0)} 帧/秒 · 清晰度 ${dpr.toFixed(2)} · 省电 ${quality} · 绘制 ${view.drawCalls} 次 · ${(view.triangles / 1000).toFixed(0)}k 面`;
       }
     };
     setView(view);
 
-    // ---------- 手势：点货架吆喝，拖货架合成，从卡片往上拖就是自己挑位置 ----------
-    let drag: { id: number; from: number; card: CardDrag | null; sx: number; sy: number; live: boolean; hold: Hold | null; sell: boolean } | null = null;
+    // ---------- 手势：点货架吆喝或变身，拖货架合成，从卡片往上拖就是自己挑位置，在地上划就是扫小费 ----------
+    interface Drag {
+      id: number;
+      grab: Grab | 'card';
+      from: number;
+      card: CardDrag | null;
+      /** 按着的那张卡片在哪儿：松手还在上面就算点它 */
+      rect: DOMRect | null;
+      sx: number;
+      sy: number;
+      at: number;
+      phase: Phase;
+      /** 离按下的地方最远到过多少像素 */
+      far: number;
+      live: boolean;
+      hold: Hold | null;
+      sell: boolean;
+      /** 扫小费时手指的位置 */
+      finger: { x: number; y: number } | null;
+    }
+    let drag: Drag | null = null;
     const local = (e: { clientX: number; clientY: number }) => {
       const r = canvas.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -296,6 +444,7 @@ export function Stage() {
     function drop() {
       drag = null;
       rig.still = false;
+      view.broom = null;
       view.setHold(null);
       useStore.getState().setHolding(null);
     }
@@ -303,73 +452,112 @@ export function Stage() {
       const s = useStore.getState();
       return s.screen === 'battle' && s.battle && !s.paused && !s.battle.over && s.battle.phase !== 'perk' && s.battle.phase !== 'down' ? s.battle : null;
     };
+    const grabbed = (e: { pointerId: number; clientX: number; clientY: number }, b: Battle, d: Pick<Drag, 'grab' | 'from' | 'card' | 'rect'>) => {
+      rig.still = true;
+      drag = { ...d, id: e.pointerId, sx: e.clientX, sy: e.clientY, at: performance.now(), phase: b.phase, far: 0, live: false, hold: null, sell: false, finger: null };
+    };
+    /** 从上一个位置扫到 p，中间不漏 */
+    const sweepTo = (b: Battle, d: Drag, p: { x: number; y: number }) => {
+      for (const q of between(d.finger ?? p, p, 14)) {
+        const c = view.cellAt(q.x, q.y);
+        d.finger = q;
+        view.broom = { ...c, r: REACH };
+        b.sweep(c.x, c.y, REACH);
+      }
+      d.finger = p;
+      const f = view.floorAt(p.x, p.y);
+      view.fx.emit({ x: f.x, y: 0.12, z: f.z, size: 0.4, color: '#ffe9a0', max: 0.3, vr: 3 });
+    };
     const down = (e: PointerEvent) => {
       sfx.unlock();
       const b = usable();
       if (!b || drag) return;
       const p = local(e);
       const bay = view.pickBay(p.x, p.y);
-      if (bay === null) return;
-      rig.still = true;
-      drag = { id: e.pointerId, from: bay, card: null, sx: e.clientX, sy: e.clientY, live: false, hold: null, sell: false };
+      const shelf = bay !== null && !!b.bays[bay];
+      const gift = b.phase === 'gift';
+      const grab = grabOf({ shelf, locked: bay !== null && !b.rented[bay], coin: b.tips.length ? view.tipGap(p.x, p.y) : Infinity, gift });
+      grabbed(e, b, { grab, from: bay ?? -1, card: null, rect: null });
+      if (grab === 'sweep') sweepTo(b, drag!, p);
     };
     setCardHandler((card, e) => {
       sfx.unlock();
-      if (!usable() || drag) return;
-      rig.still = true;
-      drag = { id: e.pointerId, from: -1, card, sx: e.clientX, sy: e.clientY, live: false, hold: null, sell: false };
+      const b = usable();
+      if (!b || drag) return;
+      grabbed(e, b, { grab: 'card', from: -1, card, rect: document.querySelector(`[data-card="${card.offer}"]`)?.getBoundingClientRect() ?? null });
     });
     const move = (e: PointerEvent) => {
       const b = usable();
-      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag;
+      if (!d || e.pointerId !== d.id) return;
       if (!b) return drop();
-      if (!drag.live) {
-        if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < SLOP) return;
-        const s = drag.card ? null : b.bays[drag.from];
-        if (!drag.card && !s) return;
-        drag.live = true;
-        drag.hold = { from: drag.from, kind: drag.card?.kind ?? s!.kind, tier: drag.card?.tier ?? s!.tier, over: null, x: 0, z: 0 };
-        if (s) useStore.getState().setHolding({ from: drag.from, refund: b.refundOf(drag.from) });
+      d.far = Math.max(d.far, Math.hypot(e.clientX - d.sx, e.clientY - d.sy));
+      const p = local(e);
+      // 从没租的货位上划出去，也是在扫地
+      if (d.grab === 'pad' && d.far > COIN_PX) d.grab = 'sweep';
+      if (d.grab === 'sweep') return sweepTo(b, d, p);
+      if (d.grab === 'pad') return;
+      if (!d.live) {
+        if (d.far < SLOP) return;
+        const s = d.card ? null : b.bays[d.from];
+        if (!d.card && !s) return;
+        d.live = true;
+        d.hold = { from: d.from, kind: d.card?.kind ?? s!.kind, tier: d.card?.tier ?? s!.tier, sig: s?.sig, over: null, x: 0, z: 0 };
+        if (s) useStore.getState().setHolding({ from: d.from, refund: b.refundOf(d.from) });
         sfx.tap();
       }
-      const p = local(e);
       const at = view.floorAt(p.x, p.y - LIFT);
-      const low = p.y > canvas.clientHeight - 200;
-      drag.sell = !drag.card && low;
-      const over = low ? null : view.nearBay(at);
-      const h = drag.hold!;
-      drag.hold = { ...h, x: at.x, z: at.z, over: over !== null && b.rented[over] ? over : null };
-      view.setHold(drag.hold);
-      document.querySelector('.bin')?.classList.toggle('on', drag.sell);
+      const low = p.y > panelTop;
+      d.sell = !d.card && low;
+      const over = overOf(d.far, d.card ? null : d.from, low ? null : view.nearBay(at));
+      d.hold = { ...d.hold!, x: at.x, z: at.z, over: over !== null && b.rented[over] ? over : null };
+      view.setHold(d.hold);
+      document.querySelector('.bin')?.classList.toggle('on', d.sell);
+    };
+    const tapBay = (b: Battle, bay: number) => {
+      const { showToast } = useStore.getState();
+      if (b.phase === 'gift') {
+        if (!b.gift(bay)) {
+          sfx.no();
+          showToast(b.bays[bay] ? '这件已经到顶了' : '点一件摆好的货架');
+        }
+      } else if (!b.rented[bay]) {
+        if (b.rent(bay)) sfx.place();
+        else {
+          sfx.no();
+          showToast('钱不够租这个货位');
+        }
+      } else if (b.bays[bay] && !b.evolve(bay) && !b.shout(bay)) {
+        sfx.no();
+        if (b.shoutT > 0) showToast(`嗓子还要歇 ${Math.ceil(b.shoutT)} 秒`);
+      }
     };
     const up = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag;
       const b = usable();
       const { showToast } = useStore.getState();
+      const now = performance.now();
       drop();
-      if (!b || e.type === 'pointercancel') return;
-      if (!d.live) {
-        if (d.card) return purchase(b, d.card.offer);
-        if (!b.rented[d.from]) {
-          if (b.rent(d.from)) sfx.place();
-          else {
-            sfx.no();
-            showToast('钱不够租这个货位');
-          }
-        } else if (b.phase === 'gift') {
-          if (!b.gift(d.from)) {
-            sfx.no();
-            showToast(b.bays[d.from] ? '这件已经到顶了' : '点一件摆好的货架');
-          }
-        } else if (b.bays[d.from]) {
-          if (!b.shout(d.from)) {
-            sfx.no();
-            if (b.shoutT > 0) showToast(`嗓子还要歇 ${Math.ceil(b.shoutT)} 秒`);
-          }
-        }
+      if (!b || e.type === 'pointercancel' || stale(d.phase, b.phase, now - giftT)) return;
+      const tap = isTap(now - d.at, d.far);
+      if (d.grab === 'sweep') {
+        // 硬币正好贴着货架：捡了钱，这一点也照样算点货架
+        if (tap && d.from >= 0 && b.bays[d.from]) tapBay(b, d.from);
         return;
       }
+      if (d.card) {
+        const o = b.offers[d.card.offer];
+        // 按着的时候换了一批，手底下已经不是那张了
+        if (!o || o.kind !== d.card.kind || o.tier !== d.card.tier) return;
+        const r = d.rect;
+        const home = !!r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+        if (tap || home) return purchase(b, d.card.offer);
+        const to = d.hold?.over ?? null;
+        if (to !== null) purchase(b, d.card.offer, to);
+        return;
+      }
+      if (tap || !d.live) return tapBay(b, d.from);
       if (d.sell) {
         const n = b.refundOf(d.from);
         if (b.sell(d.from)) {
@@ -379,10 +567,6 @@ export function Stage() {
         return;
       }
       const to = d.hold!.over;
-      if (d.card) {
-        if (to !== null) purchase(b, d.card.offer, to);
-        return;
-      }
       if (to === null || to === d.from) return;
       const r = b.drag(d.from, to);
       if (r === 'move' || r === 'swap') sfx.place();
@@ -398,11 +582,22 @@ export function Stage() {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+    // 切到后台、来电话：手上拖着的先放下，不然回来再也点不动
     const hide = () => {
+      drop();
       const s = useStore.getState();
       if (document.hidden && s.screen === 'battle') s.setPaused(true);
     };
+    const blur = () => drop();
     document.addEventListener('visibilitychange', hide);
+    window.addEventListener('blur', blur);
+    const lost = () => {
+      const s = useStore.getState();
+      if (s.screen === 'battle') s.setPaused(true);
+    };
+    const restored = () => view.restore();
+    canvas.addEventListener('webglcontextlost', lost);
+    canvas.addEventListener('webglcontextrestored', restored);
     raf = requestAnimationFrame(loop);
 
     return () => {
@@ -415,6 +610,10 @@ export function Stage() {
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('blur', blur);
+      canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('webglcontextrestored', restored);
+      calmQuery?.removeEventListener?.('change', setCalm);
       setCardHandler(null);
       setView(null);
       view.dispose();

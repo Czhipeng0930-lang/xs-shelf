@@ -60,7 +60,12 @@ const HEAD_STYLE = [
   { bg: '#fff0cf', ink: '#e4572e', edge: '#fff0cf' },
   { bg: '#17554a', ink: '#ffe3a3', edge: '#dcb879' },
   { bg: '#7d1a2c', ink: '#ffd75e', edge: '#ffb51f' },
+  { bg: '#4a35b4', ink: '#ffffff', edge: '#fff0c8' },
 ];
+/** 招牌货架的灯箱字，和 kinds.ts 的 SIGS 一一对应 */
+const SIG_HEADS = ['爆米花机', '畅饮喷泉', '抢购台', '冰雪屋', '整车批发', '会员柜台', '试吃专场', '冰淇淋车'] as const;
+const SIG_INK = ['#d92f38', '#1273ad', '#d9341a', '#1f77c4', '#a8590a', '#6a3fb0', '#2f8a45', '#e0457b'];
+export type SigHead = (typeof SIG_HEADS)[number];
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -200,6 +205,7 @@ export interface Atlas {
   wood: Uv;
   peg: Uv;
   fruitSign: Uv;
+  sig: Record<SigHead, Uv>;
 }
 
 export type MakeCanvas = (w: number, h: number) => HTMLCanvasElement;
@@ -233,11 +239,12 @@ export function makeAtlas(make: MakeCanvas): Atlas {
     goods[id] = region(x, y, 256, 256);
   });
 
-  // 灯箱字：7 种 × 4 款，每块 512×96
+  // 灯箱字：7 种 × 4 款，每块 512×96。1 级没有灯箱，那一列给第五级用
   const heads = new Map<string, Uv>();
   HEADS.forEach((t, i) => {
     HEAD_STYLE.forEach((s, l) => {
-      const x = l * 512;
+      if (l === 0) return;
+      const x = (l % 4) * 512;
       const y = 1024 + i * 96;
       draw(x, y, 512, 96, () => {
         c.fillStyle = s.edge;
@@ -258,10 +265,13 @@ export function makeAtlas(make: MakeCanvas): Atlas {
     { bg: '#2b2f2e', tag: '#fff6e0', ink: '#d1421f' },
     { bg: '#e2b661', tag: '#12352d', ink: '#9dffb0' },
     { bg: '#ffb51f', tag: '#7d1a2c', ink: '#ffe27a' },
+    { bg: '#d9ccff', tag: '#4a35b4', ink: '#ffffff' },
   ];
   stripStyle.forEach((s, l) => {
-    const y = 1700 + l * 48;
-    draw(0, y, 1024, 48, () => {
+    const y = l < 4 ? 1700 + l * 48 : 1832;
+    const x = l < 4 ? 0 : 1024 + 192;
+    const w = l < 4 ? 1024 : 832;
+    draw(x, y, w, 48, () => {
       c.fillStyle = s.bg;
       c.fillRect(0, 0, 1024, 48);
       for (let k = 0; k < 6; k++) {
@@ -270,7 +280,7 @@ export function makeAtlas(make: MakeCanvas): Atlas {
         text(c, `¥${[3, 5, 8, 6, 4, 9][k]}.9`, 88 + k * 166, 25, 30, s.ink);
       }
     });
-    strip.push(region(0, y, 1024, 48));
+    strip.push(region(x, y, w, 48));
   });
 
   draw(1024, 1700, 192, 256, () => {
@@ -285,6 +295,20 @@ export function makeAtlas(make: MakeCanvas): Atlas {
   });
   const sale = region(1024, 1700, 192, 256);
 
+
+  // 招牌货架的名字：白底彩字，底色由灯箱外框给
+  const sigs = {} as Record<SigHead, Uv>;
+  SIG_HEADS.forEach((t, i) => {
+    const x = 1216 + (i % 3) * 277;
+    const y = 1700 + Math.floor(i / 3) * 44;
+    draw(x, y, 276, 43, () => {
+      c.fillStyle = '#fffaf0';
+      c.fillRect(0, 0, 276, 43);
+      const chars = [...t];
+      chars.forEach((ch, k) => text(c, ch, 138 + (k - (chars.length - 1) / 2) * (chars.length > 3 ? 60 : 74), 23, 40, SIG_INK[i]));
+    });
+    sigs[t] = region(x, y, 276, 43);
+  });
 
   // 木纹
   draw(0, 1900, 512, 140, () => {
@@ -336,5 +360,5 @@ export function makeAtlas(make: MakeCanvas): Atlas {
   tex.anisotropy = 4;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
-  return { tex, goods, head: (id, level) => heads.get(`${id}${level}`)!, strip, sale, wood, peg, fruitSign };
+  return { tex, goods, head: (id, level) => heads.get(`${id}${level}`)!, strip, sale, wood, peg, fruitSign, sig: sigs };
 }
