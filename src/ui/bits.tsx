@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GuestKind, KindId, Tier } from '../game/kinds';
 import { KINDS, SIGS, TIER_NAME } from '../game/kinds';
 import { getView, whenView } from '../stage/bridge';
+import { Icon } from './icons';
 
 /** 战况在 React 外面跑，界面每隔一会儿看一眼 */
 export function useBeat(ms = 100) {
@@ -20,6 +21,33 @@ export function useSettled(ms = 380) {
     return () => clearTimeout(t);
   }, [ms]);
   return open;
+}
+
+/** 弹窗里放不下就滚的那一段：底下还有没看到的，就露一条“往下还有”；滚到底自己收掉 */
+export function MoreBody({ children, className = 'body' }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const look = () => setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 6);
+    look();
+    // 里面的行会变多变少，外面的高矮也会变，都重新量
+    const watch = new ResizeObserver(look);
+    watch.observe(el);
+    for (const c of el.children) watch.observe(c);
+    el.addEventListener('scroll', look, { passive: true });
+    return () => {
+      watch.disconnect();
+      el.removeEventListener('scroll', look);
+    };
+  });
+  return (
+    <div ref={ref} className={`${className} ${more ? 'more' : ''}`}>
+      {children}
+      <span className="more-tip" aria-hidden="true"><Icon id="up" />往下还有</span>
+    </div>
+  );
 }
 
 /** 小图是带底色的：从四边往里抠掉底色，剩下的涂成一个颜色，就是没见过的剪影 */

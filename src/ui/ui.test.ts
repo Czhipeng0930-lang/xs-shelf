@@ -5,13 +5,15 @@ import { RULES, type Battle } from '../game/battle';
 import { KINDS, type KindId, type Tier } from '../game/kinds';
 import { levelDef } from '../game/levels';
 import { BOONS, RISK_IDS } from '../game/perks';
-import { patchSave, reloadSave } from '../game/save';
-import { useStore } from '../game/store';
-import { hintOf } from './hints';
+import { getSave, patchSave, reloadSave } from '../game/save';
+import { dailySeed } from '../game/rng';
+import { deckNow, savedRun, useStore } from '../game/store';
+import { aheadOf, cureOf, dropFor, hintOf } from './hints';
 import { TopBar } from './Hud';
 import { Menu } from './Menu';
 import { Panel } from './Panel';
 import { ResultSheet } from './Result';
+import { dayWord, dropOld, leave, runName, savedDay } from './run';
 import { Dex, Shelves } from './Shelves';
 import { Pause, PerkPick, PerkSheet, PleaSheet } from './Sheets';
 
@@ -50,7 +52,7 @@ describe('界面', () => {
     expect(draw(createElement(TopBar, { b })).match(/<i /g)?.length).toBe(3);
     b.phase = 'wave';
     b.order = { id: 1, kind: 'merge', need: 2, have: 1, reward: 'coins', t: 10, life: 14, coins: 14 };
-    expect(words(createElement(TopBar, { b }))).toMatch(/合成 2 次 1\/2 ¥14/);
+    expect(words(createElement(TopBar, { b }))).toMatch(/合成 2 次 1\/2 \+14/);
   });
 
   it('叫不了的时候说清为什么', () => {
@@ -97,7 +99,7 @@ describe('界面', () => {
     expect(plea).toContain('大老板只差 8% 就买够了');
     // 求情页和结算页数波数的办法一样
     expect(plea).toContain('还差 2 波过关');
-    expect(plea).toContain('最后走掉的那几位劝回来');
+    expect(plea).toContain('把刚走的几位劝回来');
     b.giveUp();
     useStore.getState().finish();
     const s = words(createElement(ResultSheet, { b }));
@@ -127,7 +129,7 @@ describe('界面', () => {
     half.onMark?.();
     useStore.setState({ level: 3, screen: 'menu', battle: null });
     let s = words(createElement(Menu));
-    expect(s).toContain('接着打 第 3 关 第 5 波');
+    expect(s).toContain('接着打 第 3 关 · 第 5 波');
     expect(s).toContain('不要了');
     expect(s).not.toContain('开始第');
     useStore.setState({ level: 2 });
@@ -195,6 +197,111 @@ describe('界面', () => {
   });
 });
 
+describe('打到一半的局不会不声不响就没了', () => {
+  const half = (mode: 'level' | 'daily' | 'endless', wave: number) => {
+    useStore.getState().start(mode, mode === 'level' ? 7 : undefined);
+    const b = useStore.getState().battle!;
+    b.wave = wave;
+    b.phase = 'wave';
+    b.served = 60;
+    return b;
+  };
+  it('暂停页回首页：原样留着，不结账，接回来一样', () => {
+    const b = half('level', 5);
+    b.waveT = 8;
+    b.coins = 321;
+    leave(b);
+    expect(useStore.getState()).toMatchObject({ screen: 'menu', battle: null });
+    expect(getSave().tickets).toBe(0);
+    expect(getSave().fails[7]).toBeUndefined();
+    expect(savedRun()).toMatchObject({ mode: 'level', level: 7, wave: 5 });
+    expect(useStore.getState().resume()).toBe(true);
+    expect(useStore.getState().battle).toMatchObject({ coins: 321, waveT: 8 });
+  });
+  it('还没开门就回首页：没什么可留，也不问', () => {
+    useStore.getState().start('level', 1);
+    leave(useStore.getState().battle!);
+    expect(savedRun()).toBeNull();
+    expect(useStore.getState().screen).toBe('menu');
+  });
+  it('不要了：结账，拿了几张券说一声', () => {
+    leave(half('endless', 9));
+    dropOld();
+    expect(savedRun()).toBeNull();
+    expect(getSave().tickets).toBeGreaterThan(0);
+    expect(useStore.getState().toast).toContain(`${getSave().tickets} 张券`);
+  });
+  it('昨天没打完的每日，写明是昨天的', () => {
+    leave(half('daily', 4));
+    expect(savedDay()).toBe(dailySeed());
+    expect(runName()).toBe('今天的每日');
+    const raw = JSON.parse(box.get('xs-shelf-run-v1')!);
+    const y = new Date();
+    y.setDate(y.getDate() - 1);
+    raw.battle.seed = dailySeed(y);
+    box.set('xs-shelf-run-v1', JSON.stringify(raw));
+    expect(runName()).toBe('昨天的每日');
+    patchSave({ runs: 2 });
+    const s = words(createElement(Menu));
+    expect(s).toContain('接着打 昨天的每日 · 第 4 波');
+    expect(s).toContain('来一局 +15');
+  });
+  it('日子怎么说：跨月、跨年也对', () => {
+    expect(dayWord(20270101, 20270101)).toBe('');
+    expect(dayWord(20261231, 20270101)).toBe('昨天');
+    expect(dayWord(20270228, 20270301)).toBe('昨天');
+    expect(dayWord(20270225, 20270301)).toBe('2 月 25 日');
+  });
+});
+
+describe('换货架', () => {
+  const all = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, 3]));
+  it('过关解锁新货架：说清治谁、换下谁，点一下就换', () => {
+    patchSave({ stars: all(2), deck: ['snack', 'drink', 'promo', 'chill'] });
+    const b = open(3);
+    b.sold = { snack: 50, drink: 900, promo: 400, chill: 300 };
+    b.wave = b.def.waves;
+    b.phase = 'won';
+    useStore.getState().finish();
+    expect(useStore.getState().result?.unlock).toBe('bulk');
+    const s = words(createElement(ResultSheet, { b }));
+    expect(s).toMatch(/新货架：仓储架 专治推车客.*，换下零食架 换上它/);
+    // 下一关要来谁，写在“下一关”上面
+    expect(s).toContain('下一关「第一辆推车」：推车客来了');
+  });
+  it('换下的不是下一关唯一治得住某种人的那件', () => {
+    const b = open(3);
+    b.sold = { snack: 900, drink: 1, promo: 500, chill: 800 };
+    // 第 4 关有赶路客：饮料架卖得最少，但冷柜也治得住，可以换
+    expect(dropFor(b, 4, 'bulk', ['snack', 'drink', 'promo', 'chill'])).toBe('drink');
+    expect(dropFor(b, 4, 'bulk', ['snack', 'drink', 'promo', 'ice'])).not.toBe('drink');
+  });
+  it('连输三次换了货架，说送的和真送的是同一种', () => {
+    patchSave({ stars: all(3), fails: { 4: 2 }, deck: ['snack', 'drink', 'promo', 'chill'] });
+    const b = open(4);
+    b.wave = 6;
+    b.sold = { snack: 1, drink: 900, promo: 400, chill: 300 };
+    b.leaks = { cart: 3 };
+    b.lastLeak = { kind: 'cart', short: 0.3 };
+    b.phase = 'lost';
+    useStore.getState().finish();
+    expect(words(createElement(ResultSheet, { b }))).toContain('黄金零食架');
+    patchSave({ deck: deckNow(4).map((k) => (k === 'snack' ? 'bulk' : k)) });
+    expect(words(createElement(ResultSheet, { b }))).toContain('黄金仓储架');
+    useStore.getState().retry();
+    expect(useStore.getState().battle!.bays.find((x) => x?.tier === 4)?.kind).toBe('bulk');
+  });
+  it('漏了人怎么治：没带的货架不拿来说', () => {
+    expect(cureOf('cart', ['bulk', 'snack', 'drink', 'promo'])).toContain('仓储架');
+    expect(cureOf('cart', ['snack', 'drink', 'promo', 'chill'])).not.toMatch(/仓储架|生鲜台/);
+  });
+  it('下一关有什么，每一关都说得出来，最后一关没有下一关', () => {
+    for (let i = 1; i < 20; i++) expect(aheadOf(i)!.text.length).toBeLessThanOrEqual(18);
+    expect(aheadOf(5)!.text).toContain('社区生鲜店');
+    expect(aheadOf(20)).toBeNull();
+  });
+});
+
 describe('小字和规则对得上', () => {
   const put = (b: Battle, kind: KindId, tier: Tier) => {
     const i = b.bays.findIndex((s, n) => !s && b.rented[n]);
@@ -213,7 +320,30 @@ describe('小字和规则对得上', () => {
     // 旗舰也算小店精神
     expect(hintOf(b, 'small')?.text).toBe('店里有 1 件用得上');
     b.hearts = 3;
-    expect(hintOf(b, 'heart')?.text).toBe('口碑现在 3/5，马上回满');
+    expect(hintOf(b, 'heart')?.text).toBe('口碑从 3 点回到 8 点');
+  });
+  it('要不要挑，看的数都是让规则真挑一次算出来的', () => {
+    const b = open(5);
+    b.coins = 200;
+    b.phase = 'perk';
+    b.wave = 4;
+    b.choice = ['heart', 'interest', 'charge'];
+    const before = JSON.stringify(b.save());
+    expect(hintOf(b, 'heart')?.text).toBe(`口碑上限从 ${b.heartsMax} 点变 8 点`);
+    expect(hintOf(b, 'interest')?.text).toMatch(/多 ¥135$/);
+    expect(hintOf(b, 'charge')?.text).toContain('招呼 4 位');
+    expect(hintOf(b, 'fever')?.text).toBe('一场从 7 秒变 10 秒');
+    // 只是看看，店里什么都没变
+    expect(JSON.stringify(b.save())).toBe(before);
+  });
+  it('一件没卖就不提台柱子', () => {
+    const b = open(1);
+    b.wave = b.def.waves;
+    b.phase = 'won';
+    useStore.getState().finish();
+    const s = words(createElement(ResultSheet, { b }));
+    expect(s).not.toContain('占销量');
+    expect(s).toContain('最高合到');
   });
   it('成排、独一件、金碧辉煌照规则数', () => {
     const b = open(8);

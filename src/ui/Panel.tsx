@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { sfx } from '../audio/sfx';
 import { RULES, type Battle } from '../game/battle';
 import { GUESTS, KINDS, MAX_TIER, SIGS, TIER_NAME, type GuestKind } from '../game/kinds';
+import { bossSoon, watchParcel } from '../game/coach';
 import { coachOf, markSeen, newcomerOf, orderOpen, useStore } from '../game/store';
 import { pressCard } from '../stage/bridge';
 import { GuestIcon, Thumb, useBeat } from './bits';
@@ -77,11 +78,11 @@ export function Panel({ b }: { b: Battle }) {
             const boss = b.guests.some((g) => g.kind === 'boss');
             if (b.sale()) {
               if (boss) markSeen('boss');
-            } else if (!live) { sfx.no(); showToast('多招呼顾客，攒满就能放大促'); }
+            } else if (!live) { sfx.no(); showToast('还没攒满，多招呼几位顾客'); }
           }}
         >
           <u style={{ transform: `scaleX(${live ? Math.min(1, b.feverT / b.feverLong) : charge})` }} />
-          <span>{live ? '大促中' : '大促'}<small>{live ? '全店三倍出货' : ready ? b.saleNow ? '正是时候，点我' : '等人多了再放' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
+          <span>{live ? '大促中' : '大促'}<small>{live ? '全店三倍出货' : ready ? bossSoon(b) ? '留给大老板' : b.saleNow ? '正是时候，点我' : '等人多了再放' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
         </button>
         <CallButton b={b} />
       </div>
@@ -133,6 +134,8 @@ function useLearned(b: Battle) {
   useEffect(() => {
     const t = setInterval(() => {
       const { level, mode } = useStore.getState();
+      watchParcel(b);
+      if (useStore.getState().speed === 2) markSeen('fast');
       if (b.merges > 0) markSeen('merge');
       if (b.wave > 0) markSeen('call');
       if (b.stats.tips > 0) markSeen('tips');
