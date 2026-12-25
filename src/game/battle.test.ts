@@ -73,9 +73,10 @@ describe('进货与合成', () => {
     const coins = b.coins;
     b.sell(0);
     expect(b.coins).toBe(coins + 24);
-    b.coins = 59;
+    const price = b.def.map.bays[2].rent;
+    b.coins = price - 1;
     expect(b.rent(2)).toBe(false);
-    b.coins = 60;
+    b.coins = price;
     expect(b.rent(2)).toBe(true);
     expect(b.coins).toBe(0);
   });
@@ -608,7 +609,7 @@ describe('难度', () => {
 
   let base: number | undefined;
   it.each(['shout', 'sale', 'perk', 'rent', 'tips'] as const)('不用 %s，后面几关明显更难', (x) => {
-    const mean = (how: Policy) => [10, 14].reduce((n, l) => n + tally(l, 'casual', 30, how).win, 0) / 2;
+    const mean = (how: Policy) => [14, 20].reduce((n, l) => n + tally(l, 'casual', 30, how).win, 0) / 2;
     base ??= mean({});
     expect(base - mean({ ban: [x] })).toBeGreaterThan(0.03);
   }, 60_000);

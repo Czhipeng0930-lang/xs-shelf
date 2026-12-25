@@ -60,7 +60,7 @@ export const RULES = {
   streakGap: 1.7,
   zoneTime: 2.6,
   /** 花钱租来的是旺铺：摆在上面的货架更能卖 */
-  prime: 1.35,
+  prime: 1.6,
   /** 大老板每买满几分之一先付一笔 */
   parts: 5,
   partShare: 0.08,
