@@ -83,8 +83,15 @@ export function along(path: Pt[], d: number, out: { x: number; y: number; face: 
 
 export const bayCenter = (b: Bay): Pt => ({ x: b.x + 1, y: b.y + 0.5 });
 
+const known = new WeakMap<ShopMap, Map<string, number>>();
+
 /** 这个货位够得着多长的通道：越长越好 */
 export function coverage(map: ShopMap, bay: number, range: number): number {
+  let seen = known.get(map);
+  if (!seen) known.set(map, (seen = new Map()));
+  const key = `${bay}/${range}`;
+  const hit = seen.get(key);
+  if (hit !== undefined) return hit;
   const c = bayCenter(map.bays[bay]);
   const p = { x: 0, y: 0, face: 0 };
   const len = pathLength(map.path);
@@ -93,5 +100,6 @@ export function coverage(map: ShopMap, bay: number, range: number): number {
     along(map.path, d, p);
     if (Math.hypot(p.x - c.x, p.y - c.y) <= range) n += 0.25;
   }
+  seen.set(key, n);
   return n;
 }

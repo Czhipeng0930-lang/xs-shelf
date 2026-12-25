@@ -1,6 +1,6 @@
-import { Battle, type Setup } from './battle';
+import { Battle, RULES, type Setup } from './battle';
 import { TIER_POWER, type KindId } from './kinds';
-import { RISKS } from './perks';
+import { RISKS, type PerkId, type RiskId } from './perks';
 import { coverage } from './maps';
 import { createRng } from './rng';
 
@@ -11,13 +11,35 @@ const REACT: Record<Skill, number> = { random: 1.6, casual: 1.5, skilled: 0.6 };
 const SWEEP: Record<Skill, number> = { random: 3, casual: 1.1, skilled: 0.45 };
 const GOOD = ['jump', 'set', 'shine', 'lucky', 'burst', 'relay', 'thrift', 'word', 'opening', 'crit', 'sweep', 'interest', 'cash', 'rush', 'bigfish', 'last', 'bulk', 'drink', 'promo', 'chill', 'snack', 'fresh', 'ice', 'fever', 'echo', 'charge', 'small', 'single', 'daily', 'refund', 'heart'];
 
-export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plead = true): Battle {
+/** 换一种打法：比较“两种都说得通”的选择，或者拿掉某样操作看过关率掉多少。游戏里用不到 */
+export interface Policy {
+  /** 不用哪几样 */
+  ban?: ('shout' | 'sale' | 'perk' | 'rent' | 'tips' | 'merge' | 'evolve')[];
+  /** 有空位就先铺开，铺满了才合 */
+  wide?: boolean;
+  /** 手上总留这么多钱不花 */
+  save?: number;
+  /** 提前叫波：从不、稳的时候、能叫就叫 */
+  early?: 'never' | 'safe' | 'always';
+  /** 冒险牌：从不、口碑宽裕时、或只看这一张 */
+  risk?: 'never' | 'safe' | 'always' | RiskId;
+  /** 只让这一种变身 */
+  only?: KindId;
+  /** 头一次挑本事时一定拿这项 */
+  first?: PerkId;
+  /** 每一步看一眼，量数用 */
+  watch?: (b: Battle, dt: number) => void;
+}
+
+export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plead = true, how: Policy = {}): Battle {
   const b = new Battle({ luck: seed * 7717, ...setup });
   const rng = createRng(seed * 7919 + 13);
+  const ban = new Set(how.ban);
   let cd = 0.5;
   let sweepCd = 1;
   const step = 1 / 20;
   let stuck = 0;
+  let forced = how.first;
   while (!b.over && b.t < limit && stuck < 400) {
     if (b.phase === 'down') {
       if (plead) b.plead();
@@ -30,34 +52,34 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
       continue;
     }
     if (b.phase === 'perk') {
-      let i = rng.int(b.choice.length);
-      if (skill === 'skilled') {
-        const score = b.choice.map((p) => (p === 'heart' ? (b.hearts <= 2 ? 99 : 1) : 30 - GOOD.indexOf(p)));
-        i = score.indexOf(Math.max(...score));
-      }
-      if (skill === 'skilled') {
-        // 能凑变身的先拿，冒险只在口碑宽裕时接
-        const now = b.choice.findIndex((p) => b.noteOf(p) === 'now');
-        const soon = b.choice.findIndex((p) => b.noteOf(p) === 'soon');
-        const sigs = b.bays.filter((s) => s?.sig).length;
-        if (b.choice[i] !== 'heart') i = now >= 0 ? now : sigs === 0 && soon >= 0 ? soon : i;
-        if (b.risk && b.risk !== 'loan' && b.hearts - RISKS[b.risk].hearts >= 4 && b.gamble()) {
-          stuck++;
-          continue;
-        }
-      } else if (b.risk && rng.next() < 0.25 && b.gamble()) {
-        stuck++;
+      stuck++;
+      if (ban.has('perk')) {
+        b.pick(0);
+        b.perks = [];
         continue;
       }
-      b.pick(i);
-      stuck++;
+      if (forced) {
+        b.choice = [forced];
+        b.pick(0);
+        forced = undefined;
+        continue;
+      }
+      // 比较某张冒险牌时，让它一定出现
+      if (how.risk && how.risk in RISKS && b.wave === 4) b.risk = how.risk as RiskId;
+      const calm = b.risk ? b.hearts - RISKS[b.risk].hearts >= 3 : false;
+      const dare = how.risk === 'never' ? false : how.risk === 'always' ? true : how.risk === 'safe' ? calm : how.risk ? b.risk === how.risk && b.wave === 4 && calm : skill === 'skilled' ? calm && b.hearts >= 4 : rng.next() < 0.25;
+      if (b.risk && dare && b.gamble()) continue;
+      // 普通玩家一半时候会跟着“离变身很近”的提示走
+      const near = b.choice.findIndex((p) => b.noteOf(p));
+      b.pick(skill === 'skilled' ? best(b) : skill === 'casual' && near >= 0 && rng.next() < 0.5 ? near : rng.int(b.choice.length));
       continue;
     }
     b.update(step);
+    how.watch?.(b, step);
     b.events.length = 0;
     // 手闲着的时候扫一把地上的小费：一次划过一小段
     sweepCd -= step;
-    if (sweepCd <= 0 && b.tips.length) {
+    if (sweepCd <= 0 && b.tips.length && !ban.has('tips')) {
       sweepCd = SWEEP[skill] * (0.7 + rng.next() * 0.6);
       const p = b.tips[0];
       b.sweep(p.x, p.y, 1.2);
@@ -73,9 +95,19 @@ export function playBot(setup: Setup, skill: Skill, seed = 1, limit = 1500, plea
       if (b.wave === 0 && b.t > 8) b.call();
       continue;
     }
-    act(b, skill, rng.next());
+    act(b, skill, rng.next(), how);
   }
   return b;
+}
+
+/** 熟练的怎么挑本事：能凑变身的先拿，缺口碑先补 */
+function best(b: Battle): number {
+  const now = b.choice.findIndex((p) => b.noteOf(p) === 'now');
+  const soon = b.choice.findIndex((p) => b.noteOf(p) === 'soon');
+  const score = b.choice.map((p) => (p === 'heart' ? (b.hearts <= 2 ? 99 : 1) : 30 - GOOD.indexOf(p)));
+  const i = score.indexOf(Math.max(...score));
+  if (b.choice[i] === 'heart') return i;
+  return now >= 0 ? now : soon >= 0 && !b.bays.some((s) => s?.sig) ? soon : i;
 }
 
 function pair(b: Battle): [number, number] | null {
@@ -87,24 +119,28 @@ function pair(b: Battle): [number, number] | null {
       low = b.bays[i]!.tier;
       // 合到位置更好的那一格
       const range = b.rangeOf(b.bays[i]!.kind, 1);
-      best = coverage(b.def.map, i, range) >= coverage(b.def.map, t[0], range) ? [t[0], i] : [i, t[0]];
+      const worth = (j: number) => coverage(b.def.map, j, range) * (b.prime(j) ? RULES.prime : 1);
+      best = worth(i) >= worth(t[0]) ? [t[0], i] : [i, t[0]];
     }
   }
   return best;
 }
 
-export function act(b: Battle, skill: Skill, r: number) {
-  if (skill === 'skilled' || r < 0.5) {
-    const ripe = b.bays.findIndex((_, i) => b.ripe(i));
+export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
+  const no = (x: NonNullable<Policy['ban']>[number]) => how.ban?.includes(x) ?? false;
+  const danger = b.guests.some((g) => g.dist > b.length * 0.7 && g.want > g.full * 0.35);
+  // 存钱的打法：前几波照样花，后面留一笔；眼看要漏人了再动用
+  const purse = b.coins - (how.save && b.wave >= 4 && !danger ? how.save : 0);
+  if (!no('evolve') && (skill === 'skilled' || r < 0.5)) {
+    const ripe = b.bays.findIndex((s, i) => b.ripe(i) && (!how.only || s!.kind === how.only));
     if (ripe >= 0 && b.evolve(ripe)) return;
   }
-  const danger = b.guests.some((g) => g.dist > b.length * 0.7 && g.want > g.full * 0.35);
   const boss = b.guests.some((g) => g.kind === 'boss' && g.dist > 3);
-  if (b.fever >= b.feverNeed && (skill === 'casual' ? r < 0.5 : boss || danger)) {
+  if (!no('sale') && b.fever >= b.feverNeed && (skill === 'casual' ? r < 0.5 : boss || danger)) {
     b.sale();
     return;
   }
-  if (b.shoutT <= 0 && b.guests.length) {
+  if (!no('shout') && b.shoutT <= 0 && b.guests.length) {
     if (skill === 'casual') {
       const own = b.bays.flatMap((s, i) => (s ? [i] : []));
       if (own.length && r < 0.4 && b.shout(own[Math.floor(r * 211) % own.length])) return;
@@ -124,29 +160,40 @@ export function act(b: Battle, skill: Skill, r: number) {
       if (at >= 0 && b.shout(at)) return;
     }
   }
-  const p = pair(b);
+  const p = no('merge') || (how.wide && b.free().length) ? null : pair(b);
   if (p) {
     b.drag(p[0], p[1]);
     return;
   }
   const owned = (k: KindId, t: number) => b.bays.some((s) => s && s.kind === k && s.tier === t);
-  const cards = b.offers.map((o, i) => ({ o, i, price: b.priceOf(o) })).filter((c) => c.price <= b.coins);
+  const cards = b.offers.map((o, i) => ({ o, i, price: b.priceOf(o) })).filter((c) => c.price <= purse);
   const match = cards.filter((c) => owned(c.o.kind, c.o.tier));
+  const free = b.free();
+  const locked = b.rented.findIndex((x) => !x);
+  const canRent = !no('rent') && locked >= 0 && purse >= b.def.map.bays[locked]?.rent;
   if (skill === 'casual') {
-    const c = (r < 0.7 ? match[0] : undefined) ?? cards[Math.floor(r * 97) % Math.max(1, cards.length)];
+    const c = (r < 0.7 ? match[0] : undefined) ?? (free.length ? cards[Math.floor(r * 97) % Math.max(1, cards.length)] : undefined);
+    // 店里满了，或者钱够了一时兴起，就去租
+    if (canRent && b.wave > 0 && (!free.length || r > 0.8) && b.rent(locked)) return;
     if (c) b.buy(c.i);
-    if (b.wave === 0 && !cards.length) b.call();
+    else if (!free.length && purse > 40 && r < 0.5) b.reroll();
+    else if (b.wave > 0 && b.canCall && how.early !== 'never' && b.hearts >= 3 && !danger && b.guests.length < 4 && r > (b.has('rush') ? 0.4 : 0.8)) b.call();
+    if (b.wave === 0 && !c) b.call();
     return;
   }
-  // 熟练：有空位先铺开，没空位只买能合的；钱多就租货位、换一批
-  const free = b.free();
+  // 好货架放好位置：旺铺和够得着通道长的那几格留给最能卖的
+  const spots = b.bays.map((s, i) => ({ i, p: s ? TIER_POWER[s.tier - 1] : 0, c: coverage(b.def.map, i, 2.4) * (b.prime(i) ? RULES.prime : 1) })).filter((x) => b.rented[x.i]);
+  for (const x of spots) for (const y of spots) if (x.p > y.p * 2 && y.c > x.c * 1.2) {
+    b.drag(x.i, y.i);
+    return;
+  }
+  // 熟练：有空位先铺开，没空位只买能合的；钱多就租旺铺、换一批
+  if (canRent && (b.wave >= 2 || !free.length)) {
+    b.rent(locked);
+    return;
+  }
   if (match.length) {
     b.buy(match[0].i);
-    return;
-  }
-  const locked = b.rented.findIndex((x) => !x);
-  if (locked >= 0 && free.length === 0 && b.coins >= b.def.map.bays[locked].rent) {
-    b.rent(locked);
     return;
   }
   if (free.length > 0 && cards.length) {
@@ -154,18 +201,12 @@ export function act(b: Battle, skill: Skill, r: number) {
     b.buy(c.i);
     return;
   }
-  if (free.length === 0 && b.coins > 60) {
+  if ((free.length === 0 && purse > 60 || b.rerollPrice === 0 && purse >= 20 && b.bays.some(Boolean))) {
     b.reroll();
     return;
   }
-  // 好货架放好位置
-  const order = b.bays.map((s, i) => ({ i, s, c: coverage(b.def.map, i, 2.4) }));
-  for (const x of order) for (const y of order) if (x.s && b.rented[y.i] && y.c > x.c + 0.4 && TIER_POWER[x.s.tier - 1] > (y.s ? TIER_POWER[y.s.tier - 1] : 0) * 2) {
-    b.drag(x.i, y.i);
-    return;
-  }
   if (b.wave === 0) b.call();
-  else if (b.canCall && b.guests.length < 3 && b.hearts === b.heartsMax) b.call();
+  else if (how.early !== 'never' && b.canCall && (how.early === 'always' || (b.guests.length < 3 && b.hearts === b.heartsMax))) b.call();
 }
 
 function value(b: Battle, k: KindId) {

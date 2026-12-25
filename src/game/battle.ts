@@ -1,5 +1,5 @@
 import { GUESTS, KINDS, MAX_TIER, SIG_TIER, TIER_POWER, type GuestKind, type KindId, type Tier } from './kinds';
-import { demandOf, waveOf, type LevelDef, type Wave } from './levels';
+import { demandOf, evenOf, waveOf, type LevelDef, type Wave } from './levels';
 import { along, bayCenter, coverage, pathLength, type Pt } from './maps';
 import { drawOrder, type Order, type OrderKind } from './orders';
 import { PERK_IDS, PERKS, RISK_IDS, RISKS, type BoonId, type PerkId, type RiskId } from './perks';
@@ -15,16 +15,16 @@ import { createRng, type Rng } from './rng';
 export const RULES = {
   offers: 3,
   /** 每进一次货，下一次贵这么多 */
-  inflation: 2,
+  inflation: 1,
   reroll: 6,
   /** 两波之间留多久 */
-  rest: 4.5,
+  rest: 4,
   /** 提前叫下一波，每省一秒给多少 */
   hurry: 3,
   /** 攒满一次大促要接待多少（按街坊算） */
   fever: 15,
-  feverTime: 5,
-  feverRate: 2,
+  feverTime: 7,
+  feverRate: 3,
   /** 拆货架退多少 */
   refund: 0.6,
   /** 刚合成的货架要理货，停这么久 */
@@ -35,20 +35,30 @@ export const RULES = {
   /** 求街坊再给一次机会，回几点口碑 */
   plea: 2,
   crit: 3,
+  /** 一位街坊付多少：底数 + 每波多一点 */
+  pay: 10,
+  payGrow: 0.9,
   /** 点货架吆喝：店员跑过去，这一件猛出货一阵，隔一会儿才能再喊 */
   shout: 3.5,
-  shoutRate: 2.6,
-  shoutEvery: 7,
+  shoutRate: 2.2,
+  shoutEvery: 5,
   /** 买够的顾客留下一份小费，手指扫过去才拿得到，过一会儿就没了 */
   tipLife: 4.5,
-  tipShare: 0.35,
+  tipShare: 0.3,
   tipReach: 0.75,
+  /** 每扫一份，嗓子早好几秒 */
+  tipVoice: 0.15,
   /** 连着扫，两份之间最多隔多久 */
   sweepGap: 1.4,
   /** 连着招呼，两位之间最多隔多久 */
   streakGap: 1.7,
-  sig: 1.25,
+  sig: 1.1,
   zoneTime: 2.6,
+  /** 花钱租来的是旺铺：摆在上面的货架更能卖 */
+  prime: 1.2,
+  /** 大老板每买满几分之一先付一笔 */
+  parts: 5,
+  partShare: 0.08,
 } as const;
 
 /** 连着招呼到这么多位，各奖一次 */
@@ -116,6 +126,8 @@ export interface Guest {
   stop: number;
   /** 放出话去多请来的那位老板 */
   extra: boolean;
+  /** 大老板已经付过几笔定金 */
+  part?: number;
 }
 
 export interface Shot {
@@ -158,6 +170,8 @@ export type BattleEvent =
   | { kind: 'fever' }
   | { kind: 'charged' }
   | { kind: 'boss' }
+  /** 大老板买满一截，先付一笔；part 从 1 数 */
+  | { kind: 'deposit'; x: number; y: number; coins: number; part: number }
   /** 扫到一份小费，n 是连着第几份 */
   | { kind: 'sweep'; x: number; y: number; coins: number; n: number }
   /** 连着招呼到第 n 位；coins > 0 是到了一档有奖 */
@@ -199,7 +213,7 @@ export class Battle {
   phase: Phase = 'ready';
   wave = 0;
   hearts: number;
-  readonly heartsMax: number;
+  heartsMax: number;
   coins: number;
   bays: (Shelf | null)[];
   rented: boolean[];
@@ -254,6 +268,11 @@ export class Battle {
   private jobs: Rng;
   private luck: number;
   private orderT = 0;
+  /** 上一张没做成，下一张来个最简单的 */
+  private missed = false;
+  /** 这一波每位多要还是少要 */
+  private even = 1;
+  private freeRoll = true;
   private lastOrder: OrderKind | null = null;
   private waveLeaks = 0;
   private burstT = 0;
@@ -261,7 +280,7 @@ export class Battle {
   private taxed = false;
   /** 下一波多来一位老板；伺候好了多挑一次 */
   private boast = false;
-  private again = false;
+  private again = 0;
   private gifted = 0;
 
   constructor(s: Setup) {
@@ -276,7 +295,7 @@ export class Battle {
     this.luck = luck;
     this.jobs = createRng(luck ^ 0x3c6ef372);
     this.boon = s.boon ?? null;
-    this.hearts = this.heartsMax = s.def.hearts + (s.boon === 'heart' ? 1 : 0);
+    this.hearts = this.heartsMax = s.def.hearts + (s.boon === 'heart' ? 2 : 0);
     this.coins = s.def.coins + (s.extra ?? 0) + (s.boon === 'cash' ? 60 : 0);
     // 第一关先攒好一半大促，一分钟内就能放一场
     if (s.def.id === 1) this.fever = RULES.fever * 0.45;
@@ -291,7 +310,7 @@ export class Battle {
       const at = this.bestFree(kind);
       if (at !== null) this.bays[at] = { ...this.fresh(kind, 3), paid: KINDS[kind].price };
     }
-    if (s.boon === 'perk') this.perks.push(first);
+    if (s.boon === 'perk') this.perks.push(other ?? first);
   }
 
   private fresh(kind: KindId, tier: Tier): Shelf {
@@ -315,13 +334,13 @@ export class Battle {
 
   priceOf(o: Offer): number {
     const step = RULES.inflation * (this.has('thrift') ? 0.5 : 1);
-    const buys = this.boon === 'price' ? Math.max(0, this.buys - 8) : this.buys;
-    return Math.round((KINDS[o.kind].price + buys * step) * (o.tier === 2 ? 1.75 : 1) * (this.taxed ? 1.2 : 1));
+    const half = this.boon === 'price' && this.buys < 10 ? 0.5 : 1;
+    return Math.round((KINDS[o.kind].price + this.buys * step) * half * (o.tier === 2 ? 1.75 : 1) * (this.taxed ? 1.1 : 1));
   }
 
   refundOf(bay: number): number {
     const s = this.bays[bay];
-    return s ? Math.round(s.paid * (this.has('refund') ? 1 : RULES.refund)) : 0;
+    return s ? Math.round(s.paid * RULES.refund) : 0;
   }
 
   rangeOf(kind: KindId, tier: Tier): number {
@@ -340,28 +359,34 @@ export class Battle {
     const same = this.bays.filter((q) => q?.kind === s.kind).length;
     let p = k.power * TIER_POWER[s.tier - 1] * (1 + RANK_POWER * (this.ranks[s.kind] ?? 0));
     if (s.sig) p *= RULES.sig;
-    if (same === 1 && this.has('single')) p *= 1.7;
-    if (same >= 3 && this.has('set')) p *= 1.4;
-    if (s.tier <= 2 && this.has('small')) p *= 1.8;
-    if (this.has('cash')) p *= 1 + Math.min(0.4, Math.floor(this.coins / 40) * 0.08);
+    if (this.prime(bay)) p *= RULES.prime;
+    if (same === 1 && this.has('single')) p *= 2.5;
+    if (same >= 3 && this.has('set')) p *= 1.5;
+    if (s.tier <= 3 && this.has('small')) p *= 2.2;
+    if (this.has('cash')) p *= 1 + Math.min(0.35, Math.floor(this.coins / 50) * 0.07);
     return p;
+  }
+
+  /** 租来的旺铺 */
+  prime(bay: number): boolean {
+    return this.def.map.bays[bay].rent > 0;
   }
 
   /** 隔多久出一次货 */
   paceOf(bay: number): number {
     const s = this.bays[bay]!;
     let rate = 1;
-    if (s.hot > 0) rate *= RULES.shoutRate;
+    if (s.hot > 0) rate *= RULES.shoutRate + (this.boon === 'voice' ? 1 : 0);
     if (this.feverT > 0) rate *= RULES.feverRate;
-    if (this.burstT > 0) rate *= 1.7;
-    if (this.rushT > 0) rate *= 1.6;
-    if (this.has('opening') && this.waveT < 6 && this.phase === 'wave') rate *= 1.7;
-    if (s.kind === 'bulk') rate *= 1 + 0.4 * this.has('bulk');
-    if (s.tier >= 4) rate *= this.has('shine') ? 1.3 : 1;
+    if (this.burstT > 0) rate *= 2;
+    if (this.rushT > 0) rate *= 2;
+    if (this.has('opening') && this.waveT < 12 && this.phase === 'wave') rate *= 2;
+    if (s.kind === 'bulk') rate *= 1 + 0.2 * this.has('bulk');
+    if (s.tier >= 4) rate *= this.has('shine') ? 1.2 : 1;
     for (const n of this.near(bay)) {
       const q = this.bays[n];
       if (!q || q.stun > 0) continue;
-      if (q.kind === 'daily') rate *= 1.08 + 0.04 * q.tier + (q.sig ? 0.25 : 0);
+      if (q.kind === 'daily') rate *= 1.08 + 0.04 * q.tier + (q.sig ? 0.4 : 0);
       if (q.tier >= 4) rate *= this.has('shine') ? 1.2 : 1.12;
     }
     return KINDS[s.kind].every / rate;
@@ -401,7 +426,7 @@ export class Battle {
     let best: number | null = null;
     let top = -1;
     for (const i of this.free()) {
-      const c = coverage(this.def.map, i, this.rangeOf(kind, 1));
+      const c = coverage(this.def.map, i, this.rangeOf(kind, 1)) * (this.prime(i) ? RULES.prime : 1);
       if (c > top) {
         top = c;
         best = i;
@@ -433,11 +458,12 @@ export class Battle {
     }
     if (at === null || at === undefined || !this.rented[at]) return 'full';
     const there = this.bays[at];
-    const lucky = o.tier === 1 && this.has('lucky') > 0 && this.rng.next() < 0.2 * this.has('lucky');
+    const lucky = o.tier === 1 && this.has('lucky') > 0 && this.rng.next() < 0.4 * this.has('lucky');
     const tier = (lucky && !there ? 2 : o.tier) as Tier;
     if (there && !(there.kind === o.kind && there.tier === tier && tier < MAX_TIER)) return 'no';
     this.coins -= price;
     this.buys++;
+    this.freeRoll = true;
     const fresh: Shelf = { ...this.fresh(o.kind, tier), paid: price };
     if (there) this.fuse(at, there, fresh);
     else {
@@ -448,10 +474,16 @@ export class Battle {
     return 'ok';
   }
 
+  /** 换一批要多少；有「老主顾价」时，每进一次货送一次 */
+  get rerollPrice() {
+    return this.has('thrift') && this.freeRoll ? 0 : RULES.reroll;
+  }
+
   /** 换一批 */
   reroll(): boolean {
-    if (this.over || this.halted || this.coins < RULES.reroll) return false;
-    this.coins -= RULES.reroll;
+    if (this.over || this.halted || this.coins < this.rerollPrice) return false;
+    this.coins -= this.rerollPrice;
+    this.freeRoll = false;
     this.offers = this.offers.map(() => this.draw());
     return true;
   }
@@ -480,11 +512,13 @@ export class Battle {
 
   private fuse(at: number, a: Shelf, b: Shelf) {
     const up = a.tier + 1;
-    const jump = up < 4 && this.has('jump') > 0 && this.rng.next() < 0.15 * this.has('jump');
+    const jump = up < 4 && this.has('jump') > 0 && this.rng.next() < 0.2 * this.has('jump');
     const tier = Math.min(MAX_TIER, up + (jump ? 1 : 0)) as Tier;
     this.bays[at] = { id: this.nextId++, kind: a.kind, tier, paid: a.paid + b.paid, cool: RULES.setup, stun: 0, hot: Math.max(a.hot, b.hot), sold: a.sold + b.sold, hits: 0, sig: a.sig || b.sig };
     this.merges++;
-    if (this.has('burst')) this.burstT = 2;
+    if (this.has('refund')) this.clearOut(at, this.bays[at]!);
+    if (this.has('burst')) this.burstT = 3;
+    if (this.feverT > 0 && this.has('fever')) this.feverT += 2;
     this.events.push({ kind: 'merge', bay: at, tier, jump });
     this.progress('merge');
     this.reached(tier);
@@ -492,9 +526,8 @@ export class Battle {
 
   private reached(tier: Tier) {
     if (tier >= 4) this.stats.golds++;
-    if (tier <= this.bestTier) return;
-    this.bestTier = tier;
-    this.progress('gold');
+    if (tier >= 3) this.progress('gold');
+    this.bestTier = Math.max(this.bestTier, tier) as Tier;
   }
 
   /** 点一下变身：旗舰以上 + 专属本事 */
@@ -521,31 +554,31 @@ export class Battle {
       this.sweeps++;
       this.sweepT = RULES.sweepGap;
       this.stats.tips++;
+      this.shoutT = Math.max(0, this.shoutT - RULES.tipVoice);
       // 连着扫，每 10 份多给一份大的
       const coins = p.coins * (this.sweeps % 10 === 0 ? 4 : 1);
       this.coins += coins;
       this.events.push({ kind: 'sweep', x: p.x, y: p.y, coins, n: this.sweeps });
       this.progress('tips');
-      if (this.has('sweep')) this.nudge(p.x, p.y);
+      if (this.has('sweep')) this.nudge();
       return false;
     });
     return n;
   }
 
-  /** 最近的一件马上再出一次货 */
-  private nudge(x: number, y: number) {
-    let best: Shelf | null = null;
-    let near = 9;
+  /** 卖得最猛的那件跟着猛出货一下 */
+  private nudge() {
+    let best = -1;
+    let top = 0;
     this.bays.forEach((s, i) => {
       if (!s || s.stun > 0) return;
-      const c = bayCenter(this.def.map.bays[i]);
-      const d = Math.hypot(c.x - x, c.y - y);
-      if (d < near) {
-        near = d;
-        best = s;
+      const v = this.powerOf(i) / KINDS[s.kind].every;
+      if (v > top) {
+        top = v;
+        best = i;
       }
     });
-    if (best) (best as Shelf).cool = Math.min((best as Shelf).cool, 0.02);
+    if (best >= 0) this.bays[best]!.hot = Math.max(this.bays[best]!.hot, 1.2);
   }
 
   private progress(kind: OrderKind, n = 1) {
@@ -555,9 +588,7 @@ export class Battle {
     if (o.have < o.need) return;
     o.have = o.need;
     this.stats.orders++;
-    this.lastOrder = kind;
-    this.order = null;
-    this.orderT = 1.6;
+    this.unhang(1.6);
     if (o.reward === 'coins') this.coins += o.coins;
     else if (o.reward === 'voice') this.shoutT = 0;
     else if (o.reward === 'card') {
@@ -578,8 +609,18 @@ export class Battle {
   sell(bay: number): boolean {
     if (!this.bays[bay] || this.over || this.halted) return false;
     this.coins += this.refundOf(bay);
+    if (this.has('refund')) this.clearOut(bay, this.bays[bay]!);
     this.bays[bay] = null;
     return true;
+  }
+
+  /** 清仓甩卖：合掉、拆掉的那件剩下的货，当场分给身边的人 */
+  private clearOut(bay: number, s: Shelf) {
+    const c = bayCenter(this.def.map.bays[bay]);
+    const r = this.rangeOf(s.kind, s.tier);
+    const power = this.dps(bay) * 10;
+    for (const g of this.guests) if (g.want > 0 && Math.hypot(g.x - c.x, g.y - c.y) <= r) this.take(g, power, s, true, s.tier);
+    this.events.push({ kind: 'pop', x: c.x, y: c.y, r });
   }
 
   rent(bay: number): boolean {
@@ -595,10 +636,11 @@ export class Battle {
   shout(bay: number): boolean {
     const s = this.bays[bay];
     if (!s || this.over || this.halted || this.shoutT > 0) return false;
-    s.hot = RULES.shout;
+    const long = RULES.shout + (this.boon === 'voice' ? 1 : 0);
+    s.hot = long;
     s.stun = 0;
     s.cool = Math.min(s.cool, 0.1);
-    if (this.has('relay')) for (const n of this.near(bay)) if (this.bays[n]) this.bays[n]!.hot = Math.max(this.bays[n]!.hot, RULES.shout * 0.6);
+    if (this.has('relay')) for (const n of this.near(bay)) if (this.bays[n]) this.bays[n]!.hot = Math.max(this.bays[n]!.hot, long);
     this.shoutT = this.shoutEvery;
     this.events.push({ kind: 'shout', bay });
     this.progress('shout');
@@ -606,11 +648,16 @@ export class Battle {
   }
 
   get shoutEvery() {
-    return RULES.shoutEvery * (this.boon === 'voice' ? 0.7 : 1);
+    return RULES.shoutEvery * (this.boon === 'voice' ? 0.8 : 1);
   }
 
   get feverNeed() {
-    return RULES.fever * (this.has('charge') ? 0.6 : 1);
+    return RULES.fever * (this.has('charge') ? 0.3 : 1);
+  }
+
+  /** 一场大促放多久（合成还能再延的不算） */
+  get feverLong() {
+    return RULES.feverTime + 2 * this.has('fever');
   }
 
   /** 放大促：全店出货翻倍几秒 */
@@ -618,7 +665,7 @@ export class Battle {
     if (this.over || this.halted || this.fever < this.feverNeed) return false;
     this.fever = 0;
     this.charged = false;
-    this.feverT = RULES.feverTime + 3 * this.has('fever');
+    this.feverT = this.feverLong;
     this.events.push({ kind: 'fever' });
     return true;
   }
@@ -636,7 +683,7 @@ export class Battle {
   }
 
   private get clearBonus() {
-    return 14 + this.wave * 3 + (this.has('interest') ? Math.min(40, Math.floor(this.coins / 40) * 8) : 0);
+    return 14 + this.wave * 3 + (this.boon === 'cash' ? 15 : 0) + (this.has('interest') ? 30 + Math.min(90, Math.floor(this.coins / 40) * 15) : 0);
   }
 
   private get perkDue() {
@@ -649,7 +696,7 @@ export class Battle {
     if (this.wave > 0) {
       // 早叫几秒，嗓子也早好几秒
       this.shoutT = Math.max(0, this.shoutT - (this.phase === 'wave' ? RULES.rest : this.rest));
-      if (this.has('rush')) this.rushT = 7;
+      if (this.has('rush')) this.rushT = 15;
     }
     this.startWave();
     return true;
@@ -665,12 +712,27 @@ export class Battle {
 
   private learn(p: PerkId) {
     this.perks.push(p);
-    if (p === 'heart') this.hearts = Math.min(this.heartsMax, this.hearts + 2);
+    if (p === 'heart') this.heartsMax += 2;
+    if (p === 'heart') this.hearts = this.heartsMax;
+    if (p === 'echo') this.charge(this.feverNeed);
   }
 
   private resume() {
     this.choice = [];
     this.risk = null;
+    this.offer();
+  }
+
+  /** 还欠几次本事就接着挑，挑完再往下走 */
+  private offer() {
+    if (this.again > 0) {
+      this.again--;
+      this.deal();
+      if (this.choice.length) {
+        this.phase = 'perk';
+        return;
+      }
+    }
     this.next();
   }
 
@@ -687,7 +749,7 @@ export class Battle {
 
   /** 先赊一批能到手多少 */
   get loanCoins() {
-    return 40 + this.wave * 18;
+    return 200 + this.wave * 60;
   }
 
   /** 接下冒险牌：不挑那三样，换这个（三样全要除外） */
@@ -698,8 +760,7 @@ export class Battle {
     if (r === 'dare') for (const p of this.choice) this.learn(p);
     else if (r === 'stake') {
       const own = this.bays.flatMap((s, i) => (s && s.tier < MAX_TIER ? [i] : []));
-      const top = own.reduce((x, y) => (this.bays[y]!.tier > this.bays[x]!.tier ? y : x));
-      this.lift(top);
+      own.sort((x, y) => this.bays[y]!.tier - this.bays[x]!.tier).slice(0, 2).forEach((i) => this.lift(i));
     } else if (r === 'boast') this.boast = true;
     else {
       this.coins += this.loanCoins;
@@ -720,7 +781,7 @@ export class Battle {
   }
 
   private riskFor(): RiskId | null {
-    if (this.wave % 4 !== 0) return null;
+    if (this.wave % 4 !== 0 || this.again > 0) return null;
     const rng = createRng(this.luck ^ Math.imul(this.wave, 0x51ab) ^ 0x7f4a);
     const ok = RISK_IDS.filter((r) => this.hearts > RISKS[r].hearts && !(r === 'loan' && this.taxed) && !(r === 'boast' && this.wave + 1 >= this.def.waves) && !(r === 'stake' && !this.bays.some((s) => s && s.tier < MAX_TIER)));
     return ok.length ? rng.pick(ok) : null;
@@ -772,11 +833,11 @@ export class Battle {
     return this.phase === 'won' || this.phase === 'lost';
   }
 
-  /** 星星：一点口碑没掉三颗，剩一半以上两颗，撑过去就有一颗 */
+  /** 星星：最多掉一点口碑三颗，剩六成以上两颗，撑过去就有一颗 */
   get stars(): number {
     if (this.phase !== 'won') return 0;
     if (this.pleaded) return 1;
-    return this.hearts >= this.heartsMax ? 3 : this.hearts >= this.heartsMax * 0.6 ? 2 : 1;
+    return this.hearts >= this.heartsMax - 1 ? 3 : this.hearts >= this.heartsMax * 0.6 ? 2 : 1;
   }
 
   drain(): BattleEvent[] {
@@ -799,7 +860,7 @@ export class Battle {
     this.streakT = Math.max(0, this.streakT - dt);
     if (this.streakT === 0) this.streak = 0;
     this.tips = this.tips.filter((p) => (p.t += dt) < RULES.tipLife);
-    if (!this.order && this.wave > 0 && (this.orderT -= dt) <= 0) this.order = drawOrder(this.jobs, this.nextId++, this.wave, this.lastOrder);
+    this.hang(dt);
     if (this.phase === 'ready') {
       this.rest -= dt;
       if (this.rest <= 0) this.startWave();
@@ -819,6 +880,32 @@ export class Battle {
     this.settle();
   }
 
+  /** 街坊小单：挂一张，限时做，过时不候，马上换下一张 */
+  private hang(dt: number) {
+    if (this.phase !== 'wave') return;
+    if (this.order) {
+      if ((this.order.t -= dt) <= 0) {
+        this.unhang(0.6);
+        this.missed = true;
+      }
+      return;
+    }
+    if ((this.orderT -= dt) > 0) return;
+    this.order = drawOrder(this.jobs, this.nextId++, {
+      wave: this.wave, crowd: this.queue.length + this.guests.length, last: this.lastOrder,
+      merge: this.bays.some((_, i) => this.twins(i).length > 0) || this.offers.some((o) => this.priceOf(o) <= this.coins && this.bays.some((s) => s?.kind === o.kind && s.tier === o.tier)),
+      easy: this.missed,
+      gold: this.bays.some((s, i) => !!s && s.tier >= 2 && this.twins(i).length > 0),
+    });
+    this.missed = false;
+  }
+
+  private unhang(wait: number) {
+    this.lastOrder = this.order?.kind ?? null;
+    this.order = null;
+    this.orderT = wait;
+  }
+
   private startWave() {
     this.wave++;
     this.phase = 'wave';
@@ -828,7 +915,9 @@ export class Battle {
     this.waveLeaks = 0;
     let at = 0;
     let boss = false;
-    for (const g of this.preview(this.wave)) {
+    const wave = this.preview(this.wave);
+    this.even = evenOf(this.def, wave, this.wave);
+    for (const g of wave) {
       at += g.wait;
       for (let i = 0; i < g.n; i++) {
         this.queue.push({ at, kind: g.kind });
@@ -842,19 +931,20 @@ export class Battle {
       boss = true;
     }
     this.queue.sort((a, b) => a.at - b.at);
+    if (this.has('echo')) this.charge(this.feverNeed * 0.7);
     this.events.push({ kind: 'wave', n: this.wave, boss });
   }
 
   private enter(kind: GuestKind, extra = false) {
     const d = GUESTS[kind];
-    const base = demandOf(this.def, this.wave);
+    const base = demandOf(this.def, this.wave) * this.even;
     // 自己请来的老板好说话一点，不然谁敢放话
-    const full = base * d.hp * (extra ? 0.7 : 1);
+    const full = base * d.hp * (extra ? 0.5 : kind === 'boss' ? this.def.boss : 1);
     const at = along(this.def.map.path, 0, { x: 0, y: 0, face: 0 });
     this.guests.push({
       id: this.nextId++, kind, want: full, full, dist: 0, x: at.x, y: at.y, face: at.face,
       armor: base * d.armor * 0.5, speed: d.speed, slow: 0, slowT: 0, taste: 0,
-      coins: d.coins * (4 + this.wave * 0.25), trick: kind === 'boss' ? 5 : 1.5, bump: 0, stop: 0, extra,
+      coins: d.coins * (RULES.pay + this.wave * RULES.payGrow), trick: kind === 'boss' ? 5 : 1.5, bump: 0, stop: 0, extra,
     });
     if (kind === 'boss') this.events.push({ kind: 'boss' });
   }
@@ -925,8 +1015,8 @@ export class Battle {
           this.take(g, power, s, false);
         }
         this.events.push({ kind: 'pulse', bay: i, range });
-        if (s.sig && s.hits % 5 === 0) {
-          for (const g of inside) g.stop = Math.max(g.stop, g.kind === 'boss' ? 0.5 : 1.2);
+        if (s.sig && s.hits % 3 === 0) {
+          for (const g of inside) g.stop = Math.max(g.stop, g.kind === 'boss' ? 0.6 : 1.4);
           this.events.push({ kind: 'freeze', bay: i, range });
         }
         continue;
@@ -934,27 +1024,27 @@ export class Battle {
       let targets = [inside[0]];
       if (s.kind === 'drink') {
         // 已经在路上的货够他买了，就招呼下一位
-        const n = 1 + (s.tier >= 3 ? 1 : 0) + this.has('drink') + (s.sig ? 3 : 0);
+        const n = 1 + (s.tier >= 3 ? 1 : 0) + this.has('drink') + (s.sig ? 4 : 0);
         targets = inside.slice(0, n);
       } else if (s.kind === 'bulk') {
         targets = [inside.reduce((a, b) => (b.want > a.want ? b : a))];
       }
-      const odds = (s.kind === 'snack' ? (s.tier >= 3 ? 0.28 : 0.16) : 0) + 0.12 * this.has('crit');
+      const odds = (s.kind === 'snack' ? (s.tier >= 3 ? 0.28 : 0.16) : 0) + 0.1 * this.has('crit');
       for (const g of targets) {
         const crit = this.rng.next() < odds;
         const far = Math.hypot(g.x - c.x, g.y - c.y);
         this.shots.push({
           id: this.nextId++, kind: s.kind, tier: s.tier, from: { x: c.x, y: c.y }, target: g.id, to: { x: g.x, y: g.y }, t: 0,
           time: (s.kind === 'bulk' ? 0.42 : s.kind === 'promo' ? 0.36 : 0.2) + far * 0.03,
-          power: power * (crit ? (s.kind === 'snack' && this.has('snack') ? 5 : RULES.crit) : 1), crit,
-          bounce: s.kind === 'ice' ? (s.sig ? 8 : 2 + (s.tier >= 3 ? 2 : 0) + 3 * this.has('ice')) : 0, seen: [g.id], shelf: s.id, sig: s.sig,
+          power: power * (crit ? (s.kind === 'snack' && this.has('snack') ? 4.5 : RULES.crit) : 1), crit,
+          bounce: s.kind === 'ice' ? (s.sig ? 8 : 2 + (s.tier >= 3 ? 2 : 0) + 4 * this.has('ice')) : 0, seen: [g.id], shelf: s.id, sig: s.sig,
         });
       }
       this.events.push({ kind: 'shot', bay: i, shelf: s.kind });
       if (s.kind === 'daily') {
         const each = s.tier >= 3 ? 5 : 7;
         if (s.hits % each === 0) {
-          const coins = Math.round((s.tier >= 3 ? s.tier : 1) * (this.has('daily') ? 2 : 1) * (s.sig ? 2 : 1));
+          const coins = Math.round((s.tier >= 3 ? s.tier * 3 : 3) * (this.has('daily') ? 2 : 1) * (s.sig ? 2 : 1));
           this.coins += coins;
           this.events.push({ kind: 'tip', bay: i, coins });
         }
@@ -979,11 +1069,11 @@ export class Battle {
       if (g) b.to = { x: g.x, y: g.y };
       if (b.t < b.time) return true;
       const s = this.bays.find((q) => q?.id === b.shelf) ?? null;
-      const splash = b.kind === 'promo' ? (1.05 + (b.tier >= 3 ? 0.35 : 0)) * (this.has('promo') ? 1.45 : 1) : 0;
+      const splash = b.kind === 'promo' ? (1.05 + (b.tier >= 3 ? 0.35 : 0)) * (this.has('promo') ? 1.6 : 1) : 0;
       if (splash) {
         for (const q of this.guests) if (q.want > 0 && Math.hypot(q.x - b.to.x, q.y - b.to.y) <= splash) this.take(q, b.power, s, b.crit);
         if (b.sig) {
-          this.zones.push({ id: this.nextId++, x: b.to.x, y: b.to.y, r: splash * 0.95, t: RULES.zoneTime, power: b.power * 0.3, shelf: b.shelf });
+          this.zones.push({ id: this.nextId++, x: b.to.x, y: b.to.y, r: splash * 0.95, t: RULES.zoneTime, power: b.power * 0.27, shelf: b.shelf });
           if (this.zones.length > 14) this.zones.shift();
           this.events.push({ kind: 'zone', x: b.to.x, y: b.to.y, r: splash * 0.95 });
         }
@@ -1009,11 +1099,11 @@ export class Battle {
     if (b.kind === 'snack' && b.crit) {
       for (const q of this.guests) if (q !== g && q.want > 0 && Math.hypot(q.x - g.x, q.y - g.y) < 1.5) this.take(q, b.power * 0.5, s, false);
       this.events.push({ kind: 'pop', x: g.x, y: g.y, r: 1.5 });
-    } else if (b.kind === 'bulk' && over > 0 && b.seen.length < 6) {
+    } else if (b.kind === 'bulk' && b.seen.length < 5) {
       const q = this.guests.filter((x) => x.want > 0 && !b.seen.includes(x.id) && Math.hypot(x.x - g.x, x.y - g.y) < 3).sort((x, y) => y.dist - x.dist)[0];
-      if (q) more.push({ ...b, id: this.nextId++, from: b.to, target: q.id, to: { x: q.x, y: q.y }, t: 0, time: 0.18, power: over, seen: [...b.seen, q.id] });
+      if (q) more.push({ ...b, id: this.nextId++, from: b.to, target: q.id, to: { x: q.x, y: q.y }, t: 0, time: 0.18, power: Math.max(over, b.power * 0.4), seen: [...b.seen, q.id] });
     } else if (b.kind === 'fresh') {
-      for (const q of this.guests) if (q !== g && q.want > 0 && q.taste < g.taste && Math.hypot(q.x - g.x, q.y - g.y) < 1.6) q.taste = Math.min(g.taste, q.taste + 2);
+      for (const q of this.guests) if (q !== g && q.want > 0 && q.taste < g.taste && Math.hypot(q.x - g.x, q.y - g.y) < 1.6) q.taste = Math.min(g.taste, q.taste + 1);
     }
   }
 
@@ -1026,9 +1116,9 @@ export class Battle {
       p *= 1 + 0.16 * g.taste;
       g.taste = Math.min(max, g.taste + 1);
     }
-    if (s?.kind === 'bulk' && (g.kind === 'cart' || g.kind === 'boss')) p *= tier >= 3 ? 1.8 : 1.3;
-    if ((g.kind === 'cart' || g.kind === 'boss') && this.has('bigfish')) p *= 1 + 0.4 * this.has('bigfish');
-    if (g.slowT > 0 && this.has('chill')) p *= 1.35;
+    if (s?.kind === 'bulk' && (g.kind === 'cart' || g.kind === 'boss')) p *= tier >= 3 ? 1.35 : 1.2;
+    if ((g.kind === 'cart' || g.kind === 'boss') && this.has('bigfish')) p *= 1 + 0.6 * this.has('bigfish');
+    if (g.slowT > 0 && this.has('chill')) p *= 1.12;
     if (this.has('last') && g.dist > this.length * 0.72) p *= 1.6;
     p = trickle ? (g.armor > 0 ? p * 0.7 : p) : Math.max(p * 0.2, p - g.armor);
     const real = Math.min(p, g.want);
@@ -1050,10 +1140,10 @@ export class Battle {
         this.coins += coins;
         this.served++;
         if (g.kind === 'boss') this.stats.bosses++;
-        if (g.extra) this.again = true;
-        this.charge(GUESTS[g.kind].coins * (this.feverT > 0 && !this.has('echo') ? 0.3 : 1));
+        if (g.extra) this.again = 2;
+        this.charge(GUESTS[g.kind].coins * (this.feverT > 0 ? 0.3 : 1));
         this.events.push({ kind: 'paid', x: g.x, y: g.y, coins, guest: g.kind });
-        this.tips.push({ id: this.nextId++, x: g.x, y: Math.min(g.y, this.def.map.board.rows - 0.3), coins: Math.max(1, Math.round(coins * RULES.tipShare)), t: 0 });
+        this.drop(g, coins * RULES.tipShare, g.kind === 'boss' ? 8 : g.kind === 'cart' ? 3 : 1);
         this.streak++;
         this.streakT = RULES.streakGap;
         this.bestStreak = Math.max(this.bestStreak, this.streak);
@@ -1065,6 +1155,21 @@ export class Battle {
         this.progress('streak', this.streak);
         if (word) for (const q of this.guests) if (q !== g && q.want > 0 && Math.hypot(q.x - g.x, q.y - g.y) < 1.5) q.want -= g.full * 0.18 * word;
         continue;
+      }
+      if (g.kind === 'cart' && !g.part && g.want < g.full / 2) {
+        g.part = 1;
+        this.drop(g, g.coins * RULES.partShare, 2);
+      }
+      if (g.kind === 'boss') {
+        // 老板买满一截先付一笔，顺手撒几份小费
+        const part = Math.floor((1 - g.want / g.full) * RULES.parts);
+        if (part > (g.part ?? 0)) {
+          g.part = part;
+          const coins = Math.round(g.coins * RULES.partShare);
+          this.coins += coins;
+          this.drop(g, coins * RULES.tipShare, 2);
+          this.events.push({ kind: 'deposit', x: g.x, y: g.y, coins, part });
+        }
       }
       if (g.dist >= this.length) {
         const hearts = GUESTS[g.kind].hearts;
@@ -1090,8 +1195,21 @@ export class Battle {
     if (this.phase === 'wave' && this.queue.length === 0 && this.guests.length === 0) this.clearWave();
   }
 
+  /** 小费撒在脚边；大客户一撒一片 */
+  private drop(g: Guest, coins: number, n: number) {
+    const { cols, rows } = this.def.map.board;
+    for (let i = 0; i < n; i++) {
+      const a = g.id + (i * 6.283) / n;
+      const r = n > 1 ? 0.55 : 0;
+      this.tips.push({
+        id: this.nextId++, x: Math.max(0.3, Math.min(cols - 0.3, g.x + Math.cos(a) * r)), y: Math.max(-0.5, Math.min(rows - 0.3, g.y + Math.sin(a) * r)),
+        coins: Math.max(1, Math.round(coins / n)), t: 0,
+      });
+    }
+  }
+
   private clearWave() {
-    if (this.waveLeaks === 0) this.progress('clean');
+    if (this.waveLeaks === 0 && this.has('heart')) this.hearts = Math.min(this.heartsMax, this.hearts + 1);
     if (this.wave >= this.def.waves) {
       this.phase = 'won';
       this.events.push({ kind: 'won' });
@@ -1102,27 +1220,23 @@ export class Battle {
     this.events.push({ kind: 'clear', n: this.wave, coins });
     this.shots = [];
     this.zones = [];
-    if (this.perkDue || this.again) {
-      this.again = false;
-      this.deal();
-      if (this.choice.length) {
-        this.phase = 'perk';
-        return;
-      }
-    }
-    this.next();
+    if (this.perkDue) this.again++;
+    this.offer();
   }
 
   /** 发三项本事。单独一套随机数：每日挑战里人人看到的都一样 */
   private deal() {
-    const rng = createRng(this.luck ^ Math.imul(this.wave, 0x9e3779b1) ^ 0x2545f491);
+    const rng = createRng(this.luck ^ Math.imul(this.wave + this.again * 64, 0x9e3779b1) ^ 0x2545f491);
     const pool = PERK_IDS.filter((p) => {
       const d = PERKS[p];
-      return this.has(p) < d.max && (!d.kind || this.deck.includes(d.kind)) && !(p === 'heart' && this.hearts >= this.heartsMax);
+      return this.has(p) < d.max && (!d.kind || this.deck.includes(d.kind));
     });
     rng.shuffle(pool);
-    // 三项里总有一项专属本事，变身才追得到
-    const own = pool.find((p) => PERKS[p].kind && this.has(p) === 0);
+    // 三次里有一次留一个位置给专属本事，变身才追得到
+    // 店里已经摆着的那几种优先，等级越高越先来
+    const tier = (p: PerkId) => Math.max(0, ...this.bays.map((s) => (s && !s.sig && s.kind === PERKS[p].kind ? s.tier : 0)));
+    const mine = pool.filter((p) => PERKS[p].kind && this.has(p) === 0);
+    const own = rng.next() < 0.65 ? undefined : rng.next() < 0.6 ? mine.reduce<PerkId | undefined>((a, p) => (a && tier(a) >= tier(p) ? a : p), undefined) : mine[0];
     const rest = pool.filter((p) => p !== own);
     this.choice = own ? rng.shuffle([own, ...rest.slice(0, 2)]) : rest.slice(0, 3);
     this.risk = this.riskFor();
