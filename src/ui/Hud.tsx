@@ -16,7 +16,7 @@ export function TopBar({ b }: { b: Battle }) {
       <div className="row">
         <button className="pill gear" onClick={() => setPaused(true)} aria-label="暂停"><Icon id="pause" /></button>
         <div className={`pill hearts ${b.hearts <= 2 ? 'low' : ''}`} aria-label={`口碑 ${b.hearts}`}>
-          {Array.from({ length: b.heartsMax }, (_, i) => <Heart key={i} on={i < b.hearts} />)}
+          {b.heartsMax > 6 ? <><Heart on /><b>{b.hearts}<small>/{b.heartsMax}</small></b></> : Array.from({ length: b.heartsMax }, (_, i) => <Heart key={i} on={i < b.hearts} />)}
         </div>
         <div className="pill cash" data-cash><Coin /><b>{b.coins}</b></div>
       </div>
@@ -74,12 +74,13 @@ function OrderStrip({ b }: { b: Battle }) {
     return <div className="order done" key={`d${o.id}`} role="status"><Icon id="check" /><b>小单做成</b><em>{rewardText(o)}</em></div>;
   }
   return (
-    <div className="order" key={o.id}>
+    <div className={`order ${o.t < 4 ? 'soon' : ''}`} key={o.id}>
       <u style={{ transform: `scaleX(${o.have / o.need})` }} />
       <Icon id="order" />
       <b>{orderText(o)}</b>
       {o.need > 1 && <span>{o.have}/{o.need}</span>}
       <em>{rewardText(o)}</em>
+      <s style={{ transform: `scaleX(${Math.max(0, o.t / o.life)})` }} />
     </div>
   );
 }

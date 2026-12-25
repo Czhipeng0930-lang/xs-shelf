@@ -339,6 +339,26 @@ u {
   transform-origin: left;
   transition: transform 0.2s;
 }
+.order s {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: #ffd23f;
+  transform-origin: left;
+}
+.order.soon s {
+  background: #ff7a55;
+}
+.hearts b {
+  font-size: 18px;
+  line-height: 1;
+}
+.hearts b small {
+  font-size: 13px;
+  opacity: 0.75;
+}
 .order .ico {
   flex: none;
   width: 16px;
@@ -862,18 +882,12 @@ u {
   font-size: 14px;
   white-space: nowrap;
 }
-/* 招牌：点一下就变身 */
-.tag.ripe {
-  background: var(--gold);
-  color: var(--brown);
-  font-weight: 900;
-  box-shadow: 0 0 0 3px #fff3c0, 0 0 16px rgba(255, 190, 30, 0.9);
-  animation: beat 0.7s ease-in-out infinite;
-}
-@keyframes beat {
-  50% {
-    scale: 1.12;
-  }
+.tag.rent i {
+  margin-right: 5px;
+  color: #ffe08a;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
 }
 .tag.can {
   background: var(--green);

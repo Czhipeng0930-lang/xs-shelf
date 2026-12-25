@@ -49,7 +49,7 @@ export function Panel({ b }: { b: Battle }) {
           );
         })}
         <button
-          className={`card dice ${b.coins < RULES.reroll ? 'off' : ''}`}
+          className={`card dice ${b.coins < b.rerollPrice ? 'off' : ''}`}
           onClick={() => {
             if (b.reroll()) sfx.tap();
             else { sfx.no(); showToast('钱不够换一批'); }
@@ -57,7 +57,7 @@ export function Panel({ b }: { b: Battle }) {
         >
           <Icon id="dice" />
           <b>换一批</b>
-          <i><Coin />{RULES.reroll}</i>
+          <i>{b.rerollPrice > 0 ? <><Coin />{b.rerollPrice}</> : '白送'}</i>
         </button>
       </div>
       <div className="panel-foot">
@@ -71,8 +71,8 @@ export function Panel({ b }: { b: Battle }) {
             } else if (!live) { sfx.no(); showToast('多招呼顾客，攒满就能放大促'); }
           }}
         >
-          <u style={{ transform: `scaleX(${live ? Math.min(1, b.feverT / (RULES.feverTime + 3 * b.has('fever'))) : charge})` }} />
-          <span>{live ? '大促中' : '大促'}<small>{live ? '全店出货翻倍' : ready ? '点我，出货翻倍' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
+          <u style={{ transform: `scaleX(${live ? Math.min(1, b.feverT / b.feverLong) : charge})` }} />
+          <span>{live ? '大促中' : '大促'}<small>{live ? '全店三倍出货' : ready ? '点我，三倍出货' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
         </button>
         <CallButton b={b} />
       </div>
@@ -96,6 +96,7 @@ function CallButton({ b }: { b: Battle }) {
     : b.canCall ? '叫下一波'
     : b.wave % RULES.perkEvery === 0 ? '清完挑本事'
     : b.giftDue() ? '清完厂家来送'
+    : b.owed ? '送走老板再挑'
     : '还在进店';
   return (
     <button

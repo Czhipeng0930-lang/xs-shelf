@@ -45,7 +45,7 @@ describe('界面', () => {
     b.wave = 12;
     expect(draw(createElement(TopBar, { b })).match(/<i /g)?.length).toBe(3);
     b.phase = 'wave';
-    b.order = { id: 1, kind: 'merge', need: 2, have: 1, reward: 'coins', coins: 14 };
+    b.order = { id: 1, kind: 'merge', need: 2, have: 1, reward: 'coins', t: 10, life: 14, coins: 14 };
     expect(words(createElement(TopBar, { b }))).toMatch(/合成 2 次 1\/2 ¥14/);
   });
 

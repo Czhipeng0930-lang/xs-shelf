@@ -4,7 +4,6 @@ import { sfx } from '../audio/sfx';
 import type { Battle, BattleEvent, Phase } from '../game/battle';
 import { act } from '../game/bots';
 import { KINDS, SIGS, TIER_NAME } from '../game/kinds';
-import { rewardText } from '../game/orders';
 import { RISKS } from '../game/perks';
 import { createRng } from '../game/rng';
 import { decorNow } from '../game/save';
@@ -143,7 +142,7 @@ export function Stage() {
           if (loud) overlay.float('爆单！', at, 'hot', 0.7);
           view.fx.burst(at.x, at.y, at.z, 7, ['#ff8a2a', '#ffe27a'], 0.8, 'star');
         }
-        if (loud) sfx.hit(e.shelf === 'bulk' || e.splash > 0);
+        if (loud) sfx.hit(e.shelf === 'bulk' || e.splash > 0, e.shelf);
       } else if (e.kind === 'pulse') {
         const at = view.bayWorld(e.bay);
         for (let i = 0; i < 12; i++) {
@@ -179,7 +178,7 @@ export function Stage() {
         if (!loud) return;
         const at = view.topOf(e.bay);
         overlay.float(e.jump ? `连跳！${TIER_NAME[e.tier - 1]}` : TIER_NAME[e.tier - 1], at, e.tier === 5 ? 'prism huge' : e.tier >= 4 ? 'gold huge' : 'big', e.tier >= 4 ? 1.6 : 1.1);
-        sfx.upgrade(Math.min(4, e.tier));
+        sfx.upgrade(e.tier);
         navigator.vibrate?.(e.tier >= 4 ? [20, 40, 40] : 18);
         // 越高级顿得越久，黄金以上再慢半拍
         if (e.tier >= 3) tempo.hit(0.04 + e.tier * 0.015);
@@ -230,8 +229,22 @@ export function Stage() {
       } else if (e.kind === 'order') {
         if (!loud) return;
         const { cols, rows } = b.def.map.board;
-        overlay.float(`小单做成！${rewardText(e.order)}`, view.cellWorld(cols / 2, rows * 0.42, 1.2), 'gold big', 1.7);
+        // 牌子上自己会亮，这里只放一把彩纸
+        const at = view.cellWorld(cols / 2, rows * 0.3, 1.2);
+        view.fx.burst(at.x, 1.6, at.z, 20, ['#ffd23f', '#6fd6a4', '#ffffff'], 1.3, 'star');
+        if (e.order.reward === 'coins') for (let i = 0; i < 4; i++) view.coinTo(at, cash.x, cash.y, i * 0.07);
         sfx.order();
+      } else if (e.kind === 'deposit') {
+        // 大老板买满一截先付一笔：钱袋子一鼓一鼓的
+        const at = view.cellWorld(e.x, e.y, 1.6);
+        view.fx.coins(at.x, 1.3, at.z, 8);
+        view.fx.burst(at.x, 1.5, at.z, 14, ['#ffd23f', '#fff6c8'], 1, 'star');
+        if (!loud) return;
+        overlay.float(`老板买账 +${e.coins}`, at, 'gold big', 1.3);
+        for (let i = 0; i < 4; i++) view.coinTo(at, cash.x, cash.y, i * 0.07);
+        sfx.coin(true);
+        tempo.hit(0.05);
+        navigator.vibrate?.(20);
       } else if (e.kind === 'pop') view.popFx(e.x, e.y, e.r);
       else if (e.kind === 'zone') {
         const at = view.cellWorld(e.x, e.y);
@@ -284,7 +297,6 @@ export function Stage() {
       else if (e.kind === 'tip' && loud) overlay.float(`+${e.coins}`, view.topOf(e.bay), 'tip', 0.8);
       else if (e.kind === 'won' && loud) {
         view.goldFx();
-        sfx.gold();
       } else if (e.kind === 'lost' && loud) sfx.over();
     };
 
@@ -325,7 +337,7 @@ export function Stage() {
         view.setTime(b.over ? 3 : Math.min(2.6, 0.4 + (b.wave / Math.min(16, b.def.waves)) * 2.2));
         if (b.over) {
           endT += dt;
-          if (endT > (b.phase === 'won' ? 1.5 : 1.1)) {
+          if (endT > (b.phase === 'won' ? 1.5 : 0.7)) {
             endT = 0;
             s.finish();
           }
@@ -353,7 +365,7 @@ export function Stage() {
         view.lookAt(look);
         b.def.map.bays.forEach((bay, i) => {
           const { rent, ripe } = tagIds[i] ?? (tagIds[i] = { rent: `rent${i}`, ripe: `ripe${i}` });
-          if (playing && !b.rented[i]) overlay.tag(rent, `<b>租 ¥${bay.rent}</b>`, view.bayWorld(i, 0.1), b.coins >= bay.rent ? 'rent can' : 'rent');
+          if (playing && !b.rented[i]) overlay.tag(rent, `<i>旺铺</i><b>租 ¥${bay.rent}</b>`, view.bayWorld(i, 0.1), b.coins >= bay.rent ? 'rent can' : 'rent');
           else overlay.tag(rent, null);
           if (playing && !b.halted && !b.over && drag?.from !== i && b.ripe(i)) overlay.tag(ripe, '<b>点我变身</b>', view.topOf(i), 'ripe');
           else overlay.tag(ripe, null);
@@ -376,7 +388,7 @@ export function Stage() {
       if (c?.at && coachT > 0.35) {
         if ('drag' in c.at) hand = { a: view.project(view.bayWorld(c.at.drag[0], 0.7)), b: view.project(view.bayWorld(c.at.drag[1], 0.7)) };
         else {
-          const p = 'card' in c.at ? spot(`[data-card="${c.at.card}"]`) : 'call' in c.at ? spot('[data-call]') : 'sale' in c.at ? spot('[data-sale]') : view.project(view.bayWorld(c.at.bay, 0.7));
+          const p = 'card' in c.at ? spot(`[data-card="${c.at.card}"]`) : 'call' in c.at ? spot('[data-call]') : 'sale' in c.at ? spot('[data-sale]') : 'floor' in c.at ? view.project(view.cellWorld(c.at.floor.x, c.at.floor.y, 0.1)) : view.project(view.bayWorld(c.at.bay, 0.7));
           if (p) hand = { a: p, b: p };
         }
       }

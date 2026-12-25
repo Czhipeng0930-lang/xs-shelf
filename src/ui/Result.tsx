@@ -55,7 +55,7 @@ export function ResultSheet({ b }: { b: Battle }) {
           <h2>{headline(r, mode)}</h2>
           {mode === 'level' && r.won && <div className="big-stars">{[1, 2, 3].map((i) => <Star key={i} on={r.stars >= i} pop={r.stars >= i} />)}</div>}
           {mode !== 'level' && <p className={r.record ? 'news' : 'fine'}>{r.record ? '新纪录！' : `最好成绩：招呼完 ${r.best} 波`}</p>}
-          {r.won && r.stars < 3 && <p className="fine">{b.pleaded ? '下次不求街坊帮忙，就能多拿星' : r.stars === 2 ? '一位都不漏就是三颗星' : '少漏两位就能多一颗星'}</p>}
+          {r.won && r.stars < 3 && <p className="fine">{b.pleaded ? '下次不求街坊帮忙，就能多拿星' : r.stars === 2 ? '最多漏一位就是三颗星' : '少漏两位就能多一颗星'}</p>}
           {!r.won && r.short && <Gap kind={r.short.kind} part={r.short.part} />}
           {worst && !perfect && (
             <div className="why"><GuestIcon kind={worst} /><span><b>{GUESTS[worst].name}漏了 {b.leaks[worst]} 位</b>{CURE[worst]}</span></div>

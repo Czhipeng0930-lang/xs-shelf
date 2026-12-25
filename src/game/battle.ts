@@ -676,6 +676,11 @@ export class Battle {
     return this.phase === 'ready' || (this.phase === 'wave' && this.queue.length === 0 && this.wave < this.def.waves && !this.perkDue && !this.giftDue() && !this.again);
   }
 
+  /** 放话请来的老板伺候好了，还欠着几次挑本事 */
+  get owed() {
+    return this.again > 0;
+  }
+
   /** 现在叫下一波能拿多少 */
   get callBonus() {
     if (this.wave === 0) return 0;
