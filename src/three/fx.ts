@@ -447,24 +447,28 @@ export class Halos {
     let n = 0;
     let k = 0;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.6);
+    // 黄金货架多了，每件的光就淡一点，别把箭头、硬币和人淹掉
+    let golds = 0;
+    for (const f of list) if (f.level === 4) golds++;
+    const thin = 1 / Math.sqrt(Math.max(1, golds));
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
     for (const f of list) {
       if (n >= 62 || f.level < 3) continue;
       const big = f.level === 4;
-      const grow = f.five ? 1 + pulse * 0.2 + gold * 0.5 : big ? 1.75 + pulse * 0.2 + gold * 0.7 : 0.85;
+      const grow = f.five ? 0.8 + pulse * 0.15 + gold * 0.4 : big ? 1 + pulse * 0.15 + gold * 0.5 : 0.7;
       this.m.makeScale(f.w + grow, 1, f.d + grow).setPosition(f.x, 0.014 + n * 0.0002, f.z);
       this.halo.setMatrixAt(n, this.m);
       this.halo.setColorAt(n++, this.c.set(f.five ? '#c9a6ff' : big ? '#ffb700' : '#ffdf9a'));
       if (big && k < 31 && !this.lite) {
-        this.m.compose(new THREE.Vector3(f.x, 0.05, f.z), q, new THREE.Vector3(f.w + 0.9 + gold * 0.5, f.h * (0.95 + pulse * 0.1) + gold * 1.2, 1));
+        this.m.compose(new THREE.Vector3(f.x, 0.05, f.z), q, new THREE.Vector3(f.w + 0.9 + gold * 0.5, f.h * (0.42 + pulse * 0.08) + gold * 0.5, 1));
         this.beam.setMatrixAt(k, this.m);
         this.beam.setColorAt(k++, this.c.set(f.five ? '#d5c2ff' : '#ffd23f'));
       }
     }
     this.halo.count = n;
     this.beam.count = k;
-    this.haloMat.opacity = 0.72 + 0.2 * night;
-    this.beamMat.opacity = 0.34 + pulse * 0.1 + 0.2 * night + 0.25 * gold;
+    this.haloMat.opacity = Math.min(0.42, (0.5 + 0.12 * night) * thin + 0.08);
+    this.beamMat.opacity = (0.3 + pulse * 0.08 + 0.12 * night) * thin + 0.16 * gold;
     for (const m of [this.halo, this.beam]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -472,7 +476,7 @@ export class Halos {
   }
 }
 
-/** 变身、出黄金时冲天的一根光柱。同一时刻只有一根 */
+/** 变身、出黄金时脚下升起来的一圈光：只画背后那半圈，不糊招牌也不糊人。同一时刻只有一处 */
 export class Column {
   readonly mesh: THREE.Mesh;
   private mat: THREE.MeshBasicMaterial;
@@ -485,12 +489,13 @@ export class Column {
     const c = cv.getContext('2d')!;
     const g = c.createLinearGradient(0, 0, 0, 128);
     g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(0.55, 'rgba(255,255,255,.55)');
+    g.addColorStop(0.5, 'rgba(255,255,255,.22)');
+    g.addColorStop(0.86, 'rgba(255,255,255,.7)');
     g.addColorStop(1, 'rgba(255,255,255,1)');
     c.fillStyle = g;
     c.fillRect(0, 0, 4, 128);
-    const outer = new THREE.CylinderGeometry(1, 1.12, 1, 24, 1, true).translate(0, 0.5, 0);
-    this.mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    const outer = new THREE.CylinderGeometry(1.08, 1, 1, 32, 1, true).translate(0, 0.5, 0);
+    this.mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, toneMapped: false, side: THREE.BackSide, blending: THREE.AdditiveBlending });
     this.mesh = new THREE.Mesh(outer, this.mat);
     this.mesh.renderOrder = 11;
     this.mesh.visible = false;
@@ -508,9 +513,9 @@ export class Column {
     this.mesh.visible = this.t > 0;
     if (!this.mesh.visible) return;
     const k = 1 - this.t / this.max;
-    const up = 1 - (1 - Math.min(1, k * 4)) ** 3;
-    const w = this.size * (k < 0.7 ? 0.85 + Math.sin(k * 30) * 0.03 : 0.85 * (1 - (k - 0.7) / 0.3) + 0.02);
-    this.mesh.scale.set(w, 6 * up, w * 0.72);
-    this.mat.opacity = 0.75 * (k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3);
+    const up = 1 - (1 - Math.min(1, k * 3.2)) ** 3;
+    const w = this.size * (0.8 + 0.35 * up);
+    this.mesh.scale.set(w, 1.7 * up * (1 - 0.5 * k), w * 0.62);
+    this.mat.opacity = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
   }
 }
