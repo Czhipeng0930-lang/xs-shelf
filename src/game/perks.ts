@@ -35,7 +35,7 @@ export const PERKS: Record<PerkId, PerkDef> = {
   sweep: { id: 'sweep', name: '眼疾手快', desc: '每扫一份小费，全店猛出货一下', max: 1 },
   relay: { id: 'relay', name: '接力吆喝', desc: '吆喝更猛更久，还传给上下左右的货架', max: 1 },
   burst: { id: 'burst', name: '合成酬宾', desc: '每次合成，全店出货翻倍 3 秒', max: 1 },
-  small: { id: 'small', name: '小店精神', desc: '旗舰以下（含旗舰），卖力变 3.6 倍', max: 1 },
+  small: { id: 'small', name: '小店精神', desc: '没到黄金的货架，卖力变 3.6 倍', max: 1 },
   rush: { id: 'rush', name: '连轴转', desc: '提前叫下一波，全店出货翻倍 12 秒', max: 1 },
   cash: { id: 'cash', name: '财大气粗', desc: '手上每 ¥30，全店多卖 7%，最多 35%', max: 1 },
   echo: { id: 'echo', name: '返场大促', desc: '马上攒满一场；每放一场，立刻攒回一半', max: 1 },

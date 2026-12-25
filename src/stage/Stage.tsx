@@ -449,11 +449,18 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     } else if (e.kind === 'clear' && loud) {
       overlay.float(`这一波招呼完了 +${e.coins}`, view.cellWorld(b.def.map.board.cols / 2, b.def.map.board.rows / 2, 1.5), 'gold big', 1.4);
       sfx.star(1);
-      if (b.rushNext) todo.push({ t: 1.5, run: () => warn('下一波是大考，先备货！') });
+      if (b.rushNext) {
+        // 挑完本事、面板收起来了再喊，不然全让面板挡住
+        const say = () => {
+          if (b.halted) todo.push({ t: 0.4, run: say });
+          else if (!b.over && b.rushNext) warn('下一波是大考，先备货！');
+        };
+        todo.push({ t: 1.5, run: say });
+      }
     } else if (e.kind === 'shout') {
       view.shoutAt(e.bay, Math.min(3, b.bays[e.bay]?.hot || 2.7), loud);
       if (loud) {
-        overlay.float(e.loud ? '走过路过，都来看！' : '走过路过！', view.topOf(e.bay), e.loud ? 'hot huge' : 'hot big', 0.95);
+        overlay.float(e.loud ? '都来看！' : '走过路过！', view.topOf(e.bay), e.loud ? 'hot huge' : 'hot big', 0.95);
         sfx.shout();
         tempo.hit(0.05);
         navigator.vibrate?.([18, 40, 26]);

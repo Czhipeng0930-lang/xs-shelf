@@ -6,6 +6,8 @@ interface Float {
   at: THREE.Vector3;
   t: number;
   max: number;
+  /** 半个身子多宽，用来别让字伸出屏幕；头一帧量 */
+  half: number;
 }
 
 /** 跟着 3D 位置走的网页元素：飘起来的钱数、货位租金牌、新手的小手。位置每帧直接改，不走 React */
@@ -120,7 +122,7 @@ export class Overlay {
     el.className = `flo ${cls}`;
     el.textContent = text;
     this.root.append(el);
-    this.floats.push({ el, at: at.clone(), t: 0, max });
+    this.floats.push({ el, at: at.clone(), t: 0, max, half: 0 });
   }
 
   update(view: ShopView, dt: number) {
@@ -162,7 +164,8 @@ export class Overlay {
       }
       const p = view.project(f.at);
       const pop = k < 0.15 ? 0.6 + (k / 0.15) * 0.5 : 1.1 - Math.min(0.1, (k - 0.15) * 0.5);
-      const x = Math.max(box.x0, Math.min(box.x1, p.x));
+      f.half ||= f.el.offsetWidth / 2 + 6;
+      const x = Math.max(Math.min(f.half, view.width / 2), Math.min(view.width - f.half, p.x));
       f.el.style.transform = `translate(${x.toFixed(1)}px,${(Math.max(box.y0, p.y) - k * 46).toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`;
       f.el.style.opacity = String(k < 0.65 ? 1 : 1 - (k - 0.65) / 0.35);
       return true;
