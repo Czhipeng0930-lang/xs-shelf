@@ -199,7 +199,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
   let critT = 0;
   /** 正往门口走的大老板；hush 是已经静下来了 */
   let boss: { g: Guest; hush: boolean } | null = null;
-  let bossAt = 0;
+  let bossAt = -Infinity;
   /** 这一扫一共捡了多少，停手就清零 */
   let swept = 0;
   let sweptT = 0;
