@@ -87,7 +87,7 @@ export function momentOf(b: Battle): Moment | null {
 }
 
 /** 这一波老板要来、还没进门：大促先攥在手里 */
-export const bossSoon = (b: Battle) => b.phase === 'wave' && b.waveT < 14 && !b.guests.some((g) => g.kind === 'boss') && b.preview(b.wave).some((g) => g.kind === 'boss');
+export const bossSoon = (b: Battle) => b.phase === 'wave' && b.waveT < 14 && !b.guests.some((g) => g.kind === 'boss') && (b.bossComing || b.preview(b.wave).some((g) => g.kind === 'boss'));
 
 /** 这一波开门时该介绍谁：没打过照面的，或者大老板。第 1 关不介绍，先把合成学会 */
 export function newcomerOf(b: Battle, level: number, mode: Mode): GuestKind | null {

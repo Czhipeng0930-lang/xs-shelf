@@ -599,7 +599,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       view.lead = stepper.lead;
       d.cd -= dt;
       if (b.phase === 'perk') b.pick(0);
-      if (b.phase === 'gift') b.gift(b.bays.findIndex((x) => x && x.tier < 5));
+      if (b.phase === 'gift') b.gift(b.bays.findIndex((x) => x && x.tier < b!.maxTier));
       if (b.phase === 'down') b.giveUp();
       if (d.cd <= 0) {
         d.cd = 0.9;
@@ -897,10 +897,11 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       useStore.getState().showToast(GIFT);
       return;
     }
+    const card = b.offers[i]?.kind;
     const r = b.buy(i, bay);
     if (r === 'ok') return;
     sfx.no();
-    useStore.getState().showToast(r === 'poor' ? '钱不够，先招呼几位顾客' : r === 'full' ? (b.guests.length && b.offers.some((o) => b.stockSpot(o.kind) >= 0) ? '货位满了，换张写着“补货”的' : b.bays.every((s, i) => !b.rented[i] || (s && s.tier >= b.maxTier)) ? '都是顶级了，等有客人再补货' : '货位满了，合成或拆掉一件') : '这里放不下');
+    useStore.getState().showToast(r === 'poor' ? '钱不够，先招呼几位顾客' : r === 'full' ? (b.guests.length && b.offers.some((o) => b.stockSpot(o.kind) >= 0) ? '货位满了，换张写着“补货”的' : b.bays.every((s, i) => !b.rented[i] || (s && s.tier >= b.maxTier)) ? b.guests.length ? '都在猛卖，等几秒再补' : '都是顶级了，等有客人再补货' : '货位满了，合成或拆掉一件') : bay !== undefined && !b.guests.length && b.bays[bay]?.kind === card && b.bays[bay]!.tier >= b.maxTier ? '等有客人再补货' : '这里放不下');
   };
   canvas.addEventListener('pointerdown', down);
   window.addEventListener('pointermove', move);

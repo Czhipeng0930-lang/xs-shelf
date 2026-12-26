@@ -180,7 +180,7 @@ function missOf(b: Battle, guest: GuestKind, deck: KindId[]): string {
   if (bays[low]!.tier < 3) return `${name(low)}还只是${TIER_NAME[bays[low]!.tier - 1]}，先把它升上去`;
   if (bays[top(own)]!.tier < 4) return '还没有一件黄金，先合出来';
   if (!own.some((i) => bays[i]!.sig)) return '一件都没变身，专属本事早点挑';
-  return b.phase === 'won' ? '货架够好了，吆喝和大促再赶早一点' : `倒在第 ${b.wave} 波，挑个帮手再来`;
+  return b.phase === 'won' ? '货架够好了，吆喝和大促再赶早一点' : b.endless ? `撑到第 ${b.wave} 波，货架已经够好了` : `倒在第 ${b.wave} 波，挑个帮手再来`;
 }
 
 export interface Fit {

@@ -121,6 +121,15 @@ describe('说的和做的一样', () => {
     expect(newcomerOf(b, 13, 'level')).toBe('boss');
   });
 
+  it('上一波的老板还在店里就叫了下一波：不再说一遍老板要来', () => {
+    const b = open(13);
+    b.phase = 'ready';
+    b.guests = [person({ kind: 'boss', want: 1e6 })];
+    b.call();
+    expect(b.bossComing).toBe(false);
+    expect(newcomerOf(b, 13, 'level')).not.toBe('boss');
+  });
+
   it('放出话去以后，下一波的预告里有那位老板，来的也只多一位', () => {
     const b = open(13);
     b.phase = 'perk';

@@ -596,9 +596,9 @@ export class Battle {
     this.book[s.kind] = { tier: Math.max(old?.tier ?? 0, s.tier), sig: s.sig || !!old?.sig };
   }
 
-  /** 老板已经排在这一波的队伍里、或者进了店：放出话去请来的也算 */
+  /** 放出话去请来的那位老板，正排在这一波的队伍里 */
   get bossComing(): boolean {
-    return this.queue.some((x) => x.kind === 'boss') || this.guests.some((g) => g.kind === 'boss');
+    return this.queue.some((x) => !!x.extra);
   }
 
   /** 手上还有事能做：快递没拆、有得合、能变身、有张卡买得起又放得下 */
