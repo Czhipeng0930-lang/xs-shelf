@@ -48,9 +48,11 @@ export const RULES = {
   crit: 3,
   /** 一位街坊付多少：底数 + 每波多一点 */
   pay: 16,
-  payGrow: 0.3,
+  payGrow: 0.6,
   /** 顾客分几笔付钱，买够一截付一截：钱来得匀，一波中间也有得买 */
   payParts: 4,
+  /** 推车客要得多、待得久，分得更细：他在店里的时候也一直有钱进 */
+  cartParts: 10,
   /**
    * 点货架吆喝：够得着的顾客当场都抢一份（这件货架几秒的量），接着它猛出货一阵。
    * 隔好一会儿才能再喊，所以要等人走近、挑对货架再点。
@@ -103,13 +105,14 @@ export const RULES = {
   /** 口碑头一回掉到这么低，街坊帮着把大促攒满：手忙脚乱的时候给一次翻身的机会 */
   rally: 2,
   /** 营业时冷场这么久（玩家没合成、没变身、没放大促，也没有大客户买单），送来一箱厂家快递，要玩家自己点开 */
-  lull: 10,
+  lull: 9,
   /** 手上明明有得合却没动的，多等一会儿再送：先让他看见能合的 */
-  lullBusy: 14,
+  lullBusy: 12.5,
   /** 快递箱在地上放几秒；没人拆就收走，只给一半的钱 */
   parcelLife: 9,
-  /** 一局最多送几箱（多数局三箱上下）；无尽平均四波一箱 */
-  parcels: 4,
+  /** 一局送几箱；冷场超过 lullLong 秒另有一箱救场。无尽平均四波一箱 */
+  parcels: 3,
+  lullLong: 12.5,
   /** 快递里的升级最多升到这一级；都比它高了就给钱。黄金以上要自己合出来 */
   parcelTier: 3,
   /** 快递里的钱：底数 + 每波多一点 */
@@ -1396,8 +1399,9 @@ export class Battle {
       return;
     }
     // 头三关不来快递：一关只添一样
-    // 摊开了送：前半场最多一箱，后半场两箱，压轴那一波留一箱——越往后空档越长，别一开头就送完
-    const most = this.endless ? 1 + this.wave / 4 : this.wave === this.def.waves ? RULES.parcels : this.wave > this.def.waves / 2 ? RULES.parcels - 1 : 1;
+    // 摊开了送：前半场一箱，后半场再一箱，压轴那一波留一箱；真冷得太久了另有一箱救场
+    const spare = this.quiet >= RULES.lullLong ? 1 : 0;
+    const most = spare + (this.endless ? 1 + this.wave / 4 : this.wave === this.def.waves ? RULES.parcels : this.wave > this.def.waves / 2 ? RULES.parcels - 1 : 1);
     if (this.phase !== 'wave' || (this.def.id > 0 && this.def.id < RULES.parcelFrom) || this.parcels.sent >= most || this.quiet < (this.bays.some((_, i) => this.twins(i).length > 0) ? RULES.lullBusy : RULES.lull)) return;
     const spots = nooks(this.def.map);
     const { x, y } = spots[this.parcels.sent % spots.length];
@@ -1762,7 +1766,8 @@ export class Battle {
         continue;
       }
       if (g.kind !== 'boss') {
-        const due = Math.floor(g.coins * Math.floor((1 - g.want / g.full) * RULES.payParts) / RULES.payParts) - (g.given ?? 0);
+        const parts = g.kind === 'cart' ? RULES.cartParts : RULES.payParts;
+        const due = Math.floor(g.coins * Math.floor((1 - g.want / g.full) * parts) / parts) - (g.given ?? 0);
         if (due > 0) {
           g.given = (g.given ?? 0) + due;
           this.coins += due;
