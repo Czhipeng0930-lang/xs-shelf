@@ -412,7 +412,7 @@ export class Battle {
   sweeps = 0;
   sweepT = 0;
   /** 最后走掉的那位还差几成没买够，输了讲给玩家听 */
-  lastLeak: { kind: GuestKind; short: number } | null = null;
+  lastLeak: { kind: GuestKind; short: number; bored?: KindId | null } | null = null;
   /** 给首页的目标攒数 */
   stats = { tips: 0, golds: 0, sigs: 0, bosses: 0, orders: 0 };
   /** 送来几箱快递、拆了几箱 */
@@ -1785,7 +1785,7 @@ export class Battle {
         const hearts = GUESTS[g.kind].hearts;
         this.hearts = Math.max(0, this.hearts - hearts);
         this.leaks[g.kind] = (this.leaks[g.kind] ?? 0) + 1;
-        this.lastLeak = { kind: g.kind, short: g.want / g.full };
+        this.lastLeak = { kind: g.kind, short: g.want / g.full, ...(g.bored ? { bored: g.bored } : {}) };
         this.waveLeaks++;
         gone.push(g);
         this.events.push({ kind: 'leak', x: g.x, y: g.y, hearts, guest: g.kind });

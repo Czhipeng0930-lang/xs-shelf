@@ -97,39 +97,39 @@ const ROWS: [Theme, Row[]][] = [
     ['放学时间', B, 6, 122, 1.42, ['normal', 'kid', 'fast'], '孩子扎堆来，堆头一扔一大片'],
     ['下班高峰', C, 7, 97.5, 1.32, ['normal', 'kid', 'fast'], '跑得快的靠饮料架，冷柜能让人走慢'],
     ['第一辆推车', D2, 8, 35, 1.55, ['normal', 'fast', 'cart'], '推车客要得多，仓储架专挑大单送'],
-    ['大老板来了', E, 8, 44.8, 1.52, ['normal', 'kid', 'fast', 'cart', 'boss'], '大促留到大老板进门再放'],
+    ['大老板来了', E, 8, 47, 1.52, ['normal', 'kid', 'fast', 'cart', 'boss'], '大促留到大老板进门再放'],
   ]],
   ['fresh', [
     ['社区早市', D, 9, 70.4, 1.45, ['normal', 'kid', 'fast', 'cart'], '货位不够就租，旺铺留给最能卖的'],
     ['挑剔的主顾', E, 9, 44.7, 1.48, ['normal', 'fast', 'picky'], '挑剔客看不上小件，要大件或高级货架'],
     ['周末大采购', F, 9, 54.6, 1.41, ['normal', 'kid', 'cart', 'picky'], '刚到的生鲜台专治推车客，越吃越想买'],
-    ['捣蛋鬼出没', D, 9, 50.8, 1.41, ['normal', 'fast', 'naughty', 'cart'], '别把宝全押在一件货架上，它会被弄乱'],
+    ['捣蛋鬼出没', D, 9, 41.5, 1.41, ['normal', 'fast', 'naughty', 'cart'], '别把宝全押在一件货架上，它会被弄乱'],
     ['双份老板', E, 9, 60.2, 1.41, ['normal', 'cart', 'kid', 'naughty', 'boss'], '生鲜台专治大老板，越吃越想买'],
   ]],
   ['bulk', [
     ['仓库开放日', G, 9, 58.4, 1.40, ['normal', 'kid', 'cart', 'picky'], '通道很长，让人走慢的冷柜更值钱'],
     ['直播带货', F2, 9, 108, 1.40, ['normal', 'fast', 'star', 'kid'], '主播走到哪儿，就吆喝哪儿的货架'],
-    ['整车整车买', H, 9, 67.3, 1.40, ['normal', 'cart', 'picky', 'star'], '地方大，前后两头都要摆上货架'],
+    ['整车整车买', H, 9, 60, 1.40, ['normal', 'cart', 'picky', 'star'], '地方大，前后两头都要摆上货架'],
     ['一团乱', G, 10, 28.8, 1.47, ['fast', 'naughty', 'kid', 'star'], '卖得快的多摆几件，乱了一件还有别的'],
     ['大老板团建', F, 9, 81.1, 1.40, ['normal', 'cart', 'kid', 'naughty', 'boss'], '三位老板，大促要省着用'],
   ]],
   ['flagship', [
     ['旗舰店试业', F, 9, 81.3, 1.39, ['normal', 'fast', 'cart', 'picky', 'star'], '碰上“钱生钱”早点挑，越早越赚'],
     ['黄金时段', H, 10, 48.3, 1.39, ['kid', 'fast', 'star', 'naughty'], '冰棍一支招呼三位，人越多越好用'],
-    ['贵客云集', G2, 9, 67.3, 1.39, ['cart', 'picky', 'star', 'normal'], '先攒一件黄金货架，再铺开'],
+    ['贵客云集', G2, 9, 67, 1.39, ['cart', 'picky', 'star', 'normal'], '先攒一件黄金货架，再铺开'],
     ['全城疯抢', G, 10, 39.1, 1.39, ['kid', 'fast', 'cart', 'naughty', 'star'], '提前叫下一波有钱拿，但别贪'],
-    ['最后的考验', H, 10, 38.5, 1.39, ['normal', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], '大促留给大老板，黄金货架摆旺铺'],
+    ['最后的考验', H, 10, 37.5, 1.39, ['normal', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], '大促留给大老板，黄金货架摆旺铺'],
   ]],
 ];
 
 export const SHOP_NAME: Record<Theme, string> = { corner: '街角便利店', fresh: '社区生鲜店', bulk: '仓储大卖场', flagship: '黄金旗舰店' };
 
-const BOSS: Record<number, number> = { 5: 0.25, 10: 1.5, 15: 3, 20: 1.7 };
+const BOSS: Record<number, number> = { 5: 0.15, 10: 1.5, 15: 3, 20: 1.7 };
 
 /** 中场大考有多紧：来的人好招呼的关给多点，难缠的给少点。目标是普通玩家四成上下会在这儿丢口碑 */
 const TEST: Record<number, number> = { 1: 1, 2: 1, 3: 1.6, 5: 1.35, 8: 2.1, 9: 1.25, 10: 0.6, 11: 1.3, 12: 1.38, 13: 1.2, 15: 0.5, 16: 1.8, 18: 1.3, 19: 1.7, 20: 0.9 };
 
-const LAST: Record<number, number> = { 8: 0.85, 11: 0.85, 16: 0.95, 18: 1 };
+const LAST: Record<number, number> = { 8: 0.85, 9: 1.1, 11: 0.85, 13: 0.9, 16: 0.95, 18: 1 };
 const PAY: Record<number, number> = { 2: 0.8, 3: 0.7, 4: 0.8, 5: 0.9 };
 
 export const LEVELS: LevelDef[] = ROWS.flatMap(([theme, rows], t) =>
