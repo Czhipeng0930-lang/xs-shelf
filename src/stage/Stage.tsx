@@ -898,7 +898,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     const r = b.buy(i, bay);
     if (r === 'ok') return;
     sfx.no();
-    useStore.getState().showToast(r === 'poor' ? '钱不够，先招呼几位顾客' : r === 'full' ? '货位满了，合成或拆掉一件' : '这里放不下');
+    useStore.getState().showToast(r === 'poor' ? '钱不够，先招呼几位顾客' : r === 'full' ? (b.guests.length && b.offers.some((o) => b.stockSpot(o.kind) >= 0) ? '货位满了，换张写着“补货”的' : '货位满了，合成或拆掉一件') : '这里放不下');
   };
   canvas.addEventListener('pointerdown', down);
   window.addEventListener('pointermove', move);
