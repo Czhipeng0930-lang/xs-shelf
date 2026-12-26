@@ -95,7 +95,7 @@ describe('快递', () => {
   it('一局三箱上下，最多四箱', () => {
     const sent: number[] = [];
     for (const level of [5, 9, 13, 18]) for (let s = 1; s <= 8; s++) sent.push(playBot({ def: levelDef(level), seed: level * 1000, deck }, 'casual', s).parcels.sent);
-    expect(Math.max(...sent)).toBeLessThanOrEqual(RULES.parcels + 1);
+    expect(Math.max(...sent)).toBeLessThanOrEqual(RULES.parcels);
     const mean = sent.reduce((a, n) => a + n, 0) / sent.length;
     expect(mean).toBeGreaterThan(2);
     expect(mean).toBeLessThan(4);
