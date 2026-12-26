@@ -70,10 +70,10 @@ export const TWISTS: Record<TwistId, Twist> = {
 };
 /** 哪一关用哪一条、要得有平常几倍多：有的规矩本身就够狠，反而少要一点。没有求情，熟练的过五六成，普通的两三成 */
 export const HARD: [TwistId, number][] = [
-  ['crowd', 3.5], ['stay', 0.95], ['hasty', 1], ['norent', 0.85], ['twin', 0.92],
-  ['slowsale', 1.2], ['picky', 0.82], ['whale', 0.77], ['mess', 1.3], ['mute', 1],
-  ['broke', 1.2], ['crowd', 2], ['norent', 0.84], ['stay', 1.15], ['slowsale', 0.88],
-  ['hearts', 0.95], ['tests', 1.25], ['whale', 0.92], ['hasty', 1.2], ['twin', 1],
+  ['crowd', 3.5], ['stay', 0.95], ['hasty', 1], ['norent', 0.85], ['twin', 0.86],
+  ['slowsale', 1.2], ['picky', 0.79], ['whale', 0.73], ['mess', 1.3], ['mute', 1],
+  ['broke', 1.2], ['crowd', 2], ['norent', 0.84], ['stay', 1.15], ['slowsale', 0.85],
+  ['hearts', 1], ['tests', 1.25], ['whale', 0.92], ['hasty', 1.2], ['twin', 1],
 ];
 export const twistOf = (level: number): Twist => TWISTS[HARD[Math.max(1, Math.min(HARD.length, level)) - 1][0]];
 
@@ -96,13 +96,13 @@ const ROWS: [Theme, Row[]][] = [
     ['开张第一天', A, 5, 55, 1.42, ['normal', 'kid'], '两件一样的货架拖到一起，就能合成更高级的'],
     ['放学时间', B, 6, 120, 1.42, ['normal', 'kid', 'fast'], '孩子扎堆来，堆头一扔一大片'],
     ['下班高峰', C, 7, 95, 1.32, ['normal', 'kid', 'fast'], '跑得快的靠饮料架，冷柜能让人走慢'],
-    ['第一辆推车', D2, 8, 33.8, 1.55, ['normal', 'fast', 'cart'], '推车客要得多，仓储架专挑大单送'],
-    ['大老板来了', E, 8, 48, 1.52, ['normal', 'kid', 'fast', 'cart', 'boss'], '大促留到大老板进门再放'],
+    ['第一辆推车', D2, 8, 33, 1.55, ['normal', 'fast', 'cart'], '推车客要得多，仓储架专挑大单送'],
+    ['大老板来了', E, 8, 48.5, 1.52, ['normal', 'kid', 'fast', 'cart', 'boss'], '大促留到大老板进门再放'],
   ]],
   ['fresh', [
     ['社区早市', D, 9, 73, 1.45, ['normal', 'kid', 'fast', 'cart'], '货位不够就租，旺铺留给最能卖的'],
     ['挑剔的主顾', E, 9, 45.9, 1.48, ['normal', 'fast', 'picky'], '挑剔客看不上小件，要大件或高级货架'],
-    ['周末大采购', F, 9, 58, 1.41, ['normal', 'kid', 'cart', 'picky'], '刚到的生鲜台专治推车客，越吃越想买'],
+    ['周末大采购', F, 9, 57, 1.41, ['normal', 'kid', 'cart', 'picky'], '刚到的生鲜台专治推车客，越吃越想买'],
     ['捣蛋鬼出没', D, 9, 37.6, 1.41, ['normal', 'fast', 'naughty', 'cart'], '别把宝全押在一件货架上，它会被弄乱'],
     ['双份老板', E, 9, 58.5, 1.41, ['normal', 'cart', 'kid', 'naughty', 'boss'], '生鲜台专治大老板，越吃越想买'],
   ]],
@@ -111,7 +111,7 @@ const ROWS: [Theme, Row[]][] = [
     ['直播带货', F2, 9, 101, 1.40, ['normal', 'fast', 'star', 'kid'], '主播走到哪儿，就吆喝哪儿的货架'],
     ['整车整车买', H, 9, 67, 1.40, ['normal', 'cart', 'picky', 'star', 'kid'], '地方大，前后两头都要摆上货架'],
     ['一团乱', G, 10, 28.8, 1.47, ['fast', 'naughty', 'kid', 'star'], '卖得快的多摆几件，乱了一件还有别的'],
-    ['大老板团建', F, 9, 73.5, 1.40, ['normal', 'cart', 'kid', 'naughty', 'boss'], '三位老板，大促要省着用'],
+    ['大老板团建', F, 9, 76.5, 1.40, ['normal', 'cart', 'kid', 'naughty', 'boss'], '三位老板，大促要省着用'],
   ]],
   ['flagship', [
     ['旗舰店试业', F, 9, 78.5, 1.39, ['normal', 'fast', 'cart', 'picky', 'star'], '碰上“钱生钱”早点挑，越早越赚'],
@@ -124,10 +124,10 @@ const ROWS: [Theme, Row[]][] = [
 
 export const SHOP_NAME: Record<Theme, string> = { corner: '街角便利店', fresh: '社区生鲜店', bulk: '仓储大卖场', flagship: '黄金旗舰店' };
 
-const BOSS: Record<number, number> = { 5: 0.15, 10: 1.5, 15: 3, 20: 1.7 };
+const BOSS: Record<number, number> = { 5: 0.15, 10: 1.5, 15: 3.6, 20: 1.7 };
 
 /** 中场大考有多紧：来的人好招呼的关给多点，难缠的给少点。目标是普通玩家四成上下会在这儿丢口碑 */
-const TEST: Record<number, number> = { 1: 1, 2: 1, 3: 1.7, 4: 1.9, 5: 1.35, 7: 1.8, 8: 2.4, 9: 1.7, 10: 0.6, 11: 1.25, 12: 1.38, 13: 1.4, 15: 0.5, 16: 2, 18: 1.6, 19: 1.8, 20: 1 };
+const TEST: Record<number, number> = { 1: 1, 2: 1, 3: 1.7, 4: 1.9, 5: 1.35, 7: 1.8, 8: 2, 9: 1.7, 10: 0.6, 11: 1.25, 12: 1.38, 13: 1.4, 15: 0.5, 16: 2, 18: 1.6, 19: 1.8, 20: 1 };
 
 const LAST: Record<number, number> = { 8: 0.85, 9: 1.1, 11: 0.85, 13: 0.9, 16: 0.95, 18: 1 };
 const PAY: Record<number, number> = { 2: 0.8, 3: 0.7, 4: 0.8, 5: 0.9 };
