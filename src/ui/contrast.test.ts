@@ -74,6 +74,11 @@ const PAIRS: [string, string, boolean?][] = [
   // 首页
   ['.hint-line|color', cream], ['.near em|color', '.near|background'], ['.near em|color', '.near.ready|background'], ['.meter i|color', '.meter|background'], ['.meter i|color', '.meter u|background'], ['.modes span|color', '.modes button|background'], ['.modes .lock b|color', '.modes .lock|background'], ['.modes span|color', '.modes .lock|background'],
   ['.st|color', '.st1|background', true], ['.st|color', '.st2|background', true], ['.st|color', '.st3|background', true], ['.st|color', '.st4|background', true],
+  // 难一档、新东西、图鉴三页
+  ['.wave .rule|color', '.wave.hard|background'], ['.twist b|color', '.sheet .twist|background'], ['.newcomer.n-hard b|color', '.newcomer.n-hard|background'], ['.newcomer.n-hard span|color', '.newcomer.n-hard|background'], ['.newcomer.n-boss .how|color', '.newcomer.n-boss|background'], ['.newcomer .how|color', '.newcomer|background'], ['.newcomer span|color', '.newcomer.n-gem|background'],
+  ['.grade b i|color', '.grade button|background'], ['.grade .hard.on b|color', '.grade .hard.on|background'], ['.road|color', cream], ['.again-hard b|color', '.again-hard|background'], ['.crown-moment span|color', cream],
+  ['.stand|color', '.stand|background'], ['.sheet .daily .line|color', '.daily|background'], ['.daily footer|color', '.daily|background'],
+  ['.cards-dex > div|color', '.cards-dex > div|background'], ['.cards-dex em|color', '.cards-dex > div|background'], ['.cards-dex > .dark b|color', '.cards-dex > .dark|background'],
   // 货架、图鉴
   ['.pick > span:last-child|color', '.kinds > div|background'], ['.pick > span:last-child|color', '.kinds > .on|background'], ['.pick > span:last-child|color', '.kinds > .lock|background'], ['.what|color', '.dex > div|background'], ['.what em|color', '.dex > div|background'],
 ];

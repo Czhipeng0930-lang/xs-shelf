@@ -1,22 +1,25 @@
 import { sfx } from '../audio/sfx';
 import { useState, type ReactNode } from 'react';
 import { RANK_POWER, type Battle } from '../game/battle';
-import { GUESTS, KIND_IDS, KINDS, TIER_NAME, type GuestKind, type KindId } from '../game/kinds';
+import { GUESTS, KIND_IDS, KINDS, MAX_TIER, SIGS, TIER_NAME, type GuestKind, type KindId } from '../game/kinds';
 import { levelDef, LEVELS, SHOP_NAME } from '../game/levels';
-import { BOONS } from '../game/perks';
+import { BOONS, PERKS, RISKS, type PerkId, type RiskId } from '../game/perks';
 import { questsReady } from '../game/quests';
 import { dailySeed } from '../game/rng';
-import { getSave, RANK_MAX, rankPrice, rescueFor, totalStars } from '../game/save';
+import { getSave, lendFor, RANK_MAX, rankPrice, rescueFor, totalStars } from '../game/save';
 import { useStore, type Mode, type Result } from '../game/store';
 import { GuestIcon, MoreBody, Thumb, useSettled } from './bits';
 import { NearGoal } from './Goals';
-import { aheadOf, BEATS, BOON_FACE, cureOf, fitOf, wavesLeft, type Fit } from './hints';
-import { Badge, Icon, Star } from './icons';
-import { Gap } from './Sheets';
+import { aheadOf, BEATS, BOON_FACE, cureOf, fitOf, RISK_FACE, wavesLeft, type Fit } from './hints';
+import { dailyLine, heroes, nameOf } from './codex';
+import { canHard, GEM_FROM, hasCrown, isRisk, startLevel, totalCrowns, twistIn, twistOf, unlockOf, useHard } from './coming';
+import { Badge, Crown, Icon, Star } from './icons';
+import { Gap, PerkMark, TwistLine } from './Sheets';
 import { SwapButton, useSwap } from './Swap';
 
-function headline(r: Result, mode: Mode, level: number, clean: boolean): string {
+function headline(r: Result, mode: Mode, level: number, clean: boolean, hard: boolean): string {
   if (r.won) {
+    if (hard) return '难一档，守住了！';
     if (level === LEVELS.length) return '二十关全守住了！';
     // 一家店的最后一关：整家店拿下
     if (level % 5 === 0) return `${SHOP_NAME[levelDef(level).theme]}，拿下！`;
@@ -37,7 +40,8 @@ export function ResultSheet({ b }: { b: Battle }) {
   const mode = useStore((s) => s.mode);
   const level = useStore((s) => s.level);
   useStore((s) => s.tick);
-  const { retry, start, toMenu } = useStore.getState();
+  const { retry, toMenu } = useStore.getState();
+  const hard = useHard();
   // 手指可能还在乱点，等一小会儿再收
   const open = useSettled(280);
   // 一开始就定好先后，领完了别的行不乱跳
@@ -57,8 +61,15 @@ export function ResultSheet({ b }: { b: Battle }) {
   const next = r.won && mode === 'level' && level < LEVELS.length;
   const worst = (Object.keys(b.leaks) as GuestKind[]).sort((x, y) => (b.leaks[y] ?? 0) * GUESTS[y].hearts - (b.leaks[x] ?? 0) * GUESTS[x].hearts)[0];
   // 送哪一件跟着现在带的货架走：换了货架，送的也跟着换
-  const gift = r.rescue && rescueFor(level, swap.deck);
+  const gift = r.rescue && !hard ? rescueFor(level, swap.deck) : null;
+  // 连输两回借一件旗舰；真送黄金的那回就不提借了
+  const lend = !gift && r.lend ? lendFor(level, swap.deck) : null;
   const ahead = next ? aheadOf(level) : null;
+  const fresh = r.won ? unlockOf(r) : [];
+  // 普通过了，还能回头打难一档；难一档过了，下一关也过了的，接着打下一关的难一档
+  const more = !r.won || mode !== 'level' ? 0 : hard ? (next && canHard(level + 1) && !hasCrown(level + 1) ? level + 1 : 0) : canHard(level) && !hasCrown(level) ? level : 0;
+  // 头一回打完第 5 关：往后能合璀璨了
+  const gem = next && r.best === 0 && !hard && level + 1 === GEM_FROM && b.maxTier < MAX_TIER;
   const cure = (k: GuestKind) => cureOf(k, swap.deck);
   // 顺手能做的几件事：换对路的货架 > 领做完的目标 > 练一级 > 看看还差多少
   const things: [string, ReactNode][] = [];
@@ -73,15 +84,18 @@ export function ResultSheet({ b }: { b: Battle }) {
       {r.won && <div className="ribbons" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} />)}</div>}
       <div className={`sheet ${gift ? 'helped' : ''}`}>
         <MoreBody>
-          {mode === 'daily' ? <DailyCard b={b} r={r} /> : <h2>{headline(r, mode, level, !worst)}</h2>}
-          {mode === 'level' && r.won && <div className={`big-stars ${r.stars === 3 ? 'full' : ''}`}>{[1, 2, 3].map((i) => <Star key={i} on={r.stars >= i} pop={r.stars >= i} />)}</div>}
+          {mode === 'daily' ? <DailyCard b={b} r={r} /> : <h2>{headline(r, mode, level, !worst, hard)}</h2>}
+          {hard && (r.won ? <CrownMoment b={b} first={r.crown} /> : <TwistLine b={b} />)}
+          {mode === 'level' && r.won && !hard && <div className={`big-stars ${r.stars === 3 ? 'full' : ''}`}>{[1, 2, 3].map((i) => <Star key={i} on={r.stars >= i} pop={r.stars >= i} />)}</div>}
           {mode === 'endless' && (r.record || r.best > 0) && <p className={r.record ? 'news' : 'fine'}>{r.record ? '新纪录！' : `最好那次撑过 ${r.best} 波`}</p>}
-          {r.won && r.stars < 3 && <p className="fine">{b.pleaded ? '下回不用街坊帮忙，就能多拿星' : r.stars === 2 ? '口碑最多掉 1 点，就是三颗星' : '口碑再多保住一点，就能多拿星'}</p>}
-          {!r.won && r.short && <Gap kind={r.short.kind} part={r.short.part}>{r.short.kind === worst && <small>漏了 {b.leaks[worst]} 位。{cure(worst)}</small>}</Gap>}
+          {r.won && !hard && r.stars < 3 && <p className="fine">{b.pleaded ? '下回不用街坊帮忙，就能多拿星' : r.stars === 2 ? '口碑最多掉 1 点，就是三颗星' : '口碑再多保住一点，就能多拿星'}</p>}
+          {!r.won && r.short && <Gap kind={r.short.kind} who={b.def.theme} part={r.short.part}>{r.short.kind === worst && <small>漏了 {b.leaks[worst]} 位。{cure(worst)}</small>}</Gap>}
           {worst && (!r.won || r.stars < 3) && (r.won || worst !== r.short?.kind) && (
-            <div className={`why ${r.short ? 'spare' : ''}`}><GuestIcon kind={worst} /><span><b>{GUESTS[worst].name}漏了 {b.leaks[worst]} 位</b>{cure(worst)}</span></div>
+            <div className={`why ${r.short ? 'spare' : ''}`}><GuestIcon kind={worst} who={b.def.theme} /><span><b>{nameOf(worst, b.def.theme)}漏了 {b.leaks[worst]} 位</b>{cure(worst)}</span></div>
           )}
           {r.unlock && <NewShelf kind={r.unlock} swap={swap} />}
+          {fresh.map((id) => <NewCard key={id} id={id} />)}
+          {gem && <div className="news gift card-in"><Badge id="spark" tone="gem" /><span><b>往后能合出璀璨了</b>两件一样的黄金，还能再合一次</span></div>}
           {mode === 'daily' ? (
             <p className="news got"><Icon id="ticket" />+{r.tickets} 张升级券{r.streak && <small>里头 {r.streak.tickets} 张是{r.streak.days > 1 ? `连打第 ${r.streak.days} 天` : '头一天'}的</small>}</p>
           ) : <Facts b={b} tickets={r.tickets} />}
@@ -93,7 +107,7 @@ export function ResultSheet({ b }: { b: Battle }) {
           {gift && <RescueSlot b={b} gift={gift} fit={fit} swap={swap} />}
           {r.boons.length > 0 && (
             <>
-              <h3>挑个帮手，马上再来{r.help > 0 && <small>开局另多 ¥{r.help}</small>}</h3>
+              <h3>挑个帮手，马上再来{r.help > 0 && <small>开局另多 ¥{r.help}{lend ? `，借一件旗舰${KINDS[lend].name}` : ''}</small>}</h3>
               <div className="boons">
                 {r.boons.map((id) => (
                   <button key={id} onClick={tap(() => retry(id))}>
@@ -105,13 +119,20 @@ export function ResultSheet({ b }: { b: Battle }) {
               </div>
             </>
           )}
-          {ahead && <p className="ahead">{ahead.guest ? <GuestIcon kind={ahead.guest} /> : <Icon id="door" />}<b>{ahead.text}</b></p>}
+          {ahead && <p className="ahead">{ahead.guest ? <GuestIcon kind={ahead.guest} who={ahead.who} /> : <Icon id="door" />}<b>{ahead.text}</b></p>}
+          {more > 0 && (
+            <button className="again-hard" onClick={tap(() => startLevel(more, true))}>
+              <Crown on={false} />
+              <span><b>{hard ? '下一关也打难一档' : '难一档再来'}</b>{twistOf(more)?.desc}</span>
+              <Icon id="right" />
+            </button>
+          )}
           <div className="btns">
             <button className="btn" onClick={() => { if (open) toMenu(); }}>首页</button>
             {next ? (
               <>
-                {r.stars < 3 && <button className="btn" onClick={tap(() => retry())}>再来一次</button>}
-                <button className="btn go big wide nudge" onClick={tap(() => start('level', level + 1))}>下一关</button>
+                {!hard && r.stars < 3 && <button className="btn" onClick={tap(() => retry())}>再来一次</button>}
+                <button className="btn go big wide nudge" onClick={tap(() => startLevel(level + 1))}>下一关</button>
               </>
             ) : r.boons.length > 0 ? (
               <button className="btn wide" onClick={tap(() => retry())}>不用帮手，再来一局</button>
@@ -124,6 +145,28 @@ export function ResultSheet({ b }: { b: Battle }) {
 }
 
 type Swap = ReturnType<typeof useSwap>;
+
+/** 难一档过了：一顶大皇冠落下来，底下说一共攒了几顶、守的是哪条规矩 */
+function CrownMoment({ b, first }: { b: Battle; first: boolean }) {
+  const twist = twistIn(b);
+  return (
+    <div className="crown-moment">
+      <Crown on pop />
+      <b>皇冠 {totalCrowns()}/{LEVELS.length}</b>
+      {twist && <span>{first ? `「${twist.name}」难不倒你` : '皇冠早挂上了，这回又守住了'}</span>}
+    </div>
+  );
+}
+
+/** 新开的本事、冒险牌：是什么、干什么用，一行 */
+function NewCard({ id }: { id: PerkId | RiskId }) {
+  return (
+    <div className="news gift card-in">
+      {isRisk(id) ? <Badge id={RISK_FACE[id]} tone="coin" /> : <PerkMark id={id} />}
+      <span><b>{isRisk(id) ? `新冒险牌：${RISKS[id].name}` : `新本事：${PERKS[id].name}`}</b>{isRisk(id) ? RISKS[id].gain : PERKS[id].desc}</span>
+    </div>
+  );
+}
 
 /** 新货架到手：说它治谁、换下谁，点一下就带上。位子还空着的，规则已经自动带上了 */
 function NewShelf({ kind, swap }: { kind: KindId; swap: Swap }) {
@@ -144,7 +187,7 @@ function SwapRow({ fit, swap }: { fit: Fit; swap: Swap }) {
   return (
     <div className="near swap-row">
       <Thumb kind={fit.bring} tier={3} />
-      <span>{on ? `${name}带上了，再来` : `带上${name}治${GUESTS[fit.guest].name}，换下${outName}`}</span>
+      <span>{on ? `${name}带上了，再来` : `带上${name}治${nameOf(fit.guest, fit.theme)}，换下${outName}`}</span>
       {out && <SwapButton on={on} flip={flip} />}
     </div>
   );
@@ -159,7 +202,7 @@ function RescueSlot({ b, gift, fit, swap }: { b: Battle; gift: KindId; fit: Fit 
       <span><b>街坊都来帮你</b>开局白送一件黄金{KINDS[gift].name}，点一下就变身</span>
       {fit ? (
         <div className="fit">
-          <span>{on ? `${KINDS[fit.bring].name}带上了，再来` : `${GUESTS[fit.guest].name}难缠，带上${KINDS[fit.bring].name}，换下${outName}`}</span>
+          <span>{on ? `${KINDS[fit.bring].name}带上了，再来` : `${nameOf(fit.guest, fit.theme)}难缠，带上${KINDS[fit.bring].name}，换下${outName}`}</span>
           {out && <SwapButton on={on} flip={flip} />}
         </div>
       ) : <div className="fit"><span>{b.def.hint}</span></div>}
@@ -167,23 +210,30 @@ function RescueSlot({ b, gift, fit, swap }: { b: Battle; gift: KindId; fit: Fit 
   );
 }
 
-/** 每日挑战的成绩单：一张截图就说得清 */
+/** 每日挑战的成绩单：一张截图就说得清——哪天、撑过几波、靠什么货架和本事、倒在谁手里 */
 function DailyCard({ b, r }: { b: Battle; r: Result }) {
   const done = Math.max(0, r.wave - 1);
-  const days = getSave().daily.streak;
   // 接着打完的可能是前几天的那局
   const day = b.seed === dailySeed() ? '今天' : '那天';
+  const top = heroes(b);
+  const perks = [...new Set(b.perks)];
   return (
     <section className="daily">
       <header><b>润达便利店 · 每日挑战</b><span>{Math.floor(b.seed / 100) % 100} 月 {b.seed % 100} 日</span></header>
       <h2>撑过 <strong>{done}</strong> 波{r.record && <em>新纪录</em>}</h2>
-      <div className="daily-deck">{b.deck.map((k) => <span key={k}><Thumb kind={k} tier={3} />{KINDS[k].name}</span>)}</div>
+      {top.length > 0 && (
+        <div className={`stand n${top.length}`}>
+          {top.map((h, i) => <span key={i}><Thumb {...h} /><b>{h.sig ? SIGS[h.kind].name : `${TIER_NAME[h.tier - 1]}${KINDS[h.kind].name}`}</b></span>)}
+        </div>
+      )}
+      {perks.length > 0 && <p className="build">{perks.slice(0, 4).map((p) => <b key={p}>{PERKS[p].name}</b>)}{perks.length > 4 && <b>+{perks.length - 4}</b>}</p>}
+      <p className="line">{dailyLine(b)}</p>
       <div className="tally">
-        <span><b>{days}</b>连打天数</span>
-        <span><b>{Math.max(done, r.best)}</b>{day}最好</span>
         <span><b>×{b.bestStreak}</b>最长连招</span>
+        <span><b>{Math.max(done, r.best)} 波</b>{day}最好</span>
+        <span><b>{getSave().daily.streak} 天</b>连着打</span>
       </div>
-      <p>{day}人人同一家店、同四种货架</p>
+      <footer>{day}人人同一家店，你能撑几波？</footer>
     </section>
   );
 }
@@ -213,7 +263,7 @@ function Train({ up }: { up: KindId }) {
   return (
     <div className="near train">
       <Thumb kind={up} tier={3} />
-      <span>{KINDS[up].name}练一级，卖力 +{Math.round(RANK_POWER * 100)}%</span>
+      <span>{KINDS[up].name}练一级，卖得快 {Math.round(RANK_POWER * 100)}%</span>
       <button className="claim" onClick={() => { if (rankUp(up)) sfx.upgrade(2); }}><Icon id="ticket" />{rankPrice(getSave().ranks[up] ?? 0)} 张</button>
     </div>
   );

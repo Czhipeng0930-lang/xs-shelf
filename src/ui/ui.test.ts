@@ -8,6 +8,7 @@ import { BOONS, RISK_IDS } from '../game/perks';
 import { getSave, patchSave, reloadSave } from '../game/save';
 import { dailySeed } from '../game/rng';
 import { deckNow, savedRun, useStore } from '../game/store';
+import { bossCard } from './codex';
 import { aheadOf, cureOf, dropFor, hintOf } from './hints';
 import { TopBar } from './Hud';
 import { Menu } from './Menu';
@@ -96,7 +97,7 @@ describe('界面', () => {
     b.leaks = { boss: 1, fast: 2 };
     b.lastLeak = { kind: 'boss', short: 0.08 };
     const plea = words(createElement(PleaSheet, { b }));
-    expect(plea).toContain('大老板只差 8% 就买够了');
+    expect(plea).toContain(`${bossCard('corner').name}只差 8% 就买够了`);
     // 求情页和结算页数波数的办法一样
     expect(plea).toContain('还差 2 波过关');
     expect(plea).toContain('把刚走的几位劝回来');
@@ -158,18 +159,24 @@ describe('界面', () => {
     expect(s).toContain('推车客难缠，带上仓储架');
   });
 
-  it('每日成绩单：撑过几波、连打几天、带了什么、今天最好', () => {
+  it('每日成绩单：哪天、撑过几波、靠什么货架和本事、倒在谁手里', () => {
     useStore.getState().start('daily');
     const b = useStore.getState().battle!;
     b.wave = 13;
     b.served = 40;
     b.bestStreak = 22;
+    b.bays = b.bays.map((_, i) => (i > 1 ? null : { id: i, kind: b.deck[i], tier: i ? 3 : 4, paid: 20, cool: 0, stun: 0, hot: 0, sold: 0, hits: 0, sig: false }));
+    b.perks = ['heart', 'fever', 'fever', 'lucky', 'jump', 'crit'];
+    b.lastLeak = { kind: 'cart', short: 0.3 };
     b.phase = 'lost';
     useStore.getState().finish();
     const s = words(createElement(ResultSheet, { b }));
-    expect(s).toMatch(/撑过 12 波/);
-    expect(s).toMatch(/1 连打天数 12 今天最好 ×22 最长连招/);
-    for (const k of b.deck) expect(s).toContain(KINDS[k].name);
+    expect(s).toMatch(/\d+ 月 \d+ 日 撑过 12 波/);
+    expect(s).toMatch(/×22 最长连招 12 波 今天最好 1 天 连着打/);
+    expect(s).toContain(`黄金${KINDS[b.deck[0]].name} 旗舰${KINDS[b.deck[1]].name} 好评返场 大促加时 厂家直供 神来之手 +1`);
+    expect(s).toContain(`全靠黄金${KINDS[b.deck[0]].name}撑场，最后没留住推车客`);
+    // 不编别人的成绩
+    expect(s).not.toMatch(/排名|名次|击败|超过.*%/);
   });
 
   it('连挑两项：第二张写着再挑一项', () => {
@@ -297,6 +304,7 @@ describe('换货架', () => {
   });
   it('下一关有什么，每一关都说得出来，最后一关没有下一关', () => {
     for (let i = 1; i < 20; i++) expect(aheadOf(i)!.text.length).toBeLessThanOrEqual(18);
+    expect(aheadOf(4)!.text).toContain(`${bossCard('corner').name}上门`);
     expect(aheadOf(5)!.text).toContain('社区生鲜店');
     expect(aheadOf(20)).toBeNull();
   });
@@ -358,7 +366,7 @@ describe('小字和规则对得上', () => {
     expect(b.perks).toEqual([]);
   });
   it('写死在句子里的数，和规则一致', () => {
-    expect(RULES.feverRate).toBe(3); // 全店三倍出货
+    expect(RULES.feverRate).toBe(3); // 全店卖得快三倍
     const b = open(5);
     b.phase = 'won';
     b.hearts = b.heartsMax - 1;

@@ -1,12 +1,15 @@
 import { useEffect } from 'react';
 import { sfx } from '../audio/sfx';
 import { RULES, type Battle } from '../game/battle';
-import { GUESTS, KINDS, MAX_TIER, SIGS, TIER_NAME, type GuestKind } from '../game/kinds';
+import { GUESTS, KINDS, SIGS, TIER_NAME, type GuestKind } from '../game/kinds';
 import { bossSoon } from '../game/coach';
+import { getSave } from '../game/save';
 import { coachOf, markSeen, newcomerOf, orderOpen, useStore } from '../game/store';
 import { pressCard } from '../stage/bridge';
 import { GuestIcon, Thumb, useBeat } from './bits';
-import { Coin, Icon } from './icons';
+import { bossCard } from './codex';
+import { GEM_FROM, twistIn } from './coming';
+import { Coin, Crown, Icon } from './icons';
 
 /** 厂家来了：别的都先放一放 */
 const GIFT_FIRST = '先点一件货架，升一级';
@@ -35,7 +38,7 @@ export function Panel({ b }: { b: Battle }) {
       <div className="cards">
         {b.offers.map((o, i) => {
           const price = b.priceOf(o);
-          const twin = o.tier < MAX_TIER && b.bays.some((s) => s && s.kind === o.kind && s.tier === o.tier);
+          const twin = o.tier < b.maxTier && b.bays.some((s) => s && s.kind === o.kind && s.tier === o.tier);
           const poor = b.coins < price;
           // 专属本事到手了，还没变身：这种货架一件都别错过
           const sig = b.has(o.kind) > 0 && !b.bays.some((s) => s?.sig && s.kind === o.kind);
@@ -82,7 +85,7 @@ export function Panel({ b }: { b: Battle }) {
           }}
         >
           <u style={{ transform: `scaleX(${live ? Math.min(1, b.feverT / b.feverLong) : charge})` }} />
-          <span>{live ? '大促中' : '大促'}<small>{live ? '全店三倍出货' : ready ? bossSoon(b) ? '留给大老板' : b.saleNow ? '正是时候，点我' : '等人多了再放' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
+          <span>{live ? '大促中' : '大促'}<small>{live ? '全店卖得快三倍' : ready ? bossSoon(b) ? '留给老板' : b.saleNow ? '正是时候，点我' : '等人多了再放' : `攒了 ${Math.floor(charge * 100)}%`}</small></span>
         </button>
         <CallButton b={b} />
       </div>
@@ -137,6 +140,8 @@ function useLearned(b: Battle) {
       if (useStore.getState().speed === 2) markSeen('fast');
       if (b.merges > 0) markSeen('merge');
       if (b.wave > 0) markSeen('call');
+      // 开了门，“能合出璀璨了”就算看过
+      if (b.wave > 0 && mode === 'level' && level >= GEM_FROM) markSeen('gem');
       if (b.stats.tips > 0) markSeen('tips');
       if (b.stats.orders > 0 && orderOpen(level, mode)) markSeen('order');
       if (b.parcels.opened > 0) markSeen('parcel');
@@ -147,13 +152,33 @@ function useLearned(b: Battle) {
   }, [b]);
 }
 
-/** 这一波有没打过照面的顾客，开门时介绍一下 */
+/** 还没开门的时候，这一局有什么不一样先说一句：难一档的规矩 > 头一回能合出璀璨 */
+function Preface({ b }: { b: Battle }) {
+  const level = useStore((s) => s.level);
+  const mode = useStore((s) => s.mode);
+  const twist = twistIn(b);
+  if (twist) return <div className="newcomer n-hard" role="status"><Crown on /><div><b>难一档 · {twist.name}</b><span>{twist.desc}</span></div></div>;
+  if (mode !== 'level' || level !== GEM_FROM || getSave().seen.includes('gem')) return null;
+  return <div className="newcomer n-gem" role="status"><Icon id="spark" /><div><b>能合出璀璨了</b><span>两件一样的黄金，还能再合一次</span></div></div>;
+}
+
+/** 这一波有没打过照面的顾客，开门时介绍一下；老板多说一句怎么应付 */
 export function Newcomer({ b }: { b: Battle }) {
   useBeat(150);
   const level = useStore((s) => s.level);
   const mode = useStore((s) => s.mode);
+  if (b.wave === 0) return <Preface b={b} />;
   const kind = newcomerOf(b, level, mode);
   if (!kind) return null;
+  if (kind === 'boss') {
+    const c = bossCard(b.def.theme);
+    return (
+      <div className="newcomer n-boss" role="status">
+        <GuestIcon kind="boss" who={b.def.theme} />
+        <div><b>{c.name}要来了</b><span>{c.text}</span><span className="how">{c.answer}</span></div>
+      </div>
+    );
+  }
   return (
     <div className={`newcomer n-${kind}`} role="status">
       <GuestIcon kind={kind} />

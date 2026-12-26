@@ -1,20 +1,27 @@
 import { useState, type ReactNode } from 'react';
 import { sfx } from '../audio/sfx';
 import { RANK_POWER } from '../game/battle';
-import { KIND_IDS, KINDS, SIGS, TIER_NAME, type KindId, type Tier } from '../game/kinds';
-import { PERKS } from '../game/perks';
-import { canUse, getSave, patchSave, RANK_MAX, rankPrice } from '../game/save';
+import { GUESTS, KIND_IDS, KINDS, SIGS, TIER_NAME, type GuestKind, type KindId, type Tier } from '../game/kinds';
+import { LEVELS, SHOP_NAME } from '../game/levels';
+import { PERK_IDS, PERKS, RISK_IDS, RISKS } from '../game/perks';
+import { canUse, getSave, patchSave, RANK_MAX, rankPrice, reached } from '../game/save';
 import { deckNow, useStore } from '../game/store';
-import { MoreBody, Thumb } from './bits';
-import { Icon } from './icons';
+import { GuestIcon, MoreBody, Thumb } from './bits';
+import { ANSWER, bossCard, bossSeen, guestSeen, perkSeen, THEMES, twists } from './codex';
+import { perkFrom, perkOpen, riskFrom, riskOpen, totalCrowns } from './coming';
+import { RISK_FACE } from './hints';
+import { Badge, Crown, Icon } from './icons';
+import { PerkMark } from './Sheets';
 
 /** 首页上翻出来的一页：标题和关掉的按钮不动，中间能滚 */
-function Page({ title, note, close, children, foot }: { title: string; note?: ReactNode; close: () => void; children: ReactNode; foot?: ReactNode }) {
+function Page({ title, note, bar, at, close, children, foot }: { title: string; note?: ReactNode; bar?: ReactNode; at?: string; close: () => void; children: ReactNode; foot?: ReactNode }) {
   return (
     <div className="veil shelves" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="sheet">
         <div className="head"><h2>{title}{note && <small>{note}</small>}</h2><button className="shut" onClick={close} aria-label="关掉"><Icon id="close" /></button></div>
-        <MoreBody>{children}</MoreBody>
+        {bar}
+        {/* 换一页就从头看 */}
+        <MoreBody key={at}>{children}</MoreBody>
         {foot && <div className="foot">{foot}</div>}
       </div>
     </div>
@@ -94,34 +101,138 @@ export function Shelves({ close }: { close: () => void }) {
   );
 }
 
-/** 图鉴：八种货架各到过几级，变过身没有 */
-export function Dex({ close }: { close: () => void }) {
+type Tab = 'shelf' | 'perk' | 'guest';
+const TABS: [Tab, string][] = [['shelf', '货架'], ['perk', '本事'], ['guest', '顾客']];
+
+/** 图鉴：货架到过几级、变过身没有；碰上过哪些本事；见过哪些顾客、怎么应付。没见过的是剪影 */
+export function Dex({ close, first = 'shelf' }: { close: () => void; first?: Tab }) {
+  const [tab, setTab] = useState<Tab>(first);
   const { dex } = getSave();
-  const sigs = KIND_IDS.filter((k) => dex[k]?.sig).length;
+  const cards = [...PERK_IDS, ...RISK_IDS];
+  const note = tab === 'shelf' ? `变过身 ${KIND_IDS.filter((k) => dex[k]?.sig).length}/${KIND_IDS.length}`
+    : tab === 'perk' ? `碰上过 ${cards.filter(perkSeen).length}/${cards.length}`
+    : `见过 ${GUEST_IDS.filter(guestSeen).length + THEMES.filter(bossSeen).length}/${GUEST_IDS.length + THEMES.length}`;
   return (
-    <Page title="货架图鉴" note={`变过身 ${sigs}/${KIND_IDS.length}`} close={close}>
-      <div className="dex">
-        {KIND_IDS.map((k) => {
-          const d = KINDS[k];
-          const got = dex[k];
-          const tier = Math.max(1, Math.min(5, got?.tier ?? 1)) as Tier;
+    <Page title="图鉴" note={note} close={close} at={tab} bar={(
+      <div className="tabs" role="tablist">
+        {TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => { sfx.tap(); setTab(id); }}>{name}</button>)}
+      </div>
+    )}>
+      {tab === 'shelf' ? <ShelfDex /> : tab === 'perk' ? <PerkDex /> : <GuestDex />}
+    </Page>
+  );
+}
+
+function ShelfDex() {
+  const { dex } = getSave();
+  return (
+    <div className="dex">
+      {KIND_IDS.map((k) => {
+        const d = KINDS[k];
+        const got = dex[k];
+        const tier = Math.max(1, Math.min(5, got?.tier ?? 1)) as Tier;
+        return (
+          <div key={k}>
+            <Thumb kind={k} tier={tier} shade={!got} />
+            <span className="what">
+              <b>{got || canUse(k) ? d.name : '还没见过'}<em>{got ? TIER_NAME[tier - 1] : canUse(k) ? '还没摆过' : `第 ${d.from} 关`}</em></b>
+              <span className="rungs" aria-hidden="true">{TIER_NAME.map((n, i) => <i key={n} className={got && i < tier ? 'on' : ''} />)}</span>
+              <span>{d.role}</span>
+            </span>
+            <span className={`sig-slot ${got?.sig ? 'got' : ''}`}>
+              <Thumb kind={k} tier={3} sig shade={!got?.sig} />
+              <b>{got?.sig ? SIGS[k].name : '变身？'}</b>
+            </span>
+            <p>{got?.sig ? SIGS[k].desc : `合到旗舰，再挑到“${PERKS[k].name}”就能变`}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 没碰上过的只露个影子，说清楚什么时候才有 */
+const later = (from: number, open = from <= reached()) => (!open ? `过了第 ${from - 1} 关才有` : '还没碰上');
+
+function PerkDex() {
+  const rules = twists();
+  // 见过的排前面，后面才开的排最后
+  const order = (seen: boolean, from: number) => (seen ? 0 : from);
+  const perks = [...PERK_IDS].sort((x, y) => order(perkSeen(x), perkFrom(x)) - order(perkSeen(y), perkFrom(y)));
+  return (
+    <>
+      <h3>本事</h3>
+      <div className="cards-dex">
+        {perks.map((p) => {
+          const seen = perkSeen(p);
+          const { kind } = PERKS[p];
           return (
-            <div key={k}>
-              <Thumb kind={k} tier={tier} shade={!got} />
-              <span className="what">
-                <b>{got || canUse(k) ? d.name : '还没见过'}<em>{got ? TIER_NAME[tier - 1] : canUse(k) ? '还没摆过' : `第 ${d.from} 关`}</em></b>
-                <span className="rungs" aria-hidden="true">{TIER_NAME.map((n, i) => <i key={n} className={got && i < tier ? 'on' : ''} />)}</span>
-                <span>{d.role}</span>
-              </span>
-              <span className={`sig-slot ${got?.sig ? 'got' : ''}`}>
-                <Thumb kind={k} tier={3} sig shade={!got?.sig} />
-                <b>{got?.sig ? SIGS[k].name : '变身？'}</b>
-              </span>
-              <p>{got?.sig ? SIGS[k].desc : `合到旗舰，再挑到“${PERKS[k].name}”就能变`}</p>
+            <div key={p} className={seen ? '' : 'dark'}>
+              {seen || !kind ? <PerkMark id={p} /> : <Thumb kind={kind} tier={3} shade />}
+              <span><b>{seen ? PERKS[p].name : '？？？'}</b>{seen ? PERKS[p].desc : kind ? later(KINDS[kind].from) : later(perkFrom(p), perkOpen(p))}</span>
             </div>
           );
         })}
       </div>
-    </Page>
+      <h3>冒险牌</h3>
+      <div className="cards-dex">
+        {RISK_IDS.map((r) => {
+          const seen = perkSeen(r);
+          return (
+            <div key={r} className={seen ? '' : 'dark'}>
+              <Badge id={RISK_FACE[r]} tone="coin" />
+              <span><b>{seen ? RISKS[r].name : '？？？'}</b>{seen ? `得：${RISKS[r].gain}。赔：${RISKS[r].cost}` : later(riskFrom(r), riskOpen(r))}</span>
+            </div>
+          );
+        })}
+      </div>
+      {rules.length > 0 && (
+        <>
+          <h3>难一档的规矩<small>{totalCrowns()} 顶皇冠</small></h3>
+          <div className="cards-dex">
+            {rules.map((t) => (
+              <div key={t.id} className={t.open ? '' : 'dark'}>
+                <span className="crown-box"><Crown on={t.crowns > 0} /></span>
+                <span><b>{t.open ? t.name : '？？？'}</b>{t.open ? `${t.desc}（第 ${t.levels.join('、')} 关）` : `过了第 ${t.levels[0]} 关就能打`}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+const GUEST_IDS = (Object.keys(GUESTS) as GuestKind[]).filter((k) => k !== 'boss');
+
+function GuestDex() {
+  return (
+    <>
+      <h3>顾客</h3>
+      <div className="cards-dex guests">
+        {GUEST_IDS.map((k) => {
+          const seen = guestSeen(k);
+          return (
+            <div key={k} className={seen ? '' : 'dark'}>
+              <GuestIcon kind={k} shade={!seen} />
+              <span><b>{seen ? GUESTS[k].name : '？？？'}</b>{seen ? <>{GUESTS[k].tip}<em>{ANSWER[k]}</em></> : `第 ${LEVELS.find((l) => l.cast.includes(k))?.id} 关会来`}</span>
+            </div>
+          );
+        })}
+      </div>
+      <h3>四家店的老板</h3>
+      <div className="cards-dex guests">
+        {THEMES.map((t) => {
+          const seen = bossSeen(t);
+          const c = bossCard(t);
+          return (
+            <div key={t} className={seen ? '' : 'dark'}>
+              <GuestIcon kind="boss" who={t} shade={!seen} />
+              <span><b>{seen ? c.name : '？？？'}</b>{seen ? <>{c.text}<em>{c.answer}</em></> : `${SHOP_NAME[t]}的老板`}</span>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

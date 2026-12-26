@@ -3,7 +3,7 @@ import type { WebGLRenderer } from 'three';
 import { sfx } from '../audio/sfx';
 import type { Battle, BattleEvent, Guest, Phase } from '../game/battle';
 import { act } from '../game/bots';
-import { KINDS, SIGS, TIER_NAME, type Tier } from '../game/kinds';
+import { BOSSES, KINDS, SIGS, TIER_NAME, type Tier } from '../game/kinds';
 import { RISKS } from '../game/perks';
 import { createRng } from '../game/rng';
 import { decorNow } from '../game/save';
@@ -11,7 +11,7 @@ import { coachOf, demoBattle, markSeen, useStore } from '../game/store';
 import { ShopView, type Hold } from '../three/view';
 import { LAND } from '../three/parcel';
 import { setCardHandler, setView, type CardDrag } from './bridge';
-import { bossName, bossNote, canUnpack, freeMerges, isHard, maxTierOf, primeText, trickOf, trickWord, unpackTo, type Trick } from './coming';
+import { bossNote, freeMerges, primeText, trickWord, type Trick } from './coming';
 import { between, COIN_PX, grabOf, isTap, overOf, parcelHit, SLOP, stale, TAP_PX, type Grab } from './gesture';
 import { Overlay } from './overlay';
 import { lean, Rig } from './rig';
@@ -223,7 +223,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       view.hush = 0;
       sfx.alarm(b.def.theme);
       view.bossFx(g);
-      overlay.say({ text: `${bossName(b.def.theme)}来了！`, cls: 'star', hold: 2, prio: 3 });
+      overlay.say({ text: `${BOSSES[b.def.theme].name}来了！`, cls: 'star', hold: 2, prio: 3 });
       navigator.vibrate?.([30, 40, 60]);
     }
   };
@@ -232,7 +232,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     view.trickFx(t);
     if (!loud) return;
     sfx.trick(t.who);
-    overlay.say({ text: `${bossName(t.who)}${trickWord(t)}`, cls: 'trick', hold: 1.9, prio: 2 });
+    overlay.say({ text: `${BOSSES[t.who].name}${trickWord(t)}`, cls: 'trick', hold: 1.9, prio: 2 });
     navigator.vibrate?.([15, 30, 15]);
     if (t.coins) for (let i = 0; i < 6; i++) view.coinFrom(cash.x, cash.y, t, i * 0.06);
   };
@@ -247,7 +247,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     view.mergeFx(bay, tier, free ? 'free' : grand ? 'grand' : 'plain');
     if (!loud) return;
     const b = useStore.getState().battle;
-    const top = !!b && tier >= maxTierOf(b);
+    const top = !!b && tier >= b.maxTier;
     const at = view.topOf(bay);
     if (free) {
       overlay.float(`升到${TIER_NAME[tier - 1]}`, view.faceOf(bay), 'gold', 1);
@@ -305,9 +305,9 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     way = 0;
     for (const e of list) if (e.kind === 'unpack') onComing(e, loud);
     // 贴封条后面跟着一条“弄乱了”，同一件事不说两遍
-    const taped = new Set(list.map((e) => trickOf(e)?.bay));
+    const taped = new Set(list.map((e) => (e.kind === 'trick' ? e.bay : undefined)));
     for (const e of list) {
-      const t = trickOf(e);
+      const t = e.kind === 'trick' ? e : null;
       if (t) onTrick(t, loud);
       else if (e.kind !== 'unpack' && !(e.kind === 'stun' && taped.has(e.bay)) && !onComing(e, loud)) onEvent(e, b, loud);
     }
@@ -560,7 +560,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       }
       rest = hoarse;
     }
-    view.setHard(!!b && isHard(s));
+    view.setHard(!!b && (s.hard && s.mode === 'level'));
     if (playing && b) {
       view.setBattle(b);
       if (!s.paused && !tempo.held) for (let n = stepper.take(dt * pace, s.speed); n > 0; n--) b.update(STEP);
@@ -770,7 +770,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     const at = view.floorAt(p.x, p.y - LIFT);
     const near = overOf(d.far, null, p.y > panelTop ? null : view.nearBay(at));
     const s = near === null ? null : b.bays[near];
-    const over = near !== null && canUnpack(b, near) ? near : null;
+    const over = near !== null && b.canUnpack(near) ? near : null;
     if (over !== null && over !== d.over) navigator.vibrate?.(8);
     d.from = near ?? -1;
     d.over = over;
@@ -839,12 +839,12 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     if (d.grab === 'parcel') {
       // 明明放到了亮着的货架上，动作再快也听他的
       if (!d.live || d.far <= TAP_PX || (tap && d.over === null)) {
-        if (!unpackTo(b)) sfx.no();
+        if (!b.unpack()) sfx.no();
       } else if (d.over !== null) {
-        if (!unpackTo(b, d.over)) sfx.no();
+        if (!b.unpack(d.over)) sfx.no();
       } else if (d.from >= 0 && b.bays[d.from]) {
         sfx.no();
-        showToast(b.bays.some((_, i) => canUnpack(b, i)) ? '放到亮着的货架上' : '没有能升的了，点一下箱子换钱');
+        showToast(b.bays.some((_, i) => b.canUnpack(i)) ? '放到亮着的货架上' : '没有能升的了，点一下箱子换钱');
       }
       return;
     }

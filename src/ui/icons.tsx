@@ -50,7 +50,7 @@ export function Icon({ id }: { id: IconId }) {
 }
 
 /** 彩色小方块里一个白图标：本事、帮手、冒险都用它 */
-export type Tone = 'coin' | 'hot' | 'shop' | 'guest' | 'love';
+export type Tone = 'coin' | 'hot' | 'shop' | 'guest' | 'love' | 'gem';
 export function Badge({ id, tone }: { id: IconId; tone: Tone }) {
   return <span className={`badge b-${tone}`}><Icon id={id} /></span>;
 }
@@ -59,6 +59,16 @@ export function Star({ on, pop = false }: { on: boolean; pop?: boolean }) {
   return (
     <svg viewBox="0 0 32 32" className={`star ${on ? 'on' : ''} ${pop ? 'pop' : ''}`} aria-hidden="true">
       <path d="m16 2.5 4.1 8.7 9.5 1.2-7 6.5 1.9 9.4L16 23.6l-8.5 4.7 1.9-9.4-7-6.5 9.5-1.2z" />
+    </svg>
+  );
+}
+
+/** 难一档的皇冠：得了是金的，没得是个空壳 */
+export function Crown({ on, pop = false }: { on: boolean; pop?: boolean }) {
+  return (
+    <svg viewBox="0 0 32 28" className={`crown ${on ? 'on' : ''} ${pop ? 'pop' : ''}`} aria-hidden="true">
+      <path d="M5 23.500 2.500 8.500 10 14l6-10.500L22 14l7.500-5.500L27 23.500z" />
+      <path className="band" d="M6 21h20" />
     </svg>
   );
 }

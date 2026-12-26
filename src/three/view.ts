@@ -4,7 +4,7 @@ import { GUESTS, KINDS, type KindId, type Tier } from '../game/kinds';
 import type { LevelDef, Theme } from '../game/levels';
 import { along, bayCenter } from '../game/maps';
 import type { FixtureTypeId } from '../game/types';
-import { canUnpack, maxTierOf, shoutTip, type Trick } from '../stage/coming';
+import type { Trick } from '../stage/coming';
 import { makeAtlas, type Atlas, type MakeCanvas } from './atlas';
 import { Bars } from './bars';
 import { BOSS_LOOKS } from './bosses';
@@ -660,7 +660,7 @@ export class ShopView {
       return;
     }
     const n = this.nodes.get(bay);
-    if (n && tier >= maxTierOf(this.battle!)) n.stamp = 0.5;
+    if (n && tier >= this.battle!.maxTier) n.stamp = 0.5;
     const grand = scale === 'grand';
     this.fx.burst(p.x, 0.8, p.z, grand ? [0, 0, 22, 34, 58, 84][tier] : [0, 0, 20, 26, 30, 36][tier], colors, tier >= 4 ? (grand ? 1.5 : 1.25) : 1.1, tier >= 4 ? 'star' : 'spark');
     this.ringWave(grand ? 'rays' : 'zone', p.x, p.z, grand ? [0, 0, 2.6, 3.2, 4.6, 5.6][tier] : [0, 0, 2.6, 3, 3.4, 3.8][tier], colors[0], grand ? 0.7 : 0.4);
@@ -1021,7 +1021,7 @@ export class ShopView {
     this.call.t -= dt;
     if (this.call.t > 0) return;
     this.call.t = 0.3;
-    this.call.bay = b.phase === 'wave' && !b.over && b.shoutT <= 0 && !this.hold && shoutTip(b) ? this.loudest() : -1;
+    this.call.bay = b.phase === 'wave' && !b.over && b.shoutT <= 0 && !this.hold && b.shoutTip ? this.loudest() : -1;
   }
 
   /** 现在喊哪件最值：身边等着的人越多、本来就越能卖的越该喊 */
@@ -1106,7 +1106,7 @@ export class ShopView {
     const b = this.battle!;
     const h = this.hold;
     const pads: Parameters<Lane['update']>[2] = [];
-    const top = maxTierOf(b);
+    const top = b.maxTier;
     b.bays.forEach((s, i) => {
       const twin = !!h && !!s && i !== h.from && s.kind === h.kind && s.tier === h.tier && s.tier < top;
       if (!b.rented[i]) pads.push({ bay: i, look: 'locked' });
@@ -1125,7 +1125,7 @@ export class ShopView {
       if (h?.from === n.bay) continue;
       if (n.tier < 4) shade.push({ x: n.x, z: n.z, w: n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.15 : 1.9, d: 0.9 });
       const s = b.bays[n.bay]!;
-      const twin = gift ? canUnpack(b, n.bay) : h ? s.kind === h.kind && s.tier === h.tier && s.tier < top : b.phase === 'gift' ? s.tier < top : b.twins(n.bay).length > 0;
+      const twin = gift ? b.canUnpack(n.bay) : h ? s.kind === h.kind && s.tier === h.tier && s.tier < top : b.phase === 'gift' ? s.tier < top : b.twins(n.bay).length > 0;
       if (s.stun > 0 && !gift) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'mess' });
       else if (twin && (pair.length === 0 || pair.includes(n.bay))) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'pair' });
       else if (twin && this.busy < 0.5) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'also' });
@@ -1152,7 +1152,7 @@ export class ShopView {
         g.add('rays', n.x, n.z, 3.3 + beat * 0.5, 3.3 + beat * 0.5, '#ffb300', 0.75, -this.t * 0.8);
         g.add('frame', n.x, n.z, 2.3 + beat * 0.28, 1.35 + beat * 0.28, '#ff9d00', 0.95);
       }
-      if (this.gift && canUnpack(b, n.bay)) {
+      if (this.gift && b.canUnpack(n.bay)) {
         const on = this.gift.over === n.bay;
         const beat = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(this.t * (on ? 12 : 6));
         if (on) g.add('rays', n.x, n.z, 3.6, 3.6, '#ffd23f', 0.9, this.t);
@@ -1419,7 +1419,7 @@ export class ShopView {
     this.animateSeals(b, dt);
     // 合到头的：招牌角上一块“顶级”
     for (const n of this.nodes.values()) {
-      if (n.tier < maxTierOf(b) || !n.group.visible) continue;
+      if (n.tier < b.maxTier || !n.group.visible) continue;
       n.stamp = Math.max(0, n.stamp - dt);
       const wide = n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 0.5 : 0.82;
       const h = n.model.height * n.fit[1];

@@ -490,6 +490,66 @@ u {
   width: 20px;
   height: 20px;
 }
+/* 难一档：深棕底、金字、皇冠，到哪儿都是这一身 */
+.crown {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 18px;
+}
+.crown path {
+  fill: #f4e8cc;
+  stroke: #a08a58;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.crown .band {
+  fill: none;
+}
+.crown.on path {
+  fill: var(--gold);
+  stroke: #8f5200;
+}
+.crown.pop {
+  animation: pop 0.7s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+.wave.hard {
+  background: #3a260c;
+}
+.wave .crown {
+  width: 18px;
+  height: 16px;
+}
+/* 规矩名叠在波数底下，牌子不比平常宽，后面的吆喝和倍速不会被挤走 */
+.wave .stack {
+  display: grid;
+  line-height: 14px;
+}
+.wave .stack b {
+  font-size: 13px;
+}
+.wave .rule {
+  color: #ffd45a;
+  font-size: 12px;
+  font-weight: 800;
+}
+.sheet .twist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 7px;
+  padding: 6px 12px;
+  border-radius: var(--r-m);
+  background: #3a260c;
+  color: #ffe9b0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.twist b {
+  color: #ffd45a;
+  font-size: 15px;
+}
 
 /* 底部面板 */
 .panel {
@@ -888,11 +948,45 @@ u {
   font-size: 14px;
   color: var(--soft);
 }
+.newcomer .how {
+  color: var(--green-d);
+  font-weight: 800;
+}
+.newcomer.n-boss .guest {
+  width: 52px;
+  height: 52px;
+}
+.newcomer.n-hard {
+  border-color: #d99a1c;
+  background: #3a260c;
+}
+.newcomer.n-hard b {
+  color: #ffd45a;
+}
+.newcomer.n-hard span {
+  color: #ffe9b0;
+}
+.newcomer .crown,
+.newcomer > .ico {
+  width: 38px;
+  height: 34px;
+  margin-left: 6px;
+}
+.newcomer.n-gem {
+  border-color: #b58ae0;
+  background: linear-gradient(100deg, #efe2ff, #fffaf0 60%);
+}
+.newcomer.n-gem .ico {
+  color: #7a3fc0;
+}
 .newcomer.n-boss {
   background: linear-gradient(100deg, #ffcf52, #fff0a8 48%, #ffc53a);
 }
 .newcomer.n-boss span {
   color: var(--brown);
+}
+.newcomer.n-boss .how {
+  color: #0b4a2c;
 }
 @keyframes drop {
   from {
@@ -1175,6 +1269,10 @@ u {
   background: #cf3341;
 }
 
+.b-gem {
+  background: #7a3fc0;
+}
+
 /* 连输三次：街坊的特别照顾，加一句该带什么 */
 .rescue {
   display: grid;
@@ -1243,24 +1341,72 @@ u {
   font-size: 15px;
   vertical-align: 10px;
 }
-.daily-deck {
+/* 店里最拿得出手的三件摆在台子上，头一件站中间、个头最大 */
+.stand {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: 1fr 1.25fr 1fr;
+  align-items: end;
+  gap: 4px;
+  padding: 6px 6px 5px;
+  border-radius: 12px;
+  border-bottom: 7px solid #a9702f;
+  background: radial-gradient(circle at 50% 40%, #fff6d8, #f8e4b4);
+  color: var(--ink);
 }
-.daily-deck > span {
+.stand > span {
   display: grid;
   justify-items: center;
-  padding: 3px 2px 5px;
-  border-radius: 12px;
-  background: var(--cream);
-  color: var(--ink);
-  font-size: 13px;
+  min-width: 0;
+}
+.stand > span:first-child {
+  order: 1;
+}
+.stand > span:last-child {
+  order: 2;
+}
+.stand.n1 {
+  grid-template-columns: 1fr;
+}
+.stand.n2 {
+  grid-template-columns: 1.25fr 1fr;
+}
+.stand .thumb {
+  height: 62px;
+}
+.stand > span:first-child .thumb {
+  height: 84px;
+}
+.stand b {
+  font-size: 12px;
   font-weight: 800;
+  line-height: 1.35;
   white-space: nowrap;
 }
-.daily-deck .thumb {
-  height: 54px;
+.daily .build {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.build b {
+  padding: 1px 8px;
+  border-radius: var(--r-s);
+  background: #0d2c26;
+  color: #ffe9b0;
+  font-size: 13px;
+  font-weight: 800;
+}
+.sheet .daily .line {
+  color: #fffaf0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.daily footer {
+  padding-top: 7px;
+  border-top: 2px dashed rgba(255, 233, 176, 0.35);
+  color: #ffe9b0;
+  font-size: 13px;
+  font-weight: 700;
 }
 .tally {
   display: grid;
@@ -1533,6 +1679,60 @@ u {
 .big-stars.full {
   background: radial-gradient(closest-side, rgba(255, 214, 90, 0.75), rgba(255, 214, 90, 0));
 }
+/* 难一档过了：大皇冠顶替三颗星 */
+.crown-moment {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 6px 0 2px;
+  background: radial-gradient(closest-side, rgba(255, 206, 70, 0.85), rgba(255, 214, 90, 0));
+  line-height: 1.3;
+}
+.crown-moment .crown {
+  width: 104px;
+  height: 92px;
+  filter: drop-shadow(0 5px 0 rgba(143, 82, 0, 0.35));
+}
+.crown-moment b {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.crown-moment span {
+  color: #6b3d00;
+  font-size: 14px;
+  font-weight: 700;
+}
+/* 赢了以后的第二条路：再打难一档。比“下一关”安静 */
+.again-hard {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 4px 8px 5px 12px;
+  border-radius: var(--r-m);
+  border: 2px solid #b98a3c;
+  background: #fdf3d9;
+  color: #6b3d00;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+}
+.again-hard:active {
+  transform: translateY(2px);
+}
+.again-hard .crown {
+  width: 26px;
+  height: 23px;
+}
+.again-hard span {
+  flex: 1;
+  min-width: 0;
+}
+.again-hard b {
+  display: block;
+  color: var(--ink);
+  font-size: 15px;
+}
 /* 赢了：彩纸从上面飘下来，三秒收场 */
 .ribbons {
   position: absolute;
@@ -1740,6 +1940,17 @@ u {
 }
 .news.gift .thumb {
   height: 52px;
+}
+.news.card-in {
+  grid-template-columns: 46px minmax(0, 1fr);
+}
+.card-in .badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.news.card-in .thumb {
+  height: 42px;
 }
 .near {
   position: relative;
@@ -2026,6 +2237,12 @@ u {
   width: 19px;
   height: 19px;
 }
+.sum .crown {
+  margin-left: 6px;
+}
+.brief b {
+  white-space: nowrap;
+}
 .cast {
   display: flex;
 }
@@ -2106,6 +2323,104 @@ u {
   width: 16px;
   height: 16px;
 }
+/* 皇冠压在关卡格子的上沿 */
+.st {
+  position: relative;
+}
+.st .crown {
+  position: absolute;
+  top: -7px;
+  right: -3px;
+  width: 24px;
+  height: 21px;
+}
+/* 普通 / 难一档：左边短、右边长，右边把规矩一行说完 */
+.grade {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  gap: 6px;
+}
+.grade button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 3px 5px;
+  border-radius: var(--r-m);
+  border: 2px solid var(--line);
+  background: var(--paper);
+  color: var(--soft);
+  text-align: left;
+  white-space: nowrap;
+}
+.grade b {
+  font-size: 16px;
+  line-height: 1.3;
+}
+.grade .hard {
+  justify-content: flex-start;
+  padding-left: 8px;
+}
+.grade .hard > span {
+  min-width: 0;
+}
+.grade .hard b {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.grade b i {
+  color: #7a4700;
+  font-size: 13px;
+}
+.grade small {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+.grade .on {
+  border-color: var(--green);
+  background: var(--mint);
+  color: var(--green-d);
+}
+.grade .hard.on {
+  border-color: #d99a1c;
+  background: #3a260c;
+  color: #ffe9b0;
+}
+.grade .hard.on b,
+.grade .hard.on i {
+  color: #ffd45a;
+}
+/* 往后还有什么新东西：一行，不抢眼 */
+.road {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 22px;
+  padding: 0 4px;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.road span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.road .ico {
+  width: 17px;
+  height: 17px;
+  color: var(--green);
+}
 .goals {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2163,6 +2478,12 @@ u {
   border-color: #c9b98f;
   background: #ddd1b6;
   box-shadow: none;
+}
+.btn.start.hard {
+  border-color: #d99a1c;
+  background: linear-gradient(#5a3c12, #3a260c 60%);
+  box-shadow: inset 0 2px 0 rgba(255, 220, 130, 0.35), 0 4px 0 #1f1405;
+  color: #ffd45a;
 }
 /* 上回打到一半：接着打是主角，不要了靠边站 */
 .goon {
@@ -2457,6 +2778,103 @@ u {
   font-size: 13px;
 }
 
+/* 图鉴的三页 */
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.tabs button {
+  min-height: 48px;
+  padding: 0;
+  border-radius: var(--r-m);
+  border: 2px solid var(--line);
+  background: var(--paper);
+  color: var(--soft);
+  font-size: 16px;
+  font-weight: 900;
+}
+.tabs .on {
+  border-color: var(--green);
+  background: var(--mint);
+  color: var(--green-d);
+}
+.cards-dex {
+  display: grid;
+  gap: 6px;
+}
+.cards-dex > div {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 5px 9px 6px 7px;
+  border-radius: var(--r-m);
+  border: 2px solid var(--line);
+  background: #fff;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: left;
+}
+.cards-dex b {
+  display: block;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.25;
+}
+.cards-dex em {
+  display: block;
+  color: var(--green-d);
+  font-weight: 700;
+}
+.cards-dex .badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+.cards-dex .badge .ico {
+  width: 24px;
+  height: 24px;
+}
+.cards-dex .thumb {
+  height: 40px;
+}
+.cards-dex .guest {
+  width: 46px;
+  height: 46px;
+}
+.crown-box {
+  display: grid;
+  place-items: center;
+}
+.crown-box .crown {
+  width: 34px;
+  height: 30px;
+}
+/* 没碰上过的：只有一个影子 */
+.cards-dex > .dark {
+  background: #f3e9d3;
+  color: #5f5a48;
+}
+.cards-dex > .dark b {
+  color: #5f5a48;
+}
+.dark .badge {
+  background: #d8c79c;
+  color: #5f4f2a;
+  box-shadow: none;
+}
+.guest.shade circle:first-child {
+  fill: #e4d5b0;
+}
+.guest.shade circle:nth-child(n + 2),
+.guest.shade path {
+  fill: #b9a57a;
+  stroke: none;
+}
+
 /* 横过来 */
 .turn {
   position: absolute;
@@ -2527,6 +2945,10 @@ u {
   .shelves .pick .thumb {
     height: 44px;
   }
+  .crown-moment .crown {
+    width: 84px;
+    height: 74px;
+  }
 }
 /* 矮屏的结算页：顺手能做的只留最要紧的一件，别的在首页都找得到 */
 @media (max-height: 700px) {
@@ -2542,8 +2964,29 @@ u {
   .daily ~ .thing {
     display: none;
   }
-  .daily-deck .thumb {
-    height: 40px;
+  .daily {
+    gap: 7px;
+    padding: 9px 10px;
+  }
+  .stand .thumb {
+    height: 42px;
+  }
+  .stand > span:first-child .thumb {
+    height: 56px;
+  }
+  .tally b {
+    font-size: 18px;
+  }
+  /* 规矩的名字够了，全文在暂停页和首页 */
+  .result .twist span {
+    display: none;
+  }
+  .won-it .body:has(.gift) > .fine {
+    display: none;
+  }
+  /* 有新货架、新本事要讲，目标就让一让，首页还看得到 */
+  .won-it .gift ~ .thing {
+    display: none;
   }
 }
 /* 窄屏：先收间距和装饰，字不缩到 12 以下 */
@@ -2579,7 +3022,7 @@ u {
   .order > .ico:first-of-type {
     display: none;
   }
-  .news.gift {
+  .news.gift:not(.card-in) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .sheet .ahead {
@@ -2620,8 +3063,19 @@ u {
   .daily h2 strong {
     font-size: 48px;
   }
-  .daily-deck > span {
+  .build b {
+    padding: 1px 6px;
     font-size: 12px;
+  }
+  .brief b {
+    font-size: 15px;
+  }
+  .sum i {
+    display: none;
+  }
+  .grade small,
+  .road {
+    letter-spacing: -0.3px;
   }
   .giftbar b {
     font-size: 18px;

@@ -39,6 +39,30 @@ function watch(level: number, learn: boolean, each?: (b: Battle, id: string | nu
 }
 
 describe('边玩边教', () => {
+  /** 让时间走 n 秒，每 0.1 秒看一眼，记下说过什么 */
+  const look = (b: Battle, level: number, n: number) => {
+    const said: string[] = [];
+    for (let i = 0; i < n * 10; i++) {
+      b.t += 0.1;
+      const c = coachOf(b, level, 'level');
+      if (c) {
+        expect(c.text.length).toBeLessThanOrEqual(16);
+        if (said.at(-1) !== c.id) said.push(c.id);
+      }
+    }
+    return said;
+  };
+  /** 正在营业的一波，介绍新顾客的那几秒已经过了 */
+  const busy = (level: number, wave = 1) => {
+    const b = open(level);
+    b.phase = 'wave';
+    b.wave = wave;
+    b.waveT = 20;
+    coachOf(b, level, 'level');
+    return b;
+  };
+  const crowd = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i, kind: 'normal', x: 0, y: 0, dist: 1 }) as Battle['guests'][number]);
+
   it('第 1 关只主动教进货、合成、开门，也不介绍新顾客、不挂小单', () => {
     const said = watch(1, false, (b) => expect(newcomerOf(b, 1, 'level')).toBeNull());
     for (const id of said.keys()) expect(['buy', 'buy2', 'merge', 'full', 'call', 'sig']).toContain(id);
@@ -53,20 +77,21 @@ describe('边玩边教', () => {
         if (id) expect(newcomerOf(b, level, 'level')).toBeNull();
       });
       for (const t of said.values()) expect(t.length).toBeLessThanOrEqual(16);
-      const lessons = new Set([...said.keys()].filter((id) => id !== 'sig' && id !== 'parcel').map((id) => (id === 'hold' ? 'boss' : id)));
+      const lessons = new Set([...said.keys()].filter((id) => !['sig', 'parcel', 'haul', 'fast'].includes(id)).map((id) => (id === 'hold' ? 'boss' : id)));
       expect(lessons.size).toBeLessThanOrEqual(1);
       order.push(...lessons);
     }
-    expect(order.slice(0, 3)).toEqual(['tips', 'sale', 'shout']);
+    expect(order.slice(0, 3)).toEqual(['shout', 'sale', 'tips']);
   });
 
-  it('自己先会了的不教，第 2 关就直接教吆喝；第 2 关起小单一直看得见', () => {
-    patchSave({ stars: { 1: 3 }, seen: ['merge', 'call', 'tips'] });
-    expect([...watch(2, true).keys()].filter((k) => k !== 'parcel')).toEqual(['shout']);
-    expect(orderOpen(2, 'level')).toBe(true);
+  it('自己先会了的不教，第 2 关就直接教扫小费；第 3 关起小单一直看得见', () => {
+    patchSave({ stars: { 1: 3 }, seen: ['merge', 'call', 'shout'] });
+    expect([...watch(2, true).keys()].filter((k) => k !== 'parcel' && k !== 'haul')).toEqual(['tips']);
+    expect(orderOpen(2, 'level')).toBe(false);
+    expect(orderOpen(3, 'level')).toBe(true);
   });
 
-  it('该做的事摆了三秒才提醒，说一会儿就歇', () => {
+  it('该做的事摆了三秒才提醒，说一会儿就歇；一局最多说两遍，下一局再说', () => {
     patchSave({ stars: { 1: 3, 2: 3 }, seen: ['tips'] });
     const b = open(3);
     b.phase = 'wave';
@@ -81,14 +106,19 @@ describe('边玩边教', () => {
     b.t = 50;
     expect(coachOf(b, 3, 'level')).toBeNull();
     let on = 0;
-    for (let i = 1; i < 300; i++) {
+    for (let i = 1; i < 900; i++) {
       b.t = 50 + i * 0.1;
       const c = coachOf(b, 3, 'level');
       if (i * 0.1 < COACH.wait - 0.05) expect(c).toBeNull();
       if (c) on += 0.1;
     }
-    expect(on).toBeGreaterThan(COACH.show);
-    expect(on).toBeLessThan(COACH.show * 2 + 1);
+    expect(on).toBeGreaterThan(COACH.show * COACH.most - 1);
+    expect(on).toBeLessThan(COACH.show * COACH.most + 1);
+    const again = open(3);
+    Object.assign(again, { phase: 'wave', wave: 1, waveT: 9, shoutT: 0, coins: 999 });
+    again.buy(0, 0);
+    again.guests = b.guests;
+    expect(look(again, 3, 4)).toEqual(['shout']);
   });
 
   it('新顾客撑过一波才算认识；倒在那一波，下回再介绍', () => {
@@ -123,30 +153,6 @@ describe('边玩边教', () => {
     b.evolve(at);
     expect(coachOf(b, 3, 'level')).toBeNull();
   });
-
-  /** 让时间走 n 秒，每 0.1 秒看一眼，记下说过什么 */
-  const look = (b: Battle, level: number, n: number) => {
-    const said: string[] = [];
-    for (let i = 0; i < n * 10; i++) {
-      b.t += 0.1;
-      const c = coachOf(b, level, 'level');
-      if (c) {
-        expect(c.text.length).toBeLessThanOrEqual(16);
-        if (said.at(-1) !== c.id) said.push(c.id);
-      }
-    }
-    return said;
-  };
-  /** 正在营业的一波，介绍新顾客的那几秒已经过了 */
-  const busy = (level: number, wave = 1) => {
-    const b = open(level);
-    b.phase = 'wave';
-    b.wave = wave;
-    b.waveT = 20;
-    coachOf(b, level, 'level');
-    return b;
-  };
-  const crowd = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i, kind: 'normal', x: 0, y: 0, dist: 1 }) as Battle['guests'][number]);
 
   it('大促攒满了也得等人多才催，和按钮说的一样', () => {
     patchSave({ stars: { 1: 3, 2: 3 }, seen: ['tips', 'fast'] });
@@ -192,16 +198,60 @@ describe('边玩边教', () => {
     expect(look(b, 3, 3)).toEqual([]);
   });
 
-  it('后面的关、打久了的局，提一次两倍速，说完就再也不提', () => {
-    patchSave({ stars: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, 1])), seen: ['tips', 'shout', 'sale', 'sig'] });
-    expect(look(busy(COACH.fastLevel - 1, 3), COACH.fastLevel - 1, 20)).toEqual([]);
-    const b = busy(COACH.fastLevel, 3);
-    expect(look(b, COACH.fastLevel, 12)).toEqual(['fast']);
-    expect(getSave().seen).toContain('fast');
-    expect(look(b, COACH.fastLevel, 40)).toEqual([]);
-    patchSave({ seen: ['tips', 'shout', 'sale', 'sig', 'early', 'boss'] });
-    const long = busy(6, 3);
+  it('会拆了，下一箱教一次拖到货架上；规则还不认拖的时候不提', () => {
+    patchSave({ seen: ['parcel'] });
+    const b = busy(3);
+    b.coins = 999;
+    b.buy(0);
+    b.buy(1);
+    b.parcel = { x: 1, y: 2, t: 6 };
+    b.unpack = Object.assign(() => false, {});
+    expect(look(b, 3, 4)).not.toContain('haul');
+    b.unpack = ((bay?: number) => bay === 0) as typeof b.unpack;
+    expect(look(b, 3, 4)).toContain('haul');
+    expect(look(busy(3), 3, 30)).not.toContain('haul');
+  });
+
+  it('提前叫没人理：一局说两遍就闭嘴', () => {
+    patchSave({ stars: { 1: 3, 2: 3, 3: 3 }, seen: ['tips', 'shout', 'sale'] });
+    const b = busy(4, 2);
+    b.wave = 1;
+    b.waveT = 20;
+    b.guests = crowd(2);
+    Object.defineProperty(b, 'canCall', { value: true });
+    let times = 0;
+    let was = false;
+    for (let i = 0; i < 1200; i++) {
+      b.t += 0.1;
+      const on = coachOf(b, 4, 'level')?.id === 'early';
+      if (on && !was) times++;
+      was = on;
+    }
+    expect(times).toBe(COACH.most);
+  });
+
+  it('两倍速只在两波之间提一次；刚求过情、口碑快没了、正营业的时候都不提', () => {
+    patchSave({ stars: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, 1])), seen: ['tips', 'shout', 'sale', 'sig', 'early', 'boss'] });
+    const rest = (level: number) => {
+      const b = busy(level, 3);
+      b.phase = 'ready';
+      return b;
+    };
+    const top = COACH.fastLevel;
+    expect(look(rest(top - 1), top - 1, 20)).toEqual([]);
+    expect(look(busy(top, 3), top, 20)).toEqual([]);
+    const low = rest(top);
+    low.hearts = 2;
+    expect(look(low, top, 20)).toEqual([]);
+    const saved = rest(top);
+    saved.pleaded = true;
+    expect(look(saved, top, 20)).toEqual([]);
+    expect(getSave().seen).not.toContain('fast');
+    const long = rest(6);
     long.t = COACH.fastAfter;
-    expect(look(long, 6, 5)).toEqual(['fast']);
+    expect(look(long, 6, 8)).toEqual(['fast']);
+    expect(getSave().seen).toContain('fast');
+    expect(look(long, 6, 40)).toEqual([]);
+    expect(look(rest(top), top, 40)).toEqual([]);
   });
 });
