@@ -1,3 +1,6 @@
+/** 四家店 */
+export type Theme = 'corner' | 'fresh' | 'bulk' | 'flagship';
+
 export type FixtureTypeId =
   | 'double-gondola'
   | 'single-wall'

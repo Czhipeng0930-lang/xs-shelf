@@ -23,7 +23,7 @@ export function playHuman(setup: Setup, seed = 1, limit = 1500, plead = true, ho
       continue;
     }
     if (b.phase === 'gift') {
-      const own = b.bays.flatMap((s, i) => (s && s.tier < 5 ? [i] : []));
+      const own = b.bays.flatMap((s, i) => (s && s.tier < b.maxTier ? [i] : []));
       const top = own.reduce((x, y) => (b.bays[y]!.tier > b.bays[x]!.tier ? y : x));
       b.gift(g.next() < 0.6 ? top : g.pick(own));
       continue;

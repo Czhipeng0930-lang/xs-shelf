@@ -66,7 +66,7 @@ function sick(b: Battle): string | null {
   if (b.parcels.opened > b.parcels.sent) return '快递拆多了';
   for (const p of b.tips) if (!whole(p.coins) || p.coins < 1) return '小费';
   if (b.phase === 'perk' && (!b.choice.length || new Set(b.choice).size !== b.choice.length)) return '没得挑，卡死';
-  if (b.phase === 'gift' && !b.bays.some((s) => s && s.tier < 5)) return '没得送，卡死';
+  if (b.phase === 'gift' && !b.bays.some((s) => s && s.tier < b.maxTier)) return '没得送，卡死';
   if (b.phase === 'down' && b.pleaded) return '求了两次';
   if (b.guests.length > 400 || b.shots.length > 4000 || b.tips.length > 400) return '东西越堆越多';
   return null;
@@ -129,7 +129,7 @@ function letGo(b: Battle, limit = 900) {
   let guard = 0;
   while (!b.over && b.t - from < limit && guard++ < 1e5) {
     if (b.phase === 'perk') b.pick(0);
-    else if (b.phase === 'gift') b.gift(b.bays.findIndex((s) => s && s.tier < 5));
+    else if (b.phase === 'gift') b.gift(b.bays.findIndex((s) => s && s.tier < b.maxTier));
     else if (b.phase === 'down') b.giveUp();
     else {
       if (b.wave === 0) b.call();
@@ -300,7 +300,7 @@ describe('乱按按钮', () => {
     let tickets = 0;
     for (let i = 0; i < 1500; i++) {
       const n = r.int(9);
-      if (n === 0) S().start('level', 1 + r.int(20), r.next() < 0.3 ? r.pick(BOON_IDS) : undefined);
+      if (n === 0) S().start('level', 1 + r.int(20), false, r.next() < 0.3 ? r.pick(BOON_IDS) : undefined);
       else if (n === 1) S().start(r.pick(['daily', 'endless'] as const));
       else if (n === 2) S().retry(r.next() < 0.5 ? r.pick(BOON_IDS) : undefined);
       else if (n === 3) S().toMenu();
@@ -416,7 +416,7 @@ describe('打到一半存下来', () => {
     expect(savedRun()).toBeNull();
     S().battle!.buy(0);
     S().battle!.call();
-    expect(savedRun()).toEqual({ mode: 'level', level: 3, wave: 1, name: levelDef(3).name, day: null, old: false });
+    expect(savedRun()).toEqual({ mode: 'level', level: 3, wave: 1, name: levelDef(3).name, day: null, old: false, hard: false });
     const coins = S().battle!.coins;
     useStore.setState({ screen: 'menu', battle: null });
     expect(S().resume()).toBe(true);

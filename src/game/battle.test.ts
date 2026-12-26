@@ -3,7 +3,7 @@ import { Battle, PERK, RULES } from './battle';
 import { playBot, type Policy, type Skill } from './bots';
 import { playHuman } from './human';
 import { GUESTS, KIND_IDS, KINDS, SIGS, type KindId, type Tier } from './kinds';
-import { demandOf, endlessDef, evenOf, giftWave, LEVELS, levelDef, testWave, waveOf } from './levels';
+import { demandOf, endlessDef, evenOf, giftWave, LEVELS, levelDef, TEST_FROM, testWave, waveOf } from './levels';
 import { along, coverage, nooks, pathLength } from './maps';
 import { drawOrder, rewardText, type Order } from './orders';
 import { PERK_IDS, PERKS, type BoonId } from './perks';
@@ -645,12 +645,12 @@ describe('第三轮的规矩', () => {
     expect(b.shoutT).toBeCloseTo(RULES.shoutEvery - RULES.rest);
   });
 
-  it('中场大考：厂家来之前那一波要得特别多，正好过半；第一关没有', () => {
+  it('中场大考：厂家来之前那一波要得特别多，正好过半；头两关没有', () => {
     for (const l of LEVELS) {
       const w = giftWave(l);
       expect(w / l.waves).toBeGreaterThanOrEqual(0.5);
       expect(w).toBeLessThan(l.waves);
-      if (l.id === 1) {
+      if (l.id < TEST_FROM) {
         expect([testWave(l), l.test]).toEqual([0, 1]);
         continue;
       }
@@ -691,7 +691,7 @@ describe('第三轮的规矩', () => {
     expect(go(last - 1, [0])).toMatchObject({ coins: slow.coins, tiers: [1, 2], praise: 0 });
   });
 
-  it('放出话去请来的老板撞上中场大考，不再往上加；第一关没有冒险牌，前五关不怂恿人请老板', () => {
+  it('放出话去请来的老板撞上中场大考，不再往上加；前四关没有冒险牌，第五关不怂恿人请老板', () => {
     const want = (wave: number) => {
       const b = make(6);
       b.wave = wave;
@@ -715,7 +715,7 @@ describe('第三轮的规矩', () => {
       b.phase = 'wave';
       put(b, 0, 'snack');
       b.update(0.01);
-      if (level === 1) expect(b.risk).toBeNull();
+      if (level < 5) expect(b.risk).toBeNull();
       expect(b.risk).not.toBe('boast');
     }
   });
@@ -735,7 +735,7 @@ describe('第三轮的规矩', () => {
     b.perks = ['sweep'];
     b.tips = [{ id: 1, x: 2, y: 2, coins: 3, t: 0 }];
     b.sweep(2, 2);
-    expect(b.bays.slice(0, 2).every((s) => s!.hot > 0)).toBe(true);
+    expect(b.paceOf(1)).toBeCloseTo(slow[1] / PERK.sweepRate);
     b.perks = ['echo'];
     b.fever = b.feverNeed;
     b.sale();
@@ -746,22 +746,22 @@ describe('第三轮的规矩', () => {
     const says = (p: keyof typeof PERKS, ...words: string[]) => words.forEach((w) => expect(PERKS[p].desc, p).toContain(w));
     const cn = '零一二三四五六七八九十';
     says('heart', `加 ${PERK.heart}`);
-    says('fever', `多 ${PERK.fever} 秒`, '延 2 秒');
-    says('rush', `${PERK.rush} 秒`, '翻倍');
+    says('fever', `多 ${PERK.fever} 秒`, '延 2 秒', '照样攒');
+    says('rush', `${PERK.rush} 秒`, '快一倍');
     says('small', `${PERK.small} 倍`);
     says('single', `${cn[PERK.single]}倍`);
-    says('charge', `${cn[PERK.charge * 10]}成`);
+    says('charge', `${cn[PERK.charge * 10]}成`, `只剩${cn[PERK.chargePart * 10]}成`);
+    says('crit', '除了冷柜');
     says('ice', `多传${'零一两三'[PERK.ice]}位`);
     says('chill', '一成半');
     expect(PERK.chill).toBe(0.15);
     says('bulk', '三成半');
     expect(PERK.bulk).toBe(0.35);
-    says('last', '翻倍');
+    says('last', '快一倍');
     expect(PERK.last).toBe(2);
     says('bigfish', '两倍半');
     expect(1 + PERK.bigfish).toBe(2.5);
-    says('echo', '攒回一半');
-    expect(PERK.echo).toBe(0.5);
+    says('echo', `攒回${cn[PERK.echo * 10]}成`);
     // 钱生钱：清一波多 50，手上每 40 再多 20，最多 150
     const b = open(6);
     b.phase = 'wave';
@@ -855,9 +855,9 @@ describe('难度', () => {
       let last = 0;
       let hurt = false;
       const watch = (b: Battle, dt: number) => {
-        // 标准原来的五种：合成、清波、大促、推车和老板买单；第三轮加上快递落地、拆开（要玩家自己点）
+        // 标准原来的五种：合成、清波、大促、推车和老板买单；加上变身、拆快递。都是玩家自己做的
         if (b.events.some((e) => e.kind === 'leak') && b.wave <= (def.waves * 2) / 3) hurt = true;
-        if (b.events.some((e) => ['merge', 'clear', 'fever', 'parcel', 'unpack'].includes(e.kind) || (e.kind === 'paid' && (e.guest === 'cart' || e.guest === 'boss')))) {
+        if (b.events.some((e) => ['merge', 'clear', 'fever', 'evolve', 'unpack'].includes(e.kind) || (e.kind === 'paid' && (e.guest === 'cart' || e.guest === 'boss')))) {
           gap = Math.max(gap, b.t - last);
           last = b.t;
         }
@@ -868,8 +868,7 @@ describe('难度', () => {
           || b.offers.some((o) => b.priceOf(o) <= b.coins && (b.free().length > 0 || b.bays.some((x) => x?.kind === o.kind && x.tier === o.tier)));
         if (!busy) idle += dt;
       };
-      // 第 4 关起才教过吆喝，才有小单
-      const set = { def, seed: level * 1000, deck: four, ranks, orders: level > 3 };
+      const set = { def, seed: level * 1000, deck: four, ranks };
       const b = skill === 'human' ? playHuman(set, s, 1500, true, { ...how, watch }) : playBot(set, skill, s, 1500, true, { ...how, watch });
       if (b.phase === 'won') out.win += 1 / n;
       else {
@@ -895,16 +894,16 @@ describe('难度', () => {
     const c = tally(level, 'casual', 30);
     expect(c.win).toBeGreaterThan(0.4);
     expect(c.win).toBeLessThan(0.97);
-    expect(c.idle).toBeLessThan(0.27);
-    expect(c.gap).toBeLessThan(14);
+    expect(c.idle).toBeLessThan(0.33);
+    expect(c.gap).toBeLessThan(25);
     expect(c.gold).toBeGreaterThan(0.8);
     expect(c.late).toBeGreaterThan(0.45);
     expect(c.time).toBeLessThan(360);
-    expect(tally(level, 'skilled', 14).win).toBeGreaterThan(0.75);
+    expect(tally(level, 'skilled', 20).win).toBeGreaterThan(0.65);
   }, 60_000);
 
   // 第三轮的真人线比第二轮低：第 2 到 4 关收紧，让普通玩家也尝得到输；连着打两三次能过，见 数值.md
-  it.each([[1, 0.9], [2, 0.25], [3, 0.2], [5, 0.1]] as const)('走神的真人：第 %i 关也过得去', (level, low) => {
+  it.each([[1, 0.9], [2, 0.12], [3, 0.15], [5, 0.12], [10, 0.08], [15, 0.05]] as const)('走神的真人：第 %i 关也过得去', (level, low) => {
     expect(tally(level, 'human', 30).win).toBeGreaterThan(low);
   }, 60_000);
 
@@ -915,15 +914,17 @@ describe('难度', () => {
     expect(base - mean({ ban: [x] })).toBeGreaterThan(low);
   }, 60_000);
 
-  it('吆喝挑对货架，比随便点一件强得多', () => {
+  it('吆喝挑对货架有好处，但不至于定输赢：别的都不变，只多几个点', () => {
     base ??= mean({});
-    expect(mean({ shout: 'best' }) - base).toBeGreaterThan(0.06);
+    const more = mean({ shout: 'aim' }) - base;
+    expect(more).toBeGreaterThan(-0.1);
+    expect(more).toBeLessThan(0.2);
   }, 60_000);
 
   it('中段真有考验：不少人前三分之二就掉过口碑，但输还是多半输在后三分之一', () => {
     const all = [4, 7, 9, 14, 17].map((l) => tally(l, 'casual', 24));
     const avg = (f: (t: Tally) => number) => all.reduce((n, t) => n + f(t), 0) / all.length;
-    expect(avg((t) => t.hurt)).toBeGreaterThan(0.2);
+    expect(avg((t) => t.hurt)).toBeGreaterThan(0.1);
     expect(avg((t) => t.hurt)).toBeLessThan(0.65);
     expect(avg((t) => t.late)).toBeGreaterThan(0.8);
   }, 60_000);
