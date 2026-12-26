@@ -17,7 +17,7 @@
 }
 
 /* 大字：写在后墙上，一次一句，不压货架也不压人 */
-.say {
+.shoutline {
   position: absolute;
   left: 0;
   top: 0;
@@ -27,7 +27,7 @@
   white-space: nowrap;
   transform-origin: 50% 100%;
 }
-.say b {
+.shoutline b {
   color: #fff;
   font-size: 22px;
   font-weight: 900;
@@ -35,7 +35,7 @@
   -webkit-text-stroke: 6px #b0310c;
   paint-order: stroke fill;
 }
-.say i {
+.shoutline i {
   padding: 1px 9px;
   border-radius: 9px;
   background: rgba(60, 30, 8, 0.86);
@@ -44,39 +44,39 @@
   font-style: normal;
   font-weight: 700;
 }
-.say.gold b {
+.shoutline.gold b {
   color: #fff3a8;
   -webkit-text-stroke-color: #8f5200;
 }
-.say.prism b {
+.shoutline.prism b {
   -webkit-text-stroke-color: #5a3fc4;
 }
-.say.star b {
+.shoutline.star b {
   font-size: 27px;
   letter-spacing: 1px;
 }
-.say.quiet b {
+.shoutline.quiet b {
   font-size: 18px;
   -webkit-text-stroke-width: 5px;
 }
-.say.trick {
+.shoutline.trick {
   padding: 3px 13px;
   border-radius: 16px;
   border: 2px solid #fff;
   background: #a3183c;
 }
-.say.trick b {
+.shoutline.trick b {
   font-size: 17px;
   -webkit-text-stroke-width: 0;
 }
-.say.warn {
+.shoutline.warn {
   padding: 5px 16px;
   border-radius: 20px;
   border: 2px solid #ffd84a;
   background: #b3261e;
   box-shadow: 0 0 0 4px rgba(179, 38, 30, 0.3), 0 5px 14px rgba(80, 10, 0, 0.45);
 }
-.say.warn b {
+.shoutline.warn b {
   font-size: 18px;
   -webkit-text-stroke-width: 0;
 }

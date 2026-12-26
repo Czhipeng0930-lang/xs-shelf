@@ -201,7 +201,7 @@ export class Overlay {
     if (!now) return;
     if (!this.banner) {
       const el = document.createElement('div');
-      el.className = `say ${now.line.cls ?? ''}`;
+      el.className = `shoutline ${now.line.cls ?? ''}`;
       el.setAttribute?.('role', 'status');
       const b = document.createElement('b');
       b.textContent = now.line.text;

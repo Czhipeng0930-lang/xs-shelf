@@ -58,8 +58,7 @@ const draw = (el: ReactElement) => {
 const words = (el: ReactElement) => draw(el).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const stars = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, 3]));
 const open = (level: number, hard = false): Battle => {
-  useStore.getState().start('level', level);
-  useStore.setState({ hard } as object);
+  useStore.getState().start('level', level, hard);
   return useStore.getState().battle!;
 };
 const end = (b: Battle, won: boolean) => {
