@@ -40,7 +40,7 @@ export const PERKS: Record<PerkId, PerkDef> = {
   small: { id: 'small', name: '小店精神', desc: '没到黄金的货架，卖得有 3.6 倍快', max: 1 },
   rush: { id: 'rush', name: '连轴转', desc: '提前叫下一波，全店卖得快一倍，12 秒', max: 1, from: 14 },
   cash: { id: 'cash', name: '财大气粗', desc: '手上每 ¥30，全店卖得快 7%，最多 35%', max: 1, from: 18 },
-  echo: { id: 'echo', name: '返场大促', desc: '马上攒满一场；每放一场，立刻攒回七成', max: 1, from: 12 },
+  echo: { id: 'echo', name: '返场大促', desc: '马上攒满一场；每放一场，立刻攒回六成', max: 1, from: 12 },
   snack: { id: 'snack', name: '零食狂欢', desc: '零食架爆单变四倍半', kind: 'snack', max: 1 },
   drink: { id: 'drink', name: '第二瓶半价', desc: '饮料架多招呼一位', kind: 'drink', max: 2 },
   promo: { id: 'promo', name: '满地红', desc: '堆头波及范围 +60%', kind: 'promo', max: 1 },

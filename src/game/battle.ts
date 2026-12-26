@@ -362,7 +362,7 @@ export const PERK = {
   charge: 0.3,
   chargePart: 0.6,
   /** 返场大促：放一场，马上攒回几成 */
-  echo: 0.7,
+  echo: 0.6,
   rush: 12,
   /** 接力吆喝：快多少、久几秒 */
   relay: 1.4,
