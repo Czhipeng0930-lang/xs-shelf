@@ -369,6 +369,16 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       const show = () => merged(e.bay, e.tier, e.jump, free, loud);
       if (wait) todo.push({ t: wait, run: show });
       else show();
+    } else if (e.kind === 'stock') {
+      view.stockFx(e.bay);
+      if (loud) {
+        overlay.float(`补货！猛卖 ${e.seconds} 秒`, view.faceOf(e.bay), 'gold big', 1);
+        sfx.place();
+        sfx.lift(3);
+        tempo.hit(0.05);
+        navigator.vibrate?.(22);
+        markSeen('stock');
+      }
     } else if (e.kind === 'evolve') {
       view.evolveFx(e.bay, KINDS[e.shelf].color);
       if (!loud) return;

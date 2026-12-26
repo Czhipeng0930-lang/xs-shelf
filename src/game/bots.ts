@@ -16,7 +16,7 @@ const GOOD = ['jump', 'set', 'shine', 'lucky', 'burst', 'relay', 'thrift', 'word
 /** 换一种打法：比较“两种都说得通”的选择，或者拿掉某样操作看过关率掉多少。游戏里用不到 */
 export interface Policy {
   /** 不用哪几样 */
-  ban?: ('shout' | 'sale' | 'perk' | 'rent' | 'tips' | 'merge' | 'evolve' | 'parcel')[];
+  ban?: ('shout' | 'sale' | 'perk' | 'rent' | 'tips' | 'merge' | 'evolve' | 'parcel' | 'stock')[];
   /** 吆喝怎么喊：随便点一件、和随便点一样勤但会挑货架、好了就挑一件喊、挑好了还等人聚拢 */
   shout?: 'any' | 'aim' | 'best' | 'wait';
   /** 有空位就先铺开，铺满了才合 */
@@ -195,7 +195,10 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
   const free = b.free();
   const locked = b.rented.findIndex((x) => !x);
   const canRent = !no('rent') && locked >= 0 && purse >= b.def.map.bays[locked]?.rent;
+  // 到顶的货架还能补货：有人在跟前才值得花这个钱
+  const fill = no('stock') || match.length ? undefined : cards.find((c) => (c.o.tier <= 2 || purse > c.price * 2) && b.stockSpot(c.o.kind) >= 0 && b.earsOf(b.stockSpot(c.o.kind)) >= (skill === 'casual' ? 1 : 2));
   if (skill === 'casual') {
+    if (fill && !free.length && r < 0.6 && b.buy(fill.i, b.stockSpot(fill.o.kind)) === 'ok') return;
     const c = (r < 0.7 ? match[0] : undefined) ?? (free.length ? cards[Math.floor(r * 97) % Math.max(1, cards.length)] : undefined);
     // 店里满了，或者钱够了一时兴起，就去租
     if (canRent && b.wave > 0 && (!free.length || r > 0.8) && b.rent(locked)) return;
@@ -226,6 +229,7 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
     b.buy(c.i);
     return;
   }
+  if (fill && !free.length && b.buy(fill.i, b.stockSpot(fill.o.kind)) === 'ok') return;
   if ((free.length === 0 && purse > 60 || b.rerollPrice === 0 && purse >= 20 && b.bays.some(Boolean))) {
     b.reroll();
     return;

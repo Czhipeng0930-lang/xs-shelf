@@ -163,14 +163,16 @@ function missOf(b: Battle, guest: GuestKind, deck: KindId[]): string {
   const cards = b.offers.filter((o) => b.priceOf(o) <= b.coins);
   const room = b.free().length > 0;
   if (cards.some((o) => room || own.some((i) => bays[i]!.kind === o.kind && bays[i]!.tier === o.tier && o.tier < b.maxTier))) return `手上还有 ¥${b.coins} 没花，够再进货`;
-  if (b.shoutT <= 0 && b.shoutIdle >= 8) return `嗓子闲了 ${Math.floor(b.shoutIdle)} 秒，好了就吆喝`;
+  if (b.shoutT <= 0 && b.shoutIdle >= 8) return `嗓子闲了 ${Math.floor(b.shoutIdle)} 秒，记得多吆喝`;
+  if (cards.some((o) => b.stockSpot(o.kind) >= 0)) return `还有 ¥${b.coins}，到顶的货架能补货猛卖`;
   const lock = b.rented.findIndex((x, i) => !x && b.def.map.bays[i].rent <= b.coins);
   if (lock >= 0) return `旺铺还空着，¥${b.def.map.bays[lock].rent} 就能租`;
   // 对路的货架够大了，却摆在够不着几步路的角落
   if (placed.length && b.twist?.id !== 'stay') {
     const reach = (i: number) => coverage(b.def.map, i, 2.4) * (b.prime(i) ? RULES.prime : 1);
     const at = top(placed);
-    if (reach(at) < 0.7 * Math.max(...bays.map((_, i) => (b.rented[i] ? reach(i) : 0)))) return `${name(at)}摆偏了，挪到更好的货位`;
+    // 好位子早被一样大的占着，换了也白换：只看空着的、或者摆着小件的
+    if (reach(at) < 0.7 * Math.max(0, ...bays.map((s, i) => (b.rented[i] && (!s || s.tier < bays[at]!.tier) ? reach(i) : 0)))) return `${name(at)}摆偏了，挪到更好的货位`;
   }
   const messy = own.find((i) => bays[i]!.stun > 0);
   if (messy !== undefined) return `${name(messy)}停着没理，吆喝它就好`;
@@ -178,7 +180,7 @@ function missOf(b: Battle, guest: GuestKind, deck: KindId[]): string {
   if (bays[low]!.tier < 3) return `${name(low)}还只是${TIER_NAME[bays[low]!.tier - 1]}，先把它升上去`;
   if (bays[top(own)]!.tier < 4) return '还没有一件黄金，先合出来';
   if (!own.some((i) => bays[i]!.sig)) return '一件都没变身，专属本事早点挑';
-  return '货架够好了，挑个帮手再来';
+  return `货架够好了，第 ${b.wave} 波挑个帮手再来`;
 }
 
 export interface Fit {

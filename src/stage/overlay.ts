@@ -71,7 +71,7 @@ export class Caller {
 export class Overlay {
   private floats: Float[] = [];
   private pool: HTMLDivElement[] = [];
-  private tags = new Map<string, { el: HTMLDivElement; at: THREE.Vector3; key: string }>();
+  private tags = new Map<string, { el: HTMLDivElement; at: THREE.Vector3; key: string; half: number }>();
   private hand: HTMLDivElement | null = null;
   private dial: { el: HTMLDivElement; at: THREE.Vector3 } | null = null;
   /** 一直在原地长大的数：连招、扫小费。同一个 id 只有一块 */
@@ -106,7 +106,8 @@ export class Overlay {
     el.className = `tag ${cls}`;
     el.innerHTML = html;
     if (!old) this.root.append(el);
-    this.tags.set(id, { el, at, key });
+    // 老板脚边的字会跟着他走到屏幕边上：量一次多宽，别让它被切掉
+    this.tags.set(id, { el, at, key, half: cls === 'boss' ? el.offsetWidth / 2 + 5 : 0 });
   }
 
   clear() {
@@ -240,7 +241,7 @@ export class Overlay {
     for (const t of this.tags.values()) {
       const p = view.project(t.at);
       // 里面那排货架高，牌子别钻到顶栏底下
-      t.el.style.transform = `translate(${p.x.toFixed(1)}px,${Math.max(box.y0 - 8, p.y).toFixed(1)}px) translate(-50%,-50%)`;
+      t.el.style.transform = `translate(${(t.half ? Math.max(t.half, Math.min(view.width - t.half, p.x)) : p.x).toFixed(1)}px,${Math.max(box.y0 - 8, p.y).toFixed(1)}px) translate(-50%,-50%)`;
     }
     if (this.dial) {
       const p = view.project(this.dial.at);

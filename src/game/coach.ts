@@ -41,7 +41,7 @@ const BASIC = ['buy', 'buy2', 'merge', 'full', 'call'];
 /** 等得短一点的：第一张卡片马上指；凑一对两秒，照着做八秒内合出头一件；先别放大促，晚了就没用；人多、有快递都是一会儿的事 */
 const SOON: Record<string, number> = { buy: 0, buy2: 2, merge: 2, hold: 0, sale: 1, boss: 0.6, parcel: 0.4, haul: 0.4, fast: 0.3 };
 /** 碰上了才讲的，不占“一局只教一样”的名额 */
-const CHANCE = ['sig', 'parcel', 'haul', 'fast'];
+const CHANCE = ['sig', 'parcel', 'haul', 'fast', 'stock'];
 /** 说过一次就算知道了，以后哪一局都不再提 */
 const ONCE = ['haul', 'fast'];
 
@@ -154,6 +154,11 @@ function wantOf(b: Battle, level: number, mode: Mode): Coach | null {
     if (!learned('parcel')) return { id: 'parcel', text: '快递到了，点一下拆开', at };
     // 会点了，下一箱再教拖：规则不认拖到哪件的时候（unpack 不收货位）不提
     if (b.unpack.length > 0 && own.filter((i) => b.bays[i]!.tier < RULES.parcelTier).length > 1 && once('haul')) return { id: 'haul', text: '拖到货架上，升哪件你定', at };
+  }
+  // 满店都到顶、又有闲钱：头一回说一声还能补货
+  if (!learned('stock') && level > 1 && b.guests.length > 2 && !b.free().length && !own.some((i) => b.twins(i).length)) {
+    const card = b.offers.findIndex((o) => b.priceOf(o) <= b.coins && b.stockSpot(o.kind) >= 0 && !own.some((i) => b.bays[i]!.kind === o.kind && b.bays[i]!.tier === o.tier && o.tier < b.maxTier));
+    if (card >= 0) return { id: 'stock', text: '到顶的还能补货，猛卖一阵', at: { card } };
   }
   // 两倍速：只在两波之间说；刚求过情、口碑快没了，正手忙脚乱，不提
   const slow = (mode === 'level' && level >= COACH.fastLevel && b.wave >= 2) || b.t >= COACH.fastAfter;

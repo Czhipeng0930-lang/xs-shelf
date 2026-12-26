@@ -843,6 +843,14 @@ export class ShopView {
   }
 
   /** 吆喝：店员举着大喇叭冲过去，声浪一圈圈铺开，够得着的人都往这边凑，货往外抛 */
+  /** 补了货：货架蹦一下，冒一圈金光 */
+  stockFx(bay: number) {
+    const n = this.nodes.get(bay);
+    if (n) n.pop = n.popFull = 0.45;
+    const p = this.bayWorld(bay);
+    this.ringWave('zone', p.x, p.z, 2.6, '#ffc02e', 0.45);
+  }
+
   shoutAt(bay: number, seconds: number, big = true) {
     this.clerk.bay = bay;
     this.clerk.t = seconds;
@@ -1078,7 +1086,7 @@ export class ShopView {
         sy += k * 0.05;
         sx += k * 0.015;
       }
-      if (s.hot > 0) sy += Math.abs(Math.sin(this.t * 13)) * (this.pull.t > 0 && this.pull.bay === n.bay ? 0.09 : 0.05);
+      if (s.hot > 0 || (s.stock ?? 0) > 0) sy += Math.abs(Math.sin(this.t * 13)) * (this.pull.t > 0 && this.pull.bay === n.bay ? 0.09 : 0.05);
       // 能变身的一直在憋着劲儿往上蹦
       if (n.ripe) sy += Math.max(0, Math.sin(this.t * 6)) * 0.07;
       n.group.scale.set(fx * sx * big, fy * sy * big, fz * sx * big);
@@ -1108,7 +1116,8 @@ export class ShopView {
     const pads: Parameters<Lane['update']>[2] = [];
     const top = b.maxTier;
     b.bays.forEach((s, i) => {
-      const twin = !!h && !!s && i !== h.from && s.kind === h.kind && s.tier === h.tier && s.tier < top;
+      // 拿着卡片：一样的能合成；到了顶的同类，放上去是补货
+      const twin = !!h && !!s && i !== h.from && s.kind === h.kind && ((s.tier === h.tier && s.tier < top) || (h.from < 0 && b.canStock(i, h.kind)));
       if (!b.rented[i]) pads.push({ bay: i, look: 'locked' });
       else if (twin) pads.push({ bay: i, look: 'hot' });
       else if (!s || h?.from === i) pads.push({ bay: i, look: h ? 'ok' : 'empty' });
@@ -1125,7 +1134,7 @@ export class ShopView {
       if (h?.from === n.bay) continue;
       if (n.tier < 4) shade.push({ x: n.x, z: n.z, w: n.kind === 'drink' || n.kind === 'promo' || n.kind === 'fresh' ? 1.15 : 1.9, d: 0.9 });
       const s = b.bays[n.bay]!;
-      const twin = gift ? b.canUnpack(n.bay) : h ? s.kind === h.kind && s.tier === h.tier && s.tier < top : b.phase === 'gift' ? s.tier < top : b.twins(n.bay).length > 0;
+      const twin = gift ? b.canUnpack(n.bay) : h ? s.kind === h.kind && ((s.tier === h.tier && s.tier < top) || (h.from < 0 && b.canStock(n.bay, h.kind))) : b.phase === 'gift' ? s.tier < top : b.twins(n.bay).length > 0;
       if (s.stun > 0 && !gift) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'mess' });
       else if (twin && (pair.length === 0 || pair.includes(n.bay))) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'pair' });
       else if (twin && this.busy < 0.5) needs.push({ x: n.x, z: n.z, w: 1.9, d: 0.9, need: 'also' });

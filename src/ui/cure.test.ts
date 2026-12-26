@@ -28,6 +28,7 @@ function real(b: Battle, text: string): boolean | null {
   if (text.includes('把它升上去')) return mine.some((s) => s.tier < 3);
   if (text.includes('一件黄金')) return !own.some((s) => s.tier >= 4);
   if (text.includes('没变身')) return !own.some((s) => s.sig);
+  if (text.includes('补货')) return own.some((s) => s.tier >= b.maxTier) && b.offers.some((o) => b.priceOf(o) <= b.coins);
   if (text.includes('挑个帮手')) return own.some((s) => s.sig) && own.every((s) => s.tier >= 3);
   return null;
 }

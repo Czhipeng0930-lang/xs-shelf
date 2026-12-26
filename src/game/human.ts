@@ -91,6 +91,12 @@ export function playHuman(setup: Setup, seed = 1, limit = 1500, plead = true, ho
       b.buy(g.pick(can).i, g.next() < 0.3 ? g.pick(free) : undefined);
       continue;
     }
+    // 满级的能补货：一半时候想得起来，也不看人多人少
+    const fill = !free.length && !no.has('stock') ? can.find((c) => b.stockSpot(c.o.kind) >= 0) : undefined;
+    if (fill && b.guests.length && g.next() < 0.5) {
+      b.buy(fill.i);
+      continue;
+    }
     if (!free.length && b.coins > 40 && g.next() < 0.4) {
       b.reroll();
       continue;

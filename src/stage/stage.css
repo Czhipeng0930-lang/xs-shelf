@@ -109,12 +109,12 @@
 }
 .tag.ripe b {
   display: block;
-  padding: 3px 10px;
-  border-radius: 14px;
+  padding: 2px 8px;
+  border-radius: 12px;
   border: 2px solid #fff;
   background: linear-gradient(#ffd84a, #ff9d14);
   color: #5b2500;
-  font-size: 14px;
+  font-size: 13px;
   box-shadow: 0 2px 7px rgba(160, 80, 0, 0.45);
   animation: ripe 0.7s ease-in-out infinite alternate;
 }

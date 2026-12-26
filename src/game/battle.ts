@@ -137,6 +137,11 @@ export const RULES = {
   /** 大股东一次抽走几成现钱；招呼好了还几倍 */
   skim: 0.3,
   skimBack: 2,
+  /** 翻倍还的那一份，最多多还这么多：不然攥着一大笔钱等他来就行了 */
+  skimMost: 150,
+  /** 给已经到顶的货架补一件同类：按卡片的等级，猛卖几秒；这几秒卖得快几倍 */
+  stock: [4, 6, 9, 14, 20],
+  stockRate: 2.6,
   /** 被冰雪屋定住以后，几秒内不会再被定第二次 */
   thaw: 3.9,
 } as const;
@@ -154,6 +159,8 @@ export interface Shelf {
   stun: number;
   /** 正被吆喝，还剩几秒 */
   hot: number;
+  /** 到顶以后又补了货，还能猛卖几秒 */
+  stock?: number;
   /** 一共卖出多少，结算时看谁是台柱子 */
   sold: number;
   hits: number;
@@ -305,6 +312,8 @@ export type BattleEvent =
   | { kind: 'order'; order: Order }
   /** 变身成招牌货架 */
   | { kind: 'evolve'; bay: number; shelf: KindId }
+  /** 到顶的货架补了一件同类，猛卖 seconds 秒 */
+  | { kind: 'stock'; bay: number; seconds: number }
   | { kind: 'zone'; x: number; y: number; r: number }
   | { kind: 'pop'; x: number; y: number; r: number }
   | { kind: 'freeze'; bay: number; range: number }
@@ -559,7 +568,7 @@ export class Battle {
         else if (v === undefined || (old !== null && (typeof v !== typeof old || Array.isArray(v) !== Array.isArray(old)))) return null;
         else mine[k] = v;
       }
-      const okShelf = (x: Shelf | null) => x === null || (typeof x === 'object' && x.kind in KINDS && x.tier >= 1 && x.tier <= MAX_TIER && [x.id, x.paid, x.cool, x.stun, x.hot, x.sold, x.hits].every(Number.isFinite));
+      const okShelf = (x: Shelf | null) => x === null || (typeof x === 'object' && x.kind in KINDS && x.tier >= 1 && x.tier <= MAX_TIER && [x.id, x.paid, x.cool, x.stun, x.hot, x.sold, x.hits, x.stock ?? 0].every(Number.isFinite));
       // 每一行都得是个对象，要用来算的数都得是数
       const rows = (list: unknown[], ...keys: string[]) => list.every((x) => typeof x === 'object' && x !== null && keys.every((k) => Number.isFinite((x as Record<string, unknown>)[k])));
       const ok = rows(b.guests, 'id', 'dist', 'want', 'full', 'speed', 'coins', 'armor', 'slow', 'slowT', 'stop', 'trick', 'taste', 'bump') && rows(b.tips, 'x', 'y', 'coins', 't') && rows(b.zones, 'x', 'y', 'r', 't', 'power')
@@ -627,7 +636,9 @@ export class Battle {
 
   /** 下一波来谁 */
   preview(w = this.wave + 1): Wave {
-    return waveOf(this.def, this.seed, w);
+    const wave = waveOf(this.def, this.seed, w);
+    // 放出话去了：下一波会多来一位老板，预告里得有他
+    return this.boast && w === this.wave + 1 ? [...wave, { kind: 'boss', n: 1, gap: 0, wait: 0 }] : wave;
   }
 
   get endless() {
@@ -699,6 +710,7 @@ export class Battle {
   paceOf(bay: number): number {
     const s = this.bays[bay]!;
     let rate = 1;
+    if ((s.stock ?? 0) > 0) rate *= RULES.stockRate;
     if (s.hot > 0) rate *= RULES.shoutRate + (this.boon === 'voice' ? 0.8 : 0) + (this.has('relay') ? PERK.relay : 0);
     if (this.feverT > 0) rate *= RULES.feverRate;
     if (this.burstT > 0) rate *= 2;
@@ -766,6 +778,27 @@ export class Battle {
     return this.bays.flatMap((b, i) => (i !== bay && b && b.kind === a.kind && b.tier === a.tier ? [i] : []));
   }
 
+  /** 这件已经到顶、眼下又没在猛卖：再放一件同类上去，就能补货 */
+  canStock(bay: number, kind: KindId): boolean {
+    const s = this.bays[bay];
+    return !!s && s.kind === kind && s.tier >= this.maxTier && !((s.stock ?? 0) > 0);
+  }
+
+  /** 店里摆满了，点一下这种卡片会补给谁：身边人最多的那件，一样多就看谁卖得多 */
+  stockSpot(kind: KindId): number {
+    let best = -1;
+    let top = -1;
+    this.bays.forEach((_, i) => {
+      if (!this.canStock(i, kind)) return;
+      const v = this.earsOf(i) * 1e6 + this.dps(i);
+      if (v > top) {
+        top = v;
+        best = i;
+      }
+    });
+    return best;
+  }
+
   // ---------- 玩家能做的事 ----------
 
   /** 进货。bay 可以是空位，也可以是一件一样的货架（直接合成） */
@@ -779,9 +812,27 @@ export class Battle {
       // 满了，但有一样的：直接合上去
       const twin = this.bays.findIndex((s) => s && s.kind === o.kind && s.tier === o.tier && s.tier < this.maxTier);
       if (twin >= 0) at = twin;
+      else {
+        const spot = this.stockSpot(o.kind);
+        if (spot >= 0) at = spot;
+      }
     }
     if (at === null || at === undefined || !this.rented[at]) return 'full';
     const there = this.bays[at];
+    if (this.canStock(at, o.kind)) {
+      // 补货不算进新货架，往后进货不跟着涨价
+      this.coins -= price;
+      if (!o.free) this.freeRoll = true;
+      const seconds = RULES.stock[o.tier - 1];
+      there!.stock = seconds;
+      there!.stun = 0;
+      there!.cool = Math.min(there!.cool, 0.1);
+      this.quiet = 0;
+      this.offers[i] = this.draw();
+      this.fit(i);
+      this.events.push({ kind: 'stock', bay: at, seconds });
+      return 'ok';
+    }
     const lucky = o.tier === 1 && this.has('lucky') > 0 && this.rng.next() < 0.4 * this.has('lucky');
     const tier = (lucky && !there ? 2 : o.tier) as Tier;
     if (there && !(there.kind === o.kind && there.tier === tier && tier < this.maxTier)) return 'no';
@@ -822,7 +873,14 @@ export class Battle {
   private fit(slot: number = this.drops.int(RULES.offers)) {
     if (this.free().length > 1) return;
     const own = this.bays.filter((s): s is Shelf => !!s && s.tier < this.maxTier);
-    if (!own.length || this.offers.some((o) => own.some((s) => s.kind === o.kind && s.tier === o.tier))) return;
+    if (!own.length) {
+      // 全到顶了：总有一张能拿来补货
+      if (this.free().length || this.offers.some((o) => this.bays.some((s) => s?.kind === o.kind))) return;
+      if (this.offers[slot].free) slot = this.offers.findIndex((o) => !o.free);
+      if (slot >= 0) this.offers[slot] = { kind: this.drops.pick(this.bays.filter((s): s is Shelf => !!s)).kind, tier: 1 };
+      return;
+    }
+    if (this.offers.some((o) => own.some((s) => s.kind === o.kind && s.tier === o.tier))) return;
     const low = Math.min(...own.map((s) => s.tier));
     const s = this.drops.pick(own.filter((q) => q.tier === low));
     // 小单白送的那张不能动，换旁边的
@@ -1446,7 +1504,7 @@ export class Battle {
     this.waveLeaks = 0;
     let at = 0;
     let boss = false;
-    const wave = this.preview(this.wave);
+    const wave = waveOf(this.def, this.seed, this.wave);
     this.even = evenOf(this.def, wave, this.wave);
     for (const g of wave) {
       at += g.wait;
@@ -1566,6 +1624,7 @@ export class Battle {
       const s = this.bays[i];
       if (!s) continue;
       s.hot = Math.max(0, s.hot - dt);
+      if (s.stock) s.stock = Math.max(0, s.stock - dt);
       if (s.stun > 0) {
         s.stun = Math.max(0, s.stun - dt);
         continue;
@@ -1732,7 +1791,7 @@ export class Battle {
       if (g.want <= 0) {
         const whole = Math.max(1, Math.round(g.coins));
         // 大股东抽走的，连本带利还回来
-        const coins = Math.max(0, whole - (g.given ?? 0)) + Math.round((g.held ?? 0) * RULES.skimBack);
+        const coins = Math.max(0, whole - (g.given ?? 0)) + Math.round(Math.min((g.held ?? 0) * RULES.skimBack, (g.held ?? 0) + RULES.skimMost));
         this.coins += coins;
         this.served++;
         if (g.kind === 'boss') {
@@ -1891,6 +1950,8 @@ export class Battle {
       const d = PERKS[p];
       // 这一局没有推车客也没有老板，就不发大客户经理
       if (p === 'bigfish' && !this.def.cast.some((k) => k === 'cart' || k === 'boss')) return false;
+      // 清波没赏钱的那一条规矩里，不发专加清波赏钱的本事
+      if (p === 'interest' && this.def.twist === 'broke') return false;
       return (d.from ?? 0) <= this.reach && this.has(p) < d.max && (!d.kind || this.deck.includes(d.kind));
     });
     rng.shuffle(pool);

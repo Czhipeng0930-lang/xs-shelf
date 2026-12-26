@@ -40,17 +40,20 @@ export function Panel({ b }: { b: Battle }) {
           const price = b.priceOf(o);
           const twin = o.tier < b.maxTier && b.bays.some((s) => s && s.kind === o.kind && s.tier === o.tier);
           const poor = b.coins < price;
+          // 摆满了、又没得合：到顶的那件还能补货
+          const fill = !twin && !b.free().length && b.guests.length > 0 && b.stockSpot(o.kind) >= 0;
           // 专属本事到手了，还没变身：这种货架一件都别错过
           const sig = b.has(o.kind) > 0 && !b.bays.some((s) => s?.sig && s.kind === o.kind);
           return (
             <button
               key={i}
               data-card={i}
-              className={`card tier${o.tier} ${poor ? 'off' : ''} ${twin && !poor ? 'must' : ''} ${sig ? 'sig' : ''}`}
+              className={`card tier${o.tier} ${poor ? 'off' : ''} ${twin && !poor ? 'must' : fill && !poor ? 'fill' : ''} ${sig ? 'sig' : ''}`}
               onPointerDown={(e) => (gift ? later() : pressCard({ offer: i, kind: o.kind, tier: o.tier }, e))}
               onClick={(e) => { if (e.detail === 0 && !gift) b.buy(i); }}
             >
               {twin && <em>{o.tier > 1 ? '能合' : '能合成'}</em>}
+              {fill && <em>补货</em>}
               {o.tier > 1 && <small>{TIER_NAME[o.tier - 1]}</small>}
               <Thumb kind={o.kind} tier={o.tier} />
               {sig && <span className="to-sig" title={`能变身成${SIGS[o.kind].name}`}><Icon id="spark" />变身</span>}

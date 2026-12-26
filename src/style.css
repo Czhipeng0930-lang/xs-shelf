@@ -676,6 +676,13 @@ u {
 .card.tier2:not(.off):not(.must) {
   background: #fff2dd;
 }
+.card.fill {
+  border-color: #d9820c;
+  background: #fff1d3;
+}
+.card.fill em {
+  background: #a85a00;
+}
 .card.sig {
   border-color: #dd9a12;
 }

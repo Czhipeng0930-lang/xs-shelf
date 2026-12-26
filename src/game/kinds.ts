@@ -88,7 +88,7 @@ export const GUESTS: Record<GuestKind, GuestDef> = {
  */
 export const BOSSES: Record<Theme, { name: string; desc: string; trick: string }> = {
   corner: { name: '房东太太', desc: '路过就给最能卖的货架贴封条', trick: '吆喝一声，封条就撕掉' },
-  fresh: { name: '美食评委', desc: '同一种吃久了会腻，只肯少买', trick: '换一种货架，对着他吆喝' },
+  fresh: { name: '美食评委', desc: '同一种吃久了会腻，越买越少', trick: '换一种货架，对着他吆喝' },
   bulk: { name: '包工头', desc: '每买满一截，喊来两位工友', trick: '先招呼工友，他会跟着买' },
   flagship: { name: '大股东', desc: '隔几秒抽走你手上三成现钱', trick: '钱先花掉；招呼好他，翻倍还' },
 };

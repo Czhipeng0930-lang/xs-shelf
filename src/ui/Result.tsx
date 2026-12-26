@@ -97,7 +97,7 @@ export function ResultSheet({ b }: { b: Battle }) {
           {fresh.map((id) => <NewCard key={id} id={id} />)}
           {gem && <div className="news gift card-in"><Badge id="spark" tone="gem" /><span><b>往后能合出璀璨了</b>两件一样的黄金，还能再合一次</span></div>}
           {mode === 'daily' ? (
-            <p className="news got"><Icon id="ticket" />+{r.tickets} 张升级券{r.streak && <small>里头 {r.streak.tickets} 张是{r.streak.days > 1 ? `连打第 ${r.streak.days} 天` : '头一天'}的</small>}</p>
+            <p className="news got"><Icon id="ticket" />+{r.tickets} 张升级券{r.streak && <small>连打第 {r.streak.days} 天，多送 {r.streak.tickets} 张</small>}</p>
           ) : <Facts b={b} tickets={r.tickets} />}
           {r.decor && <p className="news decor">星星攒够了：{r.decor}</p>}
           {things.map(([id, x], i) => <div className={i ? 'thing extra' : 'thing'} key={id}>{x}</div>)}
