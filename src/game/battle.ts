@@ -1475,7 +1475,7 @@ export class Battle {
     const at = along(this.def.map.path, 0, { x: 0, y: 0, face: 0 });
     this.guests.push({
       id: this.nextId++, kind, want: full, full, dist: 0, x: at.x, y: at.y, face: at.face,
-      armor: base * (this.def.twist === 'picky' && kind !== 'boss' ? Math.max(0.16, d.armor * 1.3) : d.armor) * 0.5, speed: d.speed * (this.def.twist === 'hasty' ? 1.25 : 1), slow: 0, slowT: 0, taste: 0,
+      armor: base * (this.def.twist === 'picky' && kind !== 'boss' ? Math.max(0.07, d.armor * 1.2) : d.armor) * 0.5, speed: d.speed * (this.def.twist === 'hasty' ? 1.25 : 1), slow: 0, slowT: 0, taste: 0,
       coins: d.coins * shareOf(this.def, kind) * this.wage, trick: kind === 'boss' ? 4 : 1.5, bump: 0, stop: 0, extra,
     });
     if (kind === 'boss') this.events.push({ kind: 'boss', who: this.def.theme });

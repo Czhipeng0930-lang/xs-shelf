@@ -331,8 +331,8 @@ describe('小字和规则对得上', () => {
     const before = JSON.stringify(b.save());
     expect(hintOf(b, 'heart')?.text).toBe(`口碑上限从 ${b.heartsMax} 点变 ${5 + PERK.heart} 点`);
     expect(hintOf(b, 'interest')?.text).toMatch(/多 ¥\d+$/);
-    expect(hintOf(b, 'charge')?.text).toContain('招呼 4 位');
-    expect(hintOf(b, 'fever')?.text).toBe(`一场从 ${RULES.feverTime} 秒变 11 秒`);
+    expect(hintOf(b, 'charge')?.text).toContain(`招呼 ${Math.ceil(RULES.fever * PERK.charge)} 位`);
+    expect(hintOf(b, 'fever')?.text).toBe(`一场从 ${RULES.feverTime} 秒变 ${RULES.feverTime + PERK.fever} 秒`);
     // 只是看看，店里什么都没变
     expect(JSON.stringify(b.save())).toBe(before);
   });

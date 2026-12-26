@@ -416,7 +416,7 @@ describe('打到一半存下来', () => {
     expect(savedRun()).toBeNull();
     S().battle!.buy(0);
     S().battle!.call();
-    expect(savedRun()).toEqual({ mode: 'level', level: 3, wave: 1, name: levelDef(3).name, day: null, old: false });
+    expect(savedRun()).toEqual({ mode: 'level', level: 3, wave: 1, name: levelDef(3).name, day: null, old: false, hard: false });
     const coins = S().battle!.coins;
     useStore.setState({ screen: 'menu', battle: null });
     expect(S().resume()).toBe(true);

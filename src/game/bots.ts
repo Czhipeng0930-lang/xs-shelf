@@ -208,7 +208,7 @@ export function act(b: Battle, skill: Skill, r: number, how: Policy = {}) {
   }
   // 好货架放好位置：旺铺和够得着通道长的那几格留给最能卖的
   const spots = b.bays.map((s, i) => ({ i, p: s ? TIER_POWER[s.tier - 1] : 0, c: coverage(b.def.map, i, 2.4) * (b.prime(i) ? RULES.prime : 1) })).filter((x) => b.rented[x.i]);
-  for (const x of spots) for (const y of spots) if (x.p > y.p * 2 && y.c > x.c * 1.2) {
+  if (b.twist?.id !== 'stay') for (const x of spots) for (const y of spots) if (x.p > y.p * 2 && y.c > x.c * 1.2) {
     b.drag(x.i, y.i);
     return;
   }
