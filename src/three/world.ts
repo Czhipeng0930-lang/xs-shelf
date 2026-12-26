@@ -62,6 +62,61 @@ function luckyCat(g: Geo) {
 
 type V = [number, number, number];
 
+/** 难一档的打扮：后墙顶上一溜红灯笼，两边插着三角旗，进门口上头一顶大金冠。g 是实的，l 是自己发亮的 */
+function dressHard(g: Geo, l: Geo, X: number, Z: number, enter: number) {
+  const gold = '#ffc62e';
+  const n = Math.max(4, Math.round((X * 2) / 1.35));
+  const step = (X * 2) / n;
+  const top = WALL_H + 0.1;
+  const z = -Z - 0.08;
+  for (let i = 0; i <= n; i++) {
+    const x = -X + i * step;
+    g.box(0.06, 0.62, 0.06, x, top - 0.02, z, '#7a1420', 0.01);
+    g.ball(0.06, 0.06, 0.06, x, top + 0.62, z, gold, 7, 5);
+    if (i === n) continue;
+    // 垂下来的绳子，中间挂一只灯笼
+    for (let k = 0; k < 6; k++) {
+      const at = (u: number): V => [x + u * step, top + 0.56 - Math.sin(u * Math.PI) * 0.16, z];
+      const [a, b] = [at(k / 6), at((k + 1) / 6)];
+      g.box(step / 6 + 0.01, 0.025, 0.025, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z, gold);
+    }
+    const cx = x + step / 2;
+    // 进门口上头留给金冠
+    if (Math.abs(cx - enter) < step / 2) continue;
+    l.ball(0.2, 0.165, 0.2, cx, top + 0.2, z, '#ff3b22', 11, 7);
+    l.ball(0.1, 0.172, 0.206, cx, top + 0.2, z, '#ff9a3c', 7, 7);
+    for (const y of [0.15, -0.19]) g.lathe([[0.1, y, gold], [0.1, y + 0.045, gold], [0, y + 0.05, gold]], cx, top + 0.2, z, 9);
+    g.box(0.05, 0.16, 0.05, cx, top - 0.14, z, gold);
+  }
+  // 两边墙外的旗杆：矮，立在墙外侧，挡不着通道
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const x = s * (X + 0.24);
+    const zz = -Z * 0.55 + i * Z * 0.6;
+    g.box(0.05, 1.0, 0.05, x, 0, zz, gold, 0.01);
+    g.ball(0.055, 0.055, 0.055, x, 1.03, zz, gold, 7, 5);
+    // 三角旗：外红里金，跟着杆子往外飘
+    const out = s * 0.5;
+    const flag = (u: number, y0: number, y1: number, dz: number, c: string) => {
+      const q: [V, V, V] = [[x, y0, zz + dz], [x + out * u, (y0 + y1) / 2 - 0.03, zz + dz + 0.05], [x, y1, zz + dz]];
+      if (s > 0) g.quad(q[0], q[1], q[1], q[2], c);
+      else g.quad(q[0], q[2], q[1], q[1], c);
+    };
+    flag(1, 0.46, 0.98, 0.02, '#b3122e');
+    flag(0.62, 0.58, 0.86, 0.045, '#ffb52e');
+  }
+  // 进门口上头的大金冠：一进这家店就知道这回不一样
+  for (const o of [g, l]) o.at(enter, top + 0.12, z + 0.12, 0, () => {
+    const R = 0.4;
+    if (o === g) o.lathe([[R - 0.05, 0, '#c9760a'], [R, 0.02, gold], [R + 0.02, 0.13, gold], [R - 0.05, 0.14, '#c9760a']], 0, 0, 0, 16);
+    else o.ball(R - 0.09, 0.22, R - 0.09, 0, 0.1, 0, '#d3183f', 12, 5, 0, 0.5);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      if (o === g) o.at(Math.sin(a) * (R - 0.01), 0.1, Math.cos(a) * (R - 0.01), a, () => o.lathe([[0.13, 0, gold], [0.02, 0.38, '#ffe58a']], 0, 0, 0, 5), 1, 0.18);
+      else o.ball(0.065, 0.065, 0.065, Math.sin(a) * (R + 0.07), 0.5, Math.cos(a) * (R + 0.07), i % 2 ? '#ff5a4a' : '#fff3b0', 8, 6);
+    }
+  }, 1.15);
+}
+
 /** 后墙的进门口，四家店四个样子。门楣要窄，不挡刚进门的人 */
 function doorway(g: Geo, theme: Theme, x: number, h: number, T: number) {
   const post = (c: string, w: number, top: number) => {
@@ -138,6 +193,7 @@ export class Shop {
   private flags: THREE.Mesh[] = [];
   private front: THREE.Group | null = null;
   private paw: THREE.Mesh | null = null;
+  private lanterns: THREE.Group | null = null;
   private decor = -1;
   private doorAt: { x: number; z: number };
 
@@ -320,6 +376,19 @@ export class Shop {
       this.front.add(mesh);
     }
     this.group.add(this.front);
+  }
+
+  /** 难一档的打扮，头一回用到才搭；两次绘制 */
+  setHard(on: boolean) {
+    if (on && !this.lanterns) {
+      const g = new Geo();
+      const l = new Geo();
+      dressHard(g, l, this.cols / 2, this.rows / 2, this.board.entryX + 0.5 - this.cols / 2);
+      this.lanterns = new THREE.Group();
+      this.lanterns.add(new THREE.Mesh(g.build(), this.m.body), new THREE.Mesh(l.build(), this.m.glow));
+      this.group.add(this.lanterns);
+    }
+    if (this.lanterns) this.lanterns.visible = on;
   }
 
   animate(t: number) {

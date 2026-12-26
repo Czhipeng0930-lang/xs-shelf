@@ -11,14 +11,74 @@
 }
 
 /* 店里飘的字和牌子：连招、扫小费、点我变身 */
-.flo.huge {
-  font-size: 32px;
-  -webkit-text-stroke-width: 6px;
+.layer .flo.big {
+  font-size: 19px;
+  -webkit-text-stroke-width: 5px;
 }
-.flo.giant {
-  font-size: 44px;
-  letter-spacing: 2px;
-  -webkit-text-stroke-width: 8px;
+
+/* 大字：写在后墙上，一次一句，不压货架也不压人 */
+.say {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  white-space: nowrap;
+  transform-origin: 50% 100%;
+}
+.say b {
+  color: #fff;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.15;
+  -webkit-text-stroke: 6px #b0310c;
+  paint-order: stroke fill;
+}
+.say i {
+  padding: 1px 9px;
+  border-radius: 9px;
+  background: rgba(60, 30, 8, 0.86);
+  color: #fff3d2;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+.say.gold b {
+  color: #fff3a8;
+  -webkit-text-stroke-color: #8f5200;
+}
+.say.prism b {
+  -webkit-text-stroke-color: #5a3fc4;
+}
+.say.star b {
+  font-size: 27px;
+  letter-spacing: 1px;
+}
+.say.quiet b {
+  font-size: 18px;
+  -webkit-text-stroke-width: 5px;
+}
+.say.trick {
+  padding: 3px 13px;
+  border-radius: 16px;
+  border: 2px solid #fff;
+  background: #a3183c;
+}
+.say.trick b {
+  font-size: 17px;
+  -webkit-text-stroke-width: 0;
+}
+.say.warn {
+  padding: 5px 16px;
+  border-radius: 20px;
+  border: 2px solid #ffd84a;
+  background: #b3261e;
+  box-shadow: 0 0 0 4px rgba(179, 38, 30, 0.3), 0 5px 14px rgba(80, 10, 0, 0.45);
+}
+.say.warn b {
+  font-size: 18px;
+  -webkit-text-stroke-width: 0;
 }
 /* 浮字的描边压深一点，白字、黄字都过 4.5 */
 .layer .flo.gold {
@@ -42,38 +102,60 @@
   -webkit-text-stroke-width: 0;
 }
 
-.tag.ripe {
+.tag.ripe,
+.tag.ripe-star {
   padding: 0;
   background: none;
 }
 .tag.ripe b {
-  position: relative;
   display: block;
-  padding: 5px 12px;
-  border-radius: 15px;
+  padding: 3px 10px;
+  border-radius: 14px;
   border: 2px solid #fff;
   background: linear-gradient(#ffd84a, #ff9d14);
   color: #5b2500;
-  font-size: 15px;
-  box-shadow: 0 3px 10px rgba(160, 80, 0, 0.45);
+  font-size: 14px;
+  box-shadow: 0 2px 7px rgba(160, 80, 0, 0.45);
   animation: ripe 0.7s ease-in-out infinite alternate;
 }
-.tag.ripe b::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: -9px;
-  margin-left: -7px;
-  border: 7px solid transparent;
-  border-top-color: #ff9d14;
-  border-bottom: 0;
+/* 别的也能变身的，只亮一颗小星 */
+.tag.ripe-star b {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #ffae1c;
+  color: #6b2b00;
+  font-size: 13px;
+  line-height: 21px;
+  text-align: center;
+  box-shadow: 0 2px 5px rgba(160, 80, 0, 0.4);
+}
+/* 拎着快递的时候，手底下这件会升到几级 */
+.tag.lift {
+  padding: 3px 11px;
+  border: 2px solid #fff;
+  border-radius: 14px;
+  background: #158a58;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(0, 60, 40, 0.45);
+}
+.tag.lift.no {
+  background: #7c5a45;
+}
+/* 老板脚边的小字：腻了哪种、攥着多少钱 */
+.tag.boss {
+  background: rgba(96, 20, 40, 0.86);
+  font-size: 13px;
+  font-weight: 700;
 }
 @keyframes ripe {
   from {
     transform: scale(0.96);
   }
   to {
-    transform: scale(1.12) translateY(-3px);
+    transform: scale(1.06) translateY(-1px);
   }
 }
 
@@ -107,67 +189,43 @@
   font-size: 15px;
 }
 .spark.streak.s1 b {
-  font-size: 22px;
+  font-size: 20px;
 }
 .spark.streak.s2 {
   background: #7a45c9;
-  font-size: 16px;
+  font-size: 15px;
 }
 .spark.streak.s2 b {
-  font-size: 25px;
+  font-size: 21px;
 }
 .spark.streak.s3 {
   background: #b8351a;
-  font-size: 17px;
+  font-size: 15px;
 }
 .spark.streak.s3 b {
-  font-size: 28px;
+  font-size: 22px;
 }
 .spark.streak.s4 {
   background: linear-gradient(#c22a24, #a3123c);
-  font-size: 18px;
+  font-size: 15px;
 }
 .spark.streak.s4 b {
-  font-size: 32px;
+  font-size: 23px;
 }
 .spark.streak.prize {
   border-color: #ffd84a;
   box-shadow: 0 0 0 4px rgba(255, 200, 40, 0.55), 0 4px 12px rgba(120, 50, 0, 0.5);
 }
 .spark.sweep {
-  font-size: 26px;
+  font-size: 22px;
   color: #fff3a8;
   -webkit-text-stroke: 5px #a35a00;
   paint-order: stroke fill;
 }
 .spark.sweep.lucky {
-  font-size: 34px;
+  font-size: 26px;
   color: #ffffff;
   -webkit-text-stroke-color: #d8431a;
-}
-
-/* 要紧的话：一条红横幅，左边一个大叹号 */
-.spark.warn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 18px 7px 8px;
-  border-radius: 22px;
-  border: 2px solid #ffd84a;
-  background: #b3261e;
-  color: #fff;
-  font-size: 18px;
-  box-shadow: 0 0 0 4px rgba(179, 38, 30, 0.3), 0 5px 14px rgba(80, 10, 0, 0.45);
-}
-.spark.warn b {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: #ffd84a;
-  color: #8a1a10;
-  font-size: 20px;
-  line-height: 28px;
-  text-align: center;
 }
 
 /* 快递箱外面那圈倒计时，正好是手指点得中的那么大 */

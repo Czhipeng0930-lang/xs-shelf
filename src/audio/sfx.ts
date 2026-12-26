@@ -1,5 +1,6 @@
 /** 游戏里叫得到的全部音效 */
 import type { KindId } from '../game/kinds';
+import type { Theme } from '../game/levels';
 import { FX, type Effect } from './effects';
 import { engine } from './engine';
 
@@ -88,9 +89,17 @@ class Sfx {
   shout() {
     this.play(FX.shout(engine.scale));
   }
-  /** 大老板进门 */
-  alarm() {
-    if (this.rare('alarm', 1)) this.play(FX.alarm(engine.scale));
+  /** 老板进门；who 是哪家店的那位，尾巴各不相同 */
+  alarm(who?: Theme) {
+    if (this.rare('alarm', 1)) this.play(FX.alarm(engine.scale, who));
+  }
+  /** 老板使招 */
+  trick(who: Theme) {
+    if (this.rare('trick', 0.4)) this.play(FX.trick(engine.scale, who));
+  }
+  /** 合到顶了，“顶级”的牌子盖下来；peak 是头一件璀璨 */
+  top(peak = false) {
+    if (this.rare('top', 0.3)) this.play(FX.top(engine.scale, peak));
   }
   /** 没守住 */
   over() {

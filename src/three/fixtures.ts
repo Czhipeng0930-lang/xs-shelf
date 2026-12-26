@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { createRng, hashString, type Rng } from '../game/rng';
+import type { KindId } from '../game/kinds';
 import type { FixtureTypeId } from '../game/types';
 import type { Atlas, HeadId } from './atlas';
 import { Geo } from './geo';
 import { BULK, FRESH, FROZEN, GOODS, PRODUCE, SETS, type GoodId, type ProduceId } from './goods';
+import { TONES } from './tones';
 
 /**
  * 每件货架 = 架体 + 金属件 + 发光件 + 商品，四块几何体。
@@ -39,6 +41,8 @@ export interface Parts {
   a: Atlas;
   rng: Rng;
   gem: FixtureModel['gem'];
+  /** 是哪种货架；招牌货架不给，用等级自己的颜色 */
+  kind: KindId | null;
 }
 
 const GOLD = '#ffba1c';
@@ -68,6 +72,13 @@ export const PAL: Record<Look, Pal> = {
 };
 const LAMP = '#ffe9b0';
 
+/** 旗舰、黄金的大面换成这种货架自己的颜色；璀璨还是一律靛紫，那是它的身份 */
+function palOf(p: Parts, L: Look): Pal {
+  if ((L !== 3 && L !== 4) || !p.kind) return PAL[L];
+  const t = TONES[p.kind];
+  return { ...PAL[L], cloth: L === 3 ? t.three : t.four, dark: t.dark };
+}
+
 interface Style {
   frame: string;
   shelf: string;
@@ -89,6 +100,21 @@ const DIM: Record<Look, { shelf: string; hi: string; lo: string }> = {
   4: { shelf: '#f0c06a', hi: '#ff9f1c', lo: '#ffe79a' },
   5: { shelf: '#a48fe2', hi: '#6a52cf', lo: '#b9c8ff' },
 };
+
+/** 层板、立柱跟着大面的颜色走 */
+function styleOf(L: Look, C: Pal): Style & { deep: string } {
+  if (L === 3) return { ...STYLE[3], frame: C.cloth, shelf: '#fbe6bd', base: C.dark, deep: '#cfa869' };
+  return { ...STYLE[L], ...(L === 4 ? { base: C.dark } : {}), deep: DIM[L].shelf };
+}
+
+/** 顶棚：一整块颜色；仓储架在上面压几道深色斜纹似的条，俯着看是黄黑相间 */
+function canopy(p: Parts, L: Look, W: number, h: number, D: number, y: number, z: number) {
+  p.b.box(W, h, D, 0, y, z, palOf(p, L).cloth, 0.02);
+  const stripe = p.kind && TONES[p.kind].stripe;
+  if (!stripe || L === 5) return;
+  const n = 11;
+  for (let i = 0; i < n; i += 2) p.b.box(W / n, h + 0.008, D + 0.006, (i - (n - 1) / 2) * (W / n), y, z, stripe);
+}
 
 const BIG = 1.3;
 
@@ -134,8 +160,8 @@ function stock(p: Parts, x0: number, x1: number, y: number, zFront: number, dept
 
 /** 一面层板：板 + 价签条 + 灯带 + 货 */
 function shelfSide(p: Parts, W: number, H: number, zBack: number, dBase: number, dUp: number, L: Look, names: GoodId[], tiers: number, flip = 0) {
-  const C = PAL[L];
-  const s = STYLE[L];
+  const C = palOf(p, L);
+  const s = styleOf(L, C);
   const { a } = p;
   const go = (g: Geo, fn: () => void) => (flip ? g.at(0, 0, 0, Math.PI, fn) : fn());
   const y0 = 0.14;
@@ -147,7 +173,7 @@ function shelfSide(p: Parts, W: number, H: number, zBack: number, dBase: number,
     go(p.b, () => {
       const X = W / 2 - 0.03;
       const front = L === 2 ? '#ffffff' : s.shelf;
-      const deep = L === 2 ? '#b98f66' : DIM[L].shelf;
+      const deep = L === 2 ? '#b98f66' : s.deep;
       p.b.shade([-X, y, zf], [X, y, zf], [X, y, zBack], [-X, y, zBack], front, front, deep, deep, L === 2 ? a.wood : undefined);
       // 每一格的背板：上暗下亮；旗舰、黄金的背板自己发光
       const top = y + gap - 0.03;
@@ -276,7 +302,7 @@ function sign(p: Parts, L: Look, head: HeadId, W: number, y: number, z: number, 
 }
 
 function signFace(p: Parts, L: Look, head: HeadId, W: number, y: number, z: number, h: number) {
-  const C = PAL[L];
+  const C = palOf(p, L);
   const uv = p.a.head(head, L);
   if (L === 2) {
     for (const x of [-W * 0.32, W * 0.32]) p.b.box(0.035, 0.1, 0.035, x, y - 0.07, z, '#2f3332');
@@ -285,7 +311,7 @@ function signFace(p: Parts, L: Look, head: HeadId, W: number, y: number, z: numb
   } else if (L === 3) {
     for (const x of [-W * 0.32, W * 0.32]) p.m.box(0.035, 0.1, 0.035, x, y - 0.07, z, GOLD_SOFT);
     p.m.box(W * 0.88, h + 0.07, 0.085, 0, y, z, GOLD_SOFT, 0.025);
-    p.b.box(W * 0.82, h, 0.105, 0, y + 0.035, z, '#17554a', 0, uv, 'b', uv);
+    p.b.box(W * 0.82, h, 0.105, 0, y + 0.035, z, C.cloth, 0, uv, 'b', uv);
   } else if (L >= 4) {
     // 拱形金招牌
     p.m.box(W * 0.94, h + 0.1, 0.1, 0, y - 0.02, z, C.gold, 0.035);
@@ -300,7 +326,7 @@ function signFace(p: Parts, L: Look, head: HeadId, W: number, y: number, z: numb
 }
 
 function goldPosts(p: Parts, L: Look, xs: number[], zs: number[], H: number) {
-  const C = PAL[L];
+  const C = palOf(p, L);
   for (const x of xs) for (const z of zs) {
     p.m.lathe([[0.052, 0, C.gold], [0.052, 0.05, C.gold], [0.034, 0.08, C.gold], [0.034, H - 0.04, C.gold], [0.056, H, C.gold], [0.056, H + 0.04, C.gold], [0, H + 0.04, C.gold]], x, 0, z, 8);
     p.g.ball(0.055, 0.055, 0.055, x, H + 0.095, z, C.bulb, 8, 6);
@@ -308,11 +334,11 @@ function goldPosts(p: Parts, L: Look, xs: number[], zs: number[], H: number) {
 }
 
 function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
-  const C = PAL[L];
+  const C = palOf(p, L);
   // 日用架：窄一点、两边封死、顶上一个尖屋顶，像间小药铺；零食架宽，顶上立两大包薯片
   const shop = variant === 2 && !double;
   const W = shop ? 1.5 : 1.92;
-  const s = STYLE[L];
+  const s = styleOf(L, C);
   const H = shop ? [1.2, 1.42, 1.5, 1.54][Math.min(3, L - 1)] : [1.24, 1.58, 1.64, 1.7][Math.min(3, L - 1)] + (double ? 0 : [0, 0.3, 0.3, 0.3][Math.min(3, L - 1)]);
   const tiers = (L === 1 ? 3 : 4) + (double || L === 1 || shop ? 0 : 1);
   const names = SETS[variant % 3];
@@ -353,7 +379,7 @@ function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
   } else if (L === 3) {
     const cd = double ? 0.6 : 0.46;
     const cz = double ? 0 : zc + 0.2;
-    p.b.box(W + 0.06, 0.06, cd, 0, H, cz, '#0f4238', 0.02);
+    canopy(p, L, W + 0.06, 0.06, cd, H, cz);
     p.m.box(W + 0.09, 0.028, cd + 0.03, 0, H + 0.016, cz, GOLD_SOFT);
     p.g.box(W + 0.02, 0.016, cd - 0.02, 0, H - 0.014, cz, '#ffdc8c', 0, undefined, '');
     sign(p, 3, head, double ? 1.3 : W, H + 0.14, double ? 0 : zc + 0.08);
@@ -363,7 +389,7 @@ function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
     const cz = double ? 0 : zc + 0.22;
     p.b.box(W + 0.04, 0.05, depth + 0.02, 0, 0, mid, C.dark, 0.02);
     p.m.box(W + 0.07, 0.035, depth + 0.05, 0, 0.05, mid, C.gold, 0.012);
-    p.b.box(W + 0.04, 0.06, cd, 0, H, cz, C.cloth, 0.02);
+    canopy(p, L, W + 0.04, 0.06, cd, H, cz);
     p.m.box(W + 0.09, 0.04, cd + 0.05, 0, H + 0.012, cz, C.gold, 0.014);
     p.g.box(W, 0.018, cd - 0.03, 0, H - 0.016, cz, C.bar, 0, undefined, '');
     roofTrim(p, L, W + 0.02, cd - 0.02, H + 0.052, cz);
@@ -380,9 +406,9 @@ function gondola(p: Parts, L: Look, variant: number, double: boolean): number {
 
 /** 日用架的上半截：山墙尖顶，招牌嵌在里面 */
 function drugstore(p: Parts, L: Look, W: number, H: number, zc: number, db: number, head: HeadId): number {
-  const C = PAL[L];
-  const wall = ['#cdbcf2', '#8e6bd8', '#17554a', C.cloth, C.cloth][L - 1];
-  const roof = ['#8e6bd8', '#5f3fae', '#0f4238', C.dark, '#7b62e6'][L - 1];
+  const C = palOf(p, L);
+  const wall = ['#cdbcf2', '#8e6bd8', C.dark, C.cloth, C.cloth][L - 1];
+  const roof = ['#8e6bd8', '#5f3fae', C.cloth, C.cloth, '#7b62e6'][L - 1];
   const D = db + 0.1;
   const z = zc + D / 2 - 0.03;
   const g = L >= 3 ? p.m : p.b;
@@ -418,8 +444,8 @@ function drugstore(p: Parts, L: Look, W: number, H: number, zc: number, db: numb
   }
   const uv = p.a.head(head, L);
   const h = 0.2;
-  g.at(0, y + 0.03, f + 0.05, 0, () => g.box(1.16, h + 0.06, 0.05, 0, -0.03, 0, edge, 0.02), 1, -0.5);
-  p.b.at(0, y + 0.03, f + 0.05, 0, () => p.b.box(1.08, h, 0.07, 0, 0, 0, '#ffffff', 0, uv), 1, -0.5);
+  g.at(0, y - 0.13, f + 0.17, 0, () => g.box(1.16, h + 0.06, 0.05, 0, -0.03, 0, edge, 0.02), 1, -0.5);
+  p.b.at(0, y - 0.13, f + 0.17, 0, () => p.b.box(1.08, h, 0.07, 0, 0, 0, '#ffffff', 0, uv), 1, -0.5);
   if (L >= 3) p.g.box(W + 0.1, 0.02, 0.04, 0, y - 0.07, f, L === 3 ? '#ffdc8c' : C.bar, 0, undefined, '');
   if (L === 4) {
     goldPosts(p, L, [-W / 2 - 0.02, W / 2 + 0.02], [z + D / 2], H - 0.02);
@@ -435,11 +461,11 @@ function drugstore(p: Parts, L: Look, W: number, H: number, zc: number, db: numb
 }
 
 function endcap(p: Parts, L: Look, variant: number): number {
-  const C = PAL[L];
+  const C = palOf(p, L);
   const W = 0.86;
   const H = [1.16, 1.42, 1.5, 1.56][Math.min(3, L - 1)];
-  const s = STYLE[L];
-  const side = L === 1 ? '#d7dcd9' : L === 2 ? '#d29a5b' : L === 3 ? '#17554a' : C.cloth;
+  const s = styleOf(L, C);
+  const side = L === 1 ? '#d7dcd9' : L === 2 ? '#d29a5b' : C.cloth;
   p.b.box(W, 0.12, 0.72, 0, 0, 0, s.base, 0.015);
   p.b.box(W - 0.04, H, 0.05, 0, 0.1, -0.31, side, 0, undefined, 'b');
   for (const x of [-W / 2 + 0.025, W / 2 - 0.025]) {
@@ -456,14 +482,14 @@ function endcap(p: Parts, L: Look, variant: number): number {
     return H + 0.5;
   }
   if (L === 3) {
-    p.b.box(W + 0.04, 0.06, 0.7, 0, H + 0.1, -0.03, '#0f4238', 0.02);
+    canopy(p, L, W + 0.04, 0.06, 0.7, H + 0.1, -0.03);
     p.m.box(W + 0.07, 0.028, 0.73, 0, H + 0.116, -0.03, GOLD_SOFT);
     p.g.box(W - 0.02, 0.016, 0.62, 0, H + 0.086, -0.03, '#ffdc8c', 0, undefined, '');
     sign(p, 3, head, W * 1.08, H + 0.24, 0.05, 0.19);
     return H + 0.55;
   }
   p.m.box(W + 0.05, 0.035, 0.77, 0, 0.05, 0, C.gold, 0.012);
-  p.b.box(W + 0.02, 0.06, 0.7, 0, H + 0.1, -0.03, C.cloth, 0.02);
+  canopy(p, L, W + 0.02, 0.06, 0.7, H + 0.1, -0.03);
   p.m.box(W + 0.07, 0.035, 0.74, 0, H + 0.105, -0.03, C.gold, 0.014);
   if (L === 4) roofTrim(p, L, W, 0.68, H + 0.152, -0.03);
   if (L === 5) {
@@ -483,7 +509,7 @@ function endcap(p: Parts, L: Look, variant: number): number {
 function burst(p: Parts, L: Look, x: number, y: number, z: number, R: number, tilt: number) {
   const spikes = L === 1 ? 9 : 12;
   const edge = ['#ffd23f', '#ffd23f', GOLD_SOFT, GOLD, '#ffeec8'][L - 1];
-  const back = ['#e4402f', '#e4402f', '#17554a', '#7d1a2c', '#4a35b4'][L - 1];
+  const back = ['#e4402f', '#e4402f', '#c92c2a', '#e8352f', '#4a35b4'][L - 1];
   const eg = L >= 3 ? p.m : p.b;
   eg.at(x, y, z, 0, () => eg.at(0, 0, 0, 0, () => eg.star(R, R * 0.78, 0.03, edge, spikes)), 1, tilt);
   p.b.at(x, y, z, 0, () => p.b.at(0, 0, 0.02, 0.0, () => p.b.star(R * 0.86, R * 0.7, 0.03, back, spikes)), 1, tilt);
@@ -502,7 +528,7 @@ function burst(p: Parts, L: Look, x: number, y: number, z: number, R: number, ti
 }
 
 function promo(p: Parts, L: Look, variant: number): number {
-  const C = PAL[L];
+  const C = palOf(p, L);
   const id: GoodId = (['can1', 'can2', 'can3'] as const)[variant % 3];
   const good = GOODS[id];
   const k = 1.18;
@@ -608,11 +634,11 @@ function promo(p: Parts, L: Look, variant: number): number {
 }
 
 function chiller(p: Parts, L: Look): number {
-  const C = PAL[L];
+  const C = palOf(p, L);
   const W = 1.92;
   const D = 0.84;
   const H = [1.62, 1.78, 1.84, 1.9][Math.min(3, L - 1)];
-  const body = ['#eef2f2', '#2f3332', '#17554a', C.cloth][Math.min(3, L - 1)];
+  const body = ['#eef2f2', '#4fb6cc', C.cloth, C.cloth][Math.min(3, L - 1)];
   const trim = ['#d3dbdc', '#d29a5b', GOLD_SOFT, C.gold][Math.min(3, L - 1)];
   const tg = L >= 3 ? p.m : p.b;
   p.b.box(W, H, 0.06, 0, 0, -D / 2 + 0.03, body, 0, undefined, 'b');
@@ -643,6 +669,8 @@ function chiller(p: Parts, L: Look): number {
     return H;
   }
   sign(p, L, '冷藏鲜饮', L === 5 ? 1.5 : W, H + 0.08, D / 2 - 0.12, 0.23);
+  // 精品：顶上铺一层木板，和别的精品货架是一家人
+  if (L === 2) p.b.quad([-W / 2 + 0.05, H + 0.045, D / 2 - 0.06], [W / 2 - 0.05, H + 0.045, D / 2 - 0.06], [W / 2 - 0.05, H + 0.045, -D / 2 + 0.04], [-W / 2 + 0.05, H + 0.045, -D / 2 + 0.04], '#ffffff', p.a.wood);
   if (L === 3) {
     p.m.box(W + 0.04, 0.03, D + 0.03, 0, H, 0, GOLD_SOFT);
     p.g.box(W, 0.016, D + 0.005, 0, H - 0.075, 0, '#ffdc8c');
@@ -663,13 +691,13 @@ function chiller(p: Parts, L: Look): number {
 
 /** 仓储架：三格长，粗横梁、整箱整袋的大货 */
 function warehouse(p: Parts, L: Look, variant: number): number {
-  const C = PAL[L];
+  const C = palOf(p, L);
   const W = 2.92;
   const D = 0.82;
   const H = [1.5, 1.72, 1.8, 1.86][Math.min(3, L - 1)];
-  const post = ['#2f68b8', '#2f3332', '#17554a', C.gold][Math.min(3, L - 1)];
+  const post = ['#2f68b8', '#2f3332', C.dark, C.gold][Math.min(3, L - 1)];
   const beam = ['#f08326', '#2b2f2e', GOLD_SOFT, C.gold][Math.min(3, L - 1)];
-  const deck = ['#d8c3a0', '#d29a5b', '#1d5f52', L === 5 ? '#f3ecff' : '#ffe7b4'][Math.min(3, L - 1)];
+  const deck = ['#d8c3a0', '#d29a5b', '#fbe6bd', L === 5 ? '#f3ecff' : '#ffe7b4'][Math.min(3, L - 1)];
   const pg = L >= 4 ? p.m : p.b;
   const bg = L >= 3 ? p.m : p.b;
   for (const x of [-W / 2 + 0.05, 0, W / 2 - 0.05]) {
@@ -717,13 +745,13 @@ function warehouse(p: Parts, L: Look, variant: number): number {
     return H + 0.5;
   }
   if (L === 3) {
-    p.b.box(W + 0.06, 0.07, D * 0.8, 0, H + 0.04, -0.05, '#0f4238', 0.02);
+    canopy(p, L, W + 0.06, 0.07, D * 0.8, H + 0.04, -0.05);
     p.m.box(W + 0.09, 0.03, D * 0.8 + 0.03, 0, H + 0.06, -0.05, GOLD_SOFT);
     p.g.box(W, 0.016, D * 0.78, 0, H + 0.025, -0.05, '#ffdc8c', 0, undefined, '');
     sign(p, 3, '量贩仓储', 2, H + 0.2, 0.1, 0.27);
     return H + 0.58;
   }
-  p.b.box(W + 0.04, 0.07, D * 0.86, 0, H + 0.04, -0.03, C.cloth, 0.02);
+  canopy(p, L, W + 0.04, 0.07, D * 0.86, H + 0.04, -0.03);
   p.m.box(W + 0.09, 0.045, D * 0.86 + 0.05, 0, H + 0.055, -0.03, C.gold, 0.014);
   p.g.box(W, 0.018, D * 0.84, 0, H + 0.022, -0.03, C.bar, 0, undefined, '');
   roofTrim(p, L, W + 0.02, D * 0.84, H + 0.1, -0.03);
@@ -736,11 +764,11 @@ function warehouse(p: Parts, L: Look, variant: number): number {
 
 /** 卧式冰柜：矮柜敞口，冻品标签朝上，从高处看一目了然 */
 function freezer(p: Parts, L: Look, variant: number): number {
-  const C = PAL[L];
+  const C = palOf(p, L);
   const W = 1.92;
   const D = 0.9;
   const H = 0.62;
-  const body = ['#f4f7f7', '#2f3332', '#17554a', C.cloth][Math.min(3, L - 1)];
+  const body = ['#f4f7f7', '#5f79d6', C.cloth, C.cloth][Math.min(3, L - 1)];
   const band = ['#3f9fd8', '#d29a5b', GOLD_SOFT, C.gold][Math.min(3, L - 1)];
   const mg = L >= 3 ? p.m : p.b;
   p.b.box(W - 0.1, 0.1, D - 0.1, 0, 0, 0, '#39424a');
@@ -798,8 +826,8 @@ function freezer(p: Parts, L: Look, variant: number): number {
 
 /** 一只斜放的果蔬箱，朝 +z */
 function crate(p: Parts, L: Look, x: number, y: number, z: number, w: number, d: number, tilt: number, id: ProduceId, order: number, back: boolean) {
-  const C = PAL[L];
-  const wood = ['#c99a5f', '#d29a5b', '#17554a', C.cloth][Math.min(3, L - 1)];
+  const C = palOf(p, L);
+  const wood = ['#c99a5f', '#d29a5b', C.cloth, C.cloth][Math.min(3, L - 1)];
   const rim = C.gold;
   const it = PRODUCE[id];
   const place = (g: Geo, fn: () => void) => (back ? g.at(0, 0, 0, Math.PI, () => g.at(x, y, z, 0, fn, 1, tilt)) : g.at(x, y, z, 0, fn, 1, tilt));
@@ -830,11 +858,11 @@ function crate(p: Parts, L: Look, x: number, y: number, z: number, w: number, d:
 
 /** 生鲜木架：2×2 的阶梯果蔬台，四面都能拿 */
 function produce(p: Parts, L: Look, variant: number): number {
-  const C = PAL[L];
+  const C = palOf(p, L);
   const S = 1.9;
   const set = FRESH[variant % 2];
-  const body = ['#b98455', '#a5713f', '#17554a', C.cloth][Math.min(3, L - 1)];
-  const dark = ['#8f6236', '#2f3332', '#0c332b', C.dark][Math.min(3, L - 1)];
+  const body = ['#b98455', '#a5713f', C.cloth, C.cloth][Math.min(3, L - 1)];
+  const dark = ['#8f6236', '#2f3332', C.dark, C.dark][Math.min(3, L - 1)];
   const trim = C.gold;
   p.b.box(S - 0.1, 0.1, S - 0.1, 0, 0, 0, dark, 0.02);
   p.b.box(S - 0.16, 0.34, S - 0.16, 0, 0.1, 0, body, 0.02);
@@ -925,10 +953,10 @@ export function clearModels() {
 }
 
 /** 按 key 缓存：第一次用到才画，画完四块几何体留着反复用 */
-export function assemble(a: Atlas, key: string, L: Look, paint: (p: Parts) => number): FixtureModel {
+export function assemble(a: Atlas, key: string, L: Look, paint: (p: Parts) => number, kind: KindId | null = null): FixtureModel {
   const hit = models.get(key);
   if (hit) return hit;
-  const p: Parts = { b: new Geo(), m: new Geo(), g: new Geo(), goods: [], a, rng: createRng(hashString(key)), gem: null };
+  const p: Parts = { b: new Geo(), m: new Geo(), g: new Geo(), goods: [], a, rng: createRng(hashString(key)), gem: null, kind };
   const height = paint(p);
   const goods = new Geo();
   p.goods.sort((x, y) => x.order - y.order);
@@ -948,6 +976,11 @@ export function assemble(a: Atlas, key: string, L: Look, paint: (p: Parts) => nu
   return model;
 }
 
+/** 架子的样子 → 是哪种货架 */
+const KIND_OF: Partial<Record<FixtureTypeId, KindId>> = {
+  'double-gondola': 'snack', endcap: 'drink', 'promo-display': 'promo', 'upright-chiller': 'chill', 'warehouse-rack': 'bulk', 'single-wall': 'daily', 'wood-display': 'fresh', 'island-freezer': 'ice',
+};
+
 export function fixtureModel(a: Atlas, typeId: FixtureTypeId, level: Look, variant: number): FixtureModel {
   return assemble(a, `${typeId}/${level}/${variant}`, level, (p) => {
     if (typeId === 'double-gondola') return gondola(p, level, variant, true);
@@ -959,5 +992,5 @@ export function fixtureModel(a: Atlas, typeId: FixtureTypeId, level: Look, varia
     if (typeId === 'island-freezer') return freezer(p, level, variant);
     if (typeId === 'wood-display') return produce(p, level, variant);
     return chiller(p, level);
-  });
+  }, KIND_OF[typeId] ?? null);
 }

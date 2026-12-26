@@ -88,11 +88,13 @@ describe('挑曲子', () => {
   });
 });
 
+const THEMES = ['corner', 'fresh', 'bulk', 'flagship'] as const;
+
 describe('音效', () => {
   const list = (key: string): Effect[] => {
     const s = scaleOf(key);
     return [
-      FX.tap(s), FX.place(s), FX.no(s), FX.coin(s, false), FX.coin(s, true), FX.shout(s), FX.alarm(s), FX.over(s), FX.lost(s), FX.gold(s), FX.order(s), FX.evolve(s), FX.freeze(s), FX.risk(s), FX.bell(s), FX.ready(s), FX.parcel(s), FX.unpack(s), FX.warn(s), ...[1, 2, 3, 4, 5].map((l) => FX.lift(s, l)),
+      FX.tap(s), FX.place(s), FX.no(s), FX.coin(s, false), FX.coin(s, true), FX.shout(s), FX.alarm(s), ...THEMES.flatMap((w) => [FX.alarm(s, w), FX.trick(s, w)]), FX.top(s, false), FX.top(s, true), FX.over(s), FX.lost(s), FX.gold(s), FX.order(s), FX.evolve(s), FX.freeze(s), FX.risk(s), FX.bell(s), FX.ready(s), FX.parcel(s), FX.unpack(s), FX.warn(s), ...[1, 2, 3, 4, 5].map((l) => FX.lift(s, l)),
       ...[0, 1, 2].map((i) => FX.star(s, i)),
       ...[1, 2, 3, 4, 5].map((l) => FX.upgrade(s, l)),
       ...Array.from({ length: 40 }, (_, n) => FX.sweep(s, n + 1)),
@@ -187,7 +189,7 @@ describe('响度', () => {
 
   it('最坏的一秒：老板曲子加 20 个音效，不过 −1 分贝', () => {
     const s = scaleOf('F');
-    const big = [FX.evolve(s), FX.gold(s), FX.alarm(s), FX.upgrade(s, 5), FX.upgrade(s, 4), FX.coin(s, true), FX.order(s), FX.risk(s), FX.lost(s), FX.shout(s), FX.unpack(s), FX.warn(s)];
+    const big = [FX.evolve(s), FX.gold(s), FX.alarm(s), FX.upgrade(s, 5), FX.upgrade(s, 4), FX.coin(s, true), FX.order(s), FX.risk(s), FX.lost(s), FX.shout(s), FX.unpack(s), FX.warn(s), FX.alarm(s, 'bulk'), FX.trick(s, 'flagship'), FX.top(s, true)];
     const fx = [...big, ...big].flatMap((e, i) => e.notes.map((n) => ({ ...n, at: 3 + i * 0.05 + n.at })));
     const music = trackNotes(TRACKS.boss, 7).map((n) => ({ ...n, vol: n.vol * MIX.music }));
     const raw = mix([...music, ...fx], 7);
