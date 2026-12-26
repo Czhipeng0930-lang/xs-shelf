@@ -223,7 +223,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       view.hush = 0;
       sfx.alarm(b.def.theme);
       view.bossFx(g);
-      overlay.say({ text: `${BOSSES[b.def.theme].name}来了！`, cls: 'star', hold: 2, prio: 3 });
+      overlay.say({ text: `${BOSSES[b.def.theme].name}来了！`, cls: 'peak', hold: 2, prio: 3 });
       navigator.vibrate?.([30, 40, 60]);
     }
   };
@@ -257,7 +257,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     if (tier >= 4) first.gold = false;
     if (tier === 5) first.five = false;
     const name = TIER_NAME[tier - 1];
-    if (grand) overlay.say({ text: `头一件${name}！`, sub: top ? '顶级，不能再高了' : undefined, cls: peak ? 'prism star' : 'gold star', hold: peak ? 2.4 : 1.8, prio: 3 });
+    if (grand) overlay.say({ text: `头一件${name}！`, sub: top ? '顶级，不能再高了' : undefined, cls: peak ? 'prism peak' : 'gold peak', hold: peak ? 2.4 : 1.8, prio: 3 });
     else overlay.float(jump ? `连跳！${name}` : name, view.faceOf(bay), `${tier === 5 ? 'prism' : tier === 4 ? 'gold' : ''} big`, 1.1);
     sfx.upgrade(tier);
     // “顶级”那块牌子盖下来的一声
@@ -378,7 +378,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       tempo.wait(0.6);
       const at = view.topOf(e.bay);
       focus(at.x, at.z, 1.4, 0.85);
-      overlay.say({ text: `${SIGS[e.shelf].name}！`, sub: SIGS[e.shelf].desc, cls: 'gold star', hold: 2.6, prio: 3 });
+      overlay.say({ text: `${SIGS[e.shelf].name}！`, sub: SIGS[e.shelf].desc, cls: 'gold peak', hold: 2.6, prio: 3 });
       sfx.evolve();
       navigator.vibrate?.([30, 50, 30, 50, 90]);
     } else if (e.kind === 'sweep') {
