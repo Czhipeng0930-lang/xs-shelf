@@ -372,7 +372,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     } else if (e.kind === 'stock') {
       view.stockFx(e.bay);
       if (loud) {
-        overlay.float(`补货！猛卖 ${e.seconds} 秒`, view.faceOf(e.bay), 'gold big', 1);
+        overlay.float('补货！', view.topOf(e.bay), 'gold big', 1);
         sfx.place();
         sfx.lift(3);
         tempo.hit(0.05);
