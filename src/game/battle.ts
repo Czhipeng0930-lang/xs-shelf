@@ -27,7 +27,7 @@ export const RULES = {
   /** 提前叫下一波，每省一秒给多少 */
   hurry: 3,
   /** 攒满一次大促要接待多少（按街坊算） */
-  fever: 9,
+  fever: 10,
   feverTime: 5,
   feverRate: 3,
   /** 拆货架退多少 */
@@ -92,7 +92,7 @@ export const RULES = {
   hold: 1.5,
   holdMax: 16,
   /** 放大促那一下，店里每位当场抢走自己要的几成；老板少一点 */
-  flash: 0.2,
+  flash: 0.16,
   flashBoss: 0.12,
   /** 大促期间，老板多买几成 */
   feverBoss: 1.3,

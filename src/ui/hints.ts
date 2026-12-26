@@ -1,8 +1,10 @@
-import { Battle } from '../game/battle';
-import { GUESTS, KINDS, SIGS, type GuestKind, type KindId } from '../game/kinds';
+import { Battle, RULES } from '../game/battle';
+import { GUESTS, KINDS, SIGS, TIER_NAME, type GuestKind, type KindId } from '../game/kinds';
 import { levelDef, LEVELS, SHOP_NAME } from '../game/levels';
 import { PERKS, type BoonId, type PerkId, type RiskId } from '../game/perks';
+import { coverage } from '../game/maps';
 import { canUse } from '../game/save';
+import { useStore } from '../game/store';
 import type { IconId, Tone } from './icons';
 
 type Face = [IconId, Tone];
@@ -128,9 +130,54 @@ const MATCH: Record<GuestKind, [KindId, string][]> = {
   boss: [['fresh', '生鲜台摆在他路过的地方，大促也留着'], ['bulk', '仓储架专挑老板送，大促也留着']],
 };
 
-/** 漏了这种人该怎么办：手上带着对路的货架就说怎么用，没带就说谁都做得到的那一招 */
-export function cureOf(guest: GuestKind, deck: KindId[]): string {
-  return (guest !== 'boss' && MATCH[guest].find(([k]) => deck.includes(k))?.[1]) || CURE[guest];
+/**
+ * 漏了这种人该怎么办：照输的那一刻店里的样子说一句，只说真缺的、真闲着的。
+ * 先说点一下就有用的（变身、大促、快递），再说缺哪种货架，再说钱和嗓子闲着，最后才说等级和位置。
+ * 不给 b 就读刚打完的那一局；没有局面时只能照带的货架说个大概。
+ */
+export function cureOf(guest: GuestKind, deck: KindId[], b: Battle | null = useStore.getState().battle): string {
+  const plan = guest === 'boss' ? undefined : MATCH[guest].find(([k]) => deck.includes(k))?.[1];
+  return b && b.bays.some(Boolean) ? missOf(b, guest, deck) : plan || CURE[guest];
+}
+
+/** 输的那一刻最该改的一件事 */
+function missOf(b: Battle, guest: GuestKind, deck: KindId[]): string {
+  const { bays } = b;
+  const name = (i: number) => KINDS[bays[i]!.kind].name;
+  const full = (i: number) => TIER_NAME[bays[i]!.tier - 1] + name(i);
+  const own = bays.flatMap((s, i) => (s ? [i] : []));
+  const top = (list: number[]) => list.reduce((x, y) => (bays[y]!.tier > bays[x]!.tier ? y : x));
+  const ripe = own.find((i) => b.ripe(i));
+  if (ripe !== undefined) return `${name(ripe)}能变身了，还没点它`;
+  if (b.fever >= b.feverNeed && b.saleIdle >= 4) return `大促攒满 ${Math.floor(b.saleIdle)} 秒没放，别攥着`;
+  if (b.parcel) return '地上的快递还没拆，白放着';
+  // 治得住他的货架：没摆、太小，都比别的要紧
+  const cures = MATCH[guest].map(([k]) => k).filter((k) => deck.includes(k));
+  const placed = own.filter((i) => cures.includes(bays[i]!.kind));
+  if (cures.length && !placed.length) return `${GUESTS[guest].name}要靠${KINDS[cures[0]].name}，这局没摆`;
+  const pairs = own.filter((i) => b.twins(i).length > 0);
+  if (pairs.length) return `两件${full(top(pairs))}还没合到一起`;
+  if (guest === 'boss' && b.lastLeak?.bored) return `他吃腻了${KINDS[b.lastLeak.bored].name}，换一种对他吆喝`;
+  if (placed.length && bays[top(placed)]!.tier < 3) return `${name(top(placed))}才${TIER_NAME[bays[top(placed)]!.tier - 1]}，先合到旗舰`;
+  const cards = b.offers.filter((o) => b.priceOf(o) <= b.coins);
+  const room = b.free().length > 0;
+  if (cards.some((o) => room || own.some((i) => bays[i]!.kind === o.kind && bays[i]!.tier === o.tier && o.tier < b.maxTier))) return `手上还有 ¥${b.coins} 没花，够再进货`;
+  if (b.shoutT <= 0 && b.shoutIdle >= 8) return `嗓子闲了 ${Math.floor(b.shoutIdle)} 秒，好了就吆喝`;
+  const lock = b.rented.findIndex((x, i) => !x && b.def.map.bays[i].rent <= b.coins);
+  if (lock >= 0) return `旺铺还空着，¥${b.def.map.bays[lock].rent} 就能租`;
+  // 对路的货架够大了，却摆在够不着几步路的角落
+  if (placed.length && b.twist?.id !== 'stay') {
+    const reach = (i: number) => coverage(b.def.map, i, 2.4) * (b.prime(i) ? RULES.prime : 1);
+    const at = top(placed);
+    if (reach(at) < 0.7 * Math.max(...bays.map((_, i) => (b.rented[i] ? reach(i) : 0)))) return `${name(at)}摆偏了，挪到更好的货位`;
+  }
+  const messy = own.find((i) => bays[i]!.stun > 0);
+  if (messy !== undefined) return `${name(messy)}停着没理，吆喝它就好`;
+  const low = own.reduce((x, y) => (bays[y]!.tier < bays[x]!.tier ? y : x));
+  if (bays[low]!.tier < 3) return `${name(low)}还只是${TIER_NAME[bays[low]!.tier - 1]}，先把它升上去`;
+  if (bays[top(own)]!.tier < 4) return '还没有一件黄金，先合出来';
+  if (!own.some((i) => bays[i]!.sig)) return '一件都没变身，专属本事早点挑';
+  return '货架够好了，挑个帮手再来';
 }
 
 export interface Fit {
