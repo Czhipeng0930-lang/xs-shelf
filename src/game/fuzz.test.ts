@@ -66,7 +66,7 @@ function sick(b: Battle): string | null {
   if (b.parcels.opened > b.parcels.sent) return '快递拆多了';
   for (const p of b.tips) if (!whole(p.coins) || p.coins < 1) return '小费';
   if (b.phase === 'perk' && (!b.choice.length || new Set(b.choice).size !== b.choice.length)) return '没得挑，卡死';
-  if (b.phase === 'gift' && !b.bays.some((s) => s && s.tier < 5)) return '没得送，卡死';
+  if (b.phase === 'gift' && !b.bays.some((s) => s && s.tier < b.maxTier)) return '没得送，卡死';
   if (b.phase === 'down' && b.pleaded) return '求了两次';
   if (b.guests.length > 400 || b.shots.length > 4000 || b.tips.length > 400) return '东西越堆越多';
   return null;
@@ -129,7 +129,7 @@ function letGo(b: Battle, limit = 900) {
   let guard = 0;
   while (!b.over && b.t - from < limit && guard++ < 1e5) {
     if (b.phase === 'perk') b.pick(0);
-    else if (b.phase === 'gift') b.gift(b.bays.findIndex((s) => s && s.tier < 5));
+    else if (b.phase === 'gift') b.gift(b.bays.findIndex((s) => s && s.tier < b.maxTier));
     else if (b.phase === 'down') b.giveUp();
     else {
       if (b.wave === 0) b.call();
