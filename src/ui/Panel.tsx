@@ -102,6 +102,8 @@ function CallButton({ b }: { b: Battle }) {
   const next = last ? null : b.preview();
   const kinds = next ? [...new Set(next.map((g) => g.kind))] : [];
   const count = (k: GuestKind) => next!.reduce((n, g) => n + (g.kind === k ? g.n : 0), 0);
+  // 一行最多画得下三种：人再杂，就先画最难伺候的三种
+  const shown = kinds.length > 3 ? [...kinds].sort((x, y) => GUESTS[y].hp - GUESTS[x].hp).slice(0, 3) : kinds;
   // 自己会开门的时候，绿底一点点走完
   const wait = b.phase === 'ready' && Number.isFinite(b.rest) ? Math.max(0, b.rest / RULES.rest) : 1;
   const text = b.phase === 'gift' ? '先点货架升一级'
@@ -125,7 +127,8 @@ function CallButton({ b }: { b: Battle }) {
       <span className="say">{text}{b.wave > 0 && b.canCall && <small>+¥{b.callBonus}</small>}</span>
       {next && (
         <span className="who-next" aria-label="下一波来的人">
-          {kinds.map((k) => <span key={k} title={GUESTS[k].name}><GuestIcon kind={k} />{count(k)}</span>)}
+          {shown.map((k) => <span key={k} title={GUESTS[k].name}><GuestIcon kind={k} />{count(k)}</span>)}
+          {kinds.length > 3 && <i aria-label={`还有 ${kinds.length - 3} 种`}>…</i>}
         </span>
       )}
     </button>
