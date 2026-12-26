@@ -538,7 +538,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
   let phase: Phase = 'ready';
   let rest = false;
   let giftT = 0;
-  const tagIds: { rent: string; ripe: string }[] = [];
+  const tagIds: { rent: string; ripe: string; stock: string }[] = [];
   let endT = 0;
   let coachKey = '';
   let coachT = 0;
@@ -627,12 +627,14 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
       const best = ready.reduce((a, x) => (x.v > a.v ? x : a), { i: -1, v: -1 }).i;
       notes(b, playing);
       b.def.map.bays.forEach((bay, i) => {
-        const { rent, ripe } = tagIds[i] ?? (tagIds[i] = { rent: `rent${i}`, ripe: `ripe${i}` });
+        const { rent, ripe, stock } = tagIds[i] ?? (tagIds[i] = { rent: `rent${i}`, ripe: `ripe${i}`, stock: `stock${i}` });
         if (playing && !b.rented[i]) overlay.tag(rent, `<i>旺铺 ${primeText()}</i><b>租 ¥${bay.rent}</b>`, view.bayWorld(i, 0.1), b.coins >= bay.rent ? 'rent can' : 'rent');
         else overlay.tag(rent, null);
         if (i === best) overlay.tag(ripe, '<b>点我变身</b>', view.faceOf(i), 'ripe');
         else if (ready.some((x) => x.i === i)) overlay.tag(ripe, '<b>★</b>', view.faceOf(i), 'ripe-star');
         else overlay.tag(ripe, null);
+        const left = b.bays[i]?.stock ?? 0;
+        overlay.tag(stock, playing && left > 0 ? `<b>猛卖 ${Math.ceil(left)}</b>` : null, view.faceOf(i), 'stock');
       });
     }
     // 新手小手
@@ -898,7 +900,7 @@ function run(view: ShopView, canvas: HTMLCanvasElement, layer: HTMLElement, samp
     const r = b.buy(i, bay);
     if (r === 'ok') return;
     sfx.no();
-    useStore.getState().showToast(r === 'poor' ? '钱不够，先招呼几位顾客' : r === 'full' ? (b.guests.length && b.offers.some((o) => b.stockSpot(o.kind) >= 0) ? '货位满了，换张写着“补货”的' : '货位满了，合成或拆掉一件') : '这里放不下');
+    useStore.getState().showToast(r === 'poor' ? '钱不够，先招呼几位顾客' : r === 'full' ? (b.guests.length && b.offers.some((o) => b.stockSpot(o.kind) >= 0) ? '货位满了，换张写着“补货”的' : b.bays.every((s, i) => !b.rented[i] || (s && s.tier >= b.maxTier)) ? '都是顶级了，等有客人再补货' : '货位满了，合成或拆掉一件') : '这里放不下');
   };
   canvas.addEventListener('pointerdown', down);
   window.addEventListener('pointermove', move);

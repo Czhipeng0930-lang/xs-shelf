@@ -596,6 +596,11 @@ export class Battle {
     this.book[s.kind] = { tier: Math.max(old?.tier ?? 0, s.tier), sig: s.sig || !!old?.sig };
   }
 
+  /** 老板已经排在这一波的队伍里、或者进了店：放出话去请来的也算 */
+  get bossComing(): boolean {
+    return this.queue.some((x) => x.kind === 'boss') || this.guests.some((g) => g.kind === 'boss');
+  }
+
   /** 手上还有事能做：快递没拆、有得合、能变身、有张卡买得起又放得下 */
   get todo(): boolean {
     if (this.parcel) return true;
@@ -778,10 +783,10 @@ export class Battle {
     return this.bays.flatMap((b, i) => (i !== bay && b && b.kind === a.kind && b.tier === a.tier ? [i] : []));
   }
 
-  /** 这件已经到顶、眼下又没在猛卖：再放一件同类上去，就能补货 */
+  /** 这件已经到顶、眼下又没在猛卖：再放一件同类上去，就能补货。店里没人的时候不收，免得白花钱 */
   canStock(bay: number, kind: KindId): boolean {
     const s = this.bays[bay];
-    return !!s && s.kind === kind && s.tier >= this.maxTier && !((s.stock ?? 0) > 0);
+    return !!s && this.guests.length > 0 && s.kind === kind && s.tier >= this.maxTier && !((s.stock ?? 0) > 0);
   }
 
   /** 店里摆满了，点一下这种卡片会补给谁：身边人最多的那件，一样多就看谁卖得多 */
@@ -1761,10 +1766,10 @@ export class Battle {
     let p = power;
     if (s?.kind === 'fresh') {
       const max = (tier >= 3 ? 14 : 9) * (this.has('fresh') ? 2 : 1);
-      p *= 1 + 0.16 * g.taste;
+      p *= 1 + 0.135 * g.taste;
       g.taste = Math.min(max, g.taste + 1);
     }
-    if (s?.kind === 'bulk' && (g.kind === 'cart' || g.kind === 'boss')) p *= tier >= 3 ? 1.25 : 1.15;
+    if (s?.kind === 'bulk' && (g.kind === 'cart' || g.kind === 'boss')) p *= tier >= 3 ? 1.16 : 1.1;
     if ((g.kind === 'cart' || g.kind === 'boss') && this.has('bigfish')) p *= 1 + PERK.bigfish * this.has('bigfish');
     if (g.slowT > 0 && this.has('chill')) p *= 1 + PERK.chill;
     if (g.kind === 'boss' && this.feverT > 0) p *= RULES.feverBoss;

@@ -70,8 +70,8 @@ export const TWISTS: Record<TwistId, Twist> = {
 };
 /** 哪一关用哪一条、要得有平常几倍多：有的规矩本身就够狠，反而少要一点。没有求情，熟练的过五六成，普通的两三成 */
 export const HARD: [TwistId, number][] = [
-  ['crowd', 3.5], ['stay', 0.95], ['hasty', 1], ['norent', 0.88], ['twin', 0.8],
-  ['slowsale', 1.2], ['picky', 0.79], ['whale', 0.68], ['mess', 1.4], ['mute', 1],
+  ['crowd', 3.5], ['stay', 1.02], ['hasty', 1], ['norent', 0.88], ['twin', 0.92],
+  ['slowsale', 1.2], ['picky', 0.79], ['whale', 0.95], ['mess', 1.4], ['mute', 1],
   ['broke', 1.2], ['crowd', 2], ['norent', 0.84], ['stay', 1.15], ['slowsale', 0.85],
   ['hearts', 1], ['tests', 1.18], ['whale', 0.92], ['hasty', 1.2], ['twin', 1],
 ];
@@ -94,31 +94,31 @@ type Row = [name: string, map: ShopMap, waves: number, hard: number, grow: numbe
 const ROWS: [Theme, Row[]][] = [
   ['corner', [
     ['开张第一天', A, 5, 55, 1.42, ['normal', 'kid'], '两件一样的货架拖到一起，就能合成更高级的'],
-    ['放学时间', B, 6, 115, 1.42, ['normal', 'kid', 'fast'], '孩子扎堆来，堆头一扔一大片'],
-    ['下班高峰', C, 7, 104, 1.32, ['normal', 'kid', 'fast'], '跑得快的靠饮料架，冷柜能让人走慢'],
-    ['第一辆推车', D2, 8, 36.8, 1.55, ['normal', 'fast', 'cart'], '推车客要得多，仓储架专挑大单送'],
-    ['大老板来了', E, 8, 51, 1.52, ['normal', 'kid', 'fast', 'cart', 'boss'], '大促留到大老板进门再放'],
+    ['放学时间', B, 6, 135, 1.42, ['normal', 'kid', 'fast'], '孩子扎堆来，堆头一扔一大片'],
+    ['下班高峰', C, 7, 121, 1.32, ['normal', 'kid', 'fast'], '跑得快的靠饮料架，冷柜能让人走慢'],
+    ['第一辆推车', D2, 8, 39.5, 1.55, ['normal', 'fast', 'cart'], '推车客要得多，仓储架专挑大单送'],
+    ['大老板来了', E, 8, 57.5, 1.52, ['normal', 'kid', 'fast', 'cart', 'boss'], '大促留到大老板进门再放'],
   ]],
   ['fresh', [
-    ['社区早市', D, 9, 81, 1.45, ['normal', 'kid', 'fast', 'cart'], '货位不够就租，旺铺留给最能卖的'],
-    ['挑剔的主顾', E, 9, 50.1, 1.48, ['normal', 'fast', 'picky'], '挑剔客看不上小件，要大件或高级货架'],
-    ['周末大采购', F, 9, 68, 1.41, ['normal', 'kid', 'cart', 'picky'], '刚到的生鲜台专治推车客，越吃越想买'],
-    ['捣蛋鬼出没', D, 9, 42.5, 1.41, ['normal', 'fast', 'naughty', 'cart'], '别把宝全押在一件货架上，它会被弄乱'],
-    ['双份老板', E, 9, 65.8, 1.41, ['normal', 'cart', 'kid', 'naughty', 'boss'], '生鲜台专治大老板，越吃越想买'],
+    ['社区早市', D, 9, 84.5, 1.45, ['normal', 'kid', 'fast', 'cart'], '货位不够就租，旺铺留给最能卖的'],
+    ['挑剔的主顾', E, 9, 48.5, 1.48, ['normal', 'fast', 'picky'], '挑剔客看不上小件，要大件或高级货架'],
+    ['周末大采购', F, 9, 51.5, 1.41, ['normal', 'picky', 'kid', 'cart'], '刚到的生鲜台专治推车客，越吃越想买'],
+    ['捣蛋鬼出没', D, 9, 41.2, 1.41, ['normal', 'fast', 'naughty', 'cart'], '别把宝全押在一件货架上，它会被弄乱'],
+    ['双份老板', E, 9, 68.5, 1.41, ['normal', 'cart', 'kid', 'naughty', 'boss'], '生鲜台专治大老板，越吃越想买'],
   ]],
   ['bulk', [
-    ['仓库开放日', G, 9, 56, 1.40, ['normal', 'kid', 'cart', 'picky'], '通道很长，让人走慢的冷柜更值钱'],
-    ['直播带货', F2, 9, 102, 1.40, ['normal', 'fast', 'star', 'kid'], '主播走到哪儿，就吆喝哪儿的货架'],
-    ['整车整车买', H, 9, 66.7, 1.40, ['normal', 'cart', 'picky', 'star', 'kid'], '地方大，前后两头都要摆上货架'],
-    ['一团乱', G, 10, 31.7, 1.47, ['fast', 'naughty', 'kid', 'star'], '卖得快的多摆几件，乱了一件还有别的'],
-    ['大老板团建', F, 9, 81.7, 1.40, ['normal', 'cart', 'kid', 'naughty', 'boss'], '三位老板，大促要省着用'],
+    ['仓库开放日', G, 9, 59.1, 1.40, ['normal', 'kid', 'cart', 'picky'], '通道很长，让人走慢的冷柜更值钱'],
+    ['直播带货', F2, 9, 101, 1.40, ['normal', 'fast', 'star', 'kid'], '主播走到哪儿，就吆喝哪儿的货架'],
+    ['整车整车买', H, 9, 66.1, 1.40, ['normal', 'cart', 'picky', 'star', 'kid'], '地方大，前后两头都要摆上货架'],
+    ['一团乱', G, 10, 31.1, 1.47, ['fast', 'naughty', 'kid', 'star'], '卖得快的多摆几件，乱了一件还有别的'],
+    ['大老板团建', F, 9, 87.2, 1.40, ['normal', 'cart', 'kid', 'naughty', 'boss'], '三位老板，大促要省着用'],
   ]],
   ['flagship', [
-    ['旗舰店试业', F, 9, 81, 1.39, ['normal', 'fast', 'cart', 'picky', 'star'], '碰上“钱生钱”早点挑，越早越赚'],
-    ['黄金时段', H, 10, 47.5, 1.39, ['kid', 'fast', 'star', 'naughty'], '冰棍一支招呼三位，人越多越好用'],
-    ['贵客云集', G2, 9, 69.1, 1.39, ['cart', 'picky', 'star', 'normal'], '先攒一件黄金货架，再铺开'],
-    ['全城疯抢', G, 10, 41.5, 1.39, ['kid', 'fast', 'cart', 'naughty', 'star'], '提前叫下一波有钱拿，但别贪'],
-    ['最后的考验', H, 10, 39.5, 1.39, ['normal', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], '大促留给大老板，黄金货架摆旺铺'],
+    ['旗舰店试业', F, 9, 78.5, 1.39, ['normal', 'fast', 'cart', 'picky', 'star'], '碰上“钱生钱”早点挑，越早越赚'],
+    ['黄金时段', H, 10, 49.4, 1.39, ['kid', 'fast', 'star', 'naughty'], '冰棍一支招呼三位，人越多越好用'],
+    ['贵客云集', G2, 9, 70, 1.39, ['cart', 'picky', 'star', 'normal'], '先攒一件黄金货架，再铺开'],
+    ['全城疯抢', G, 10, 39.9, 1.39, ['kid', 'fast', 'cart', 'naughty', 'star'], '提前叫下一波有钱拿，但别贪'],
+    ['最后的考验', H, 10, 41, 1.39, ['normal', 'fast', 'cart', 'picky', 'naughty', 'star', 'boss'], '大促留给大老板，黄金货架摆旺铺'],
   ]],
 ];
 
@@ -130,7 +130,7 @@ const BOSS: Record<number, number> = { 5: 0.15, 10: 1.5, 15: 3.6, 20: 1.7 };
 const TEST: Record<number, number> = { 1: 1, 2: 1, 3: 1.7, 4: 1.9, 5: 1.35, 7: 1.8, 8: 2, 9: 1.7, 10: 0.6, 11: 1.25, 12: 1.38, 13: 1.4, 15: 0.5, 16: 2, 18: 1.6, 19: 1.8, 20: 1 };
 
 const LAST: Record<number, number> = { 8: 0.85, 9: 1.1, 11: 0.85, 13: 0.9, 16: 0.95, 18: 1 };
-const PAY: Record<number, number> = { 2: 0.8, 3: 0.7, 4: 0.8, 5: 0.9 };
+const PAY: Record<number, number> = { 2: 0.95, 3: 0.85, 4: 0.95, 5: 1.05 };
 
 export const LEVELS: LevelDef[] = ROWS.flatMap(([theme, rows], t) =>
   rows.map(([name, map, waves, hard, grow, cast, hint], i) => ({
@@ -189,6 +189,14 @@ const heads = (w: Wave) => w.reduce((n, g) => n + g.n, 0);
 
 function draw(def: LevelDef, seed: number, w: number): Wave {
   let out = plan(def, seed, w);
+  // 压轴那一波不能清一色全是挑剔客：手再好也没得挑。最小的那一拨换成街坊
+  if (w === def.waves) {
+    const fussy = out.filter((g) => g.kind === 'picky');
+    if (fussy.length > 2) {
+      const least = fussy.reduce((x, y) => (y.n < x.n ? y : x));
+      out = out.map((g) => (g === least ? { ...g, kind: 'normal', n: Math.round(g.n * 1.5), gap: g.gap * 0.76 } : g));
+    }
+  }
   // 压轴那一波，人一定是全场最多的：不够就再来一群跟着凑热闹的
   if (w === def.waves) {
     let most = 0;

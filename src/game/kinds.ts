@@ -79,7 +79,7 @@ export const GUESTS: Record<GuestKind, GuestDef> = {
   picky: { name: '挑剔客', tip: '小件看不上，要大件或高级货架', hp: 1.4, speed: 1.3, armor: 0.15, coins: 1.5, hearts: 1 },
   naughty: { name: '捣蛋鬼', tip: '路过就弄乱货架，吆喝一声能理好', hp: 1.3, speed: 1.7, armor: 0, coins: 1.4, hearts: 1 },
   star: { name: '带货主播', tip: '身边的人都走得更快', hp: 2, speed: 1.35, armor: 0, coins: 2, hearts: 1 },
-  boss: { name: '大老板', tip: '旁边有人买够，他也跟着买；走了掉 4 点口碑', hp: 11, speed: 0.8, armor: 0.1, coins: 12, hearts: 4 },
+  boss: { name: '大老板', tip: '旁边有人买够，他也跟着买；走了掉 4 点口碑', hp: 11, speed: 0.8, armor: 0.04, coins: 12, hearts: 4 },
 };
 
 /**
@@ -90,5 +90,5 @@ export const BOSSES: Record<Theme, { name: string; desc: string; trick: string }
   corner: { name: '房东太太', desc: '路过就给最能卖的货架贴封条', trick: '吆喝一声，封条就撕掉' },
   fresh: { name: '美食评委', desc: '同一种吃久了会腻，越买越少', trick: '换一种货架，对着他吆喝' },
   bulk: { name: '包工头', desc: '每买满一截，喊来两位工友', trick: '先招呼工友，他会跟着买' },
-  flagship: { name: '大股东', desc: '隔几秒抽走你手上三成现钱', trick: '钱先花掉；招呼好他，翻倍还' },
+  flagship: { name: '大股东', desc: '隔几秒抽走你手上三成现钱', trick: '钱先花掉；招呼好他，连本带赏还你' },
 };

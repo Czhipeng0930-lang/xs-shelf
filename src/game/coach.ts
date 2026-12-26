@@ -99,7 +99,7 @@ export function newcomerOf(b: Battle, level: number, mode: Mode): GuestKind | nu
     if (m.face === 'boss') markSeen(`met-boss-${b.def.theme}`);
     m.wave = b.wave;
     const now = b.preview(b.wave).map((g) => g.kind);
-    m.face = now.includes('boss') ? 'boss' : now.find((k) => k !== 'normal' && !learned(`met-${k}`)) ?? null;
+    m.face = now.includes('boss') || b.bossComing ? 'boss' : now.find((k) => k !== 'normal' && !learned(`met-${k}`)) ?? null;
   }
   return b.waveT <= (m.face === 'boss' ? COACH.bossFace : COACH.face) ? m.face : null;
 }
@@ -158,7 +158,7 @@ function wantOf(b: Battle, level: number, mode: Mode): Coach | null {
   // 满店都到顶、又有闲钱：头一回说一声还能补货
   if (!learned('stock') && level > 1 && b.guests.length > 2 && !b.free().length && !own.some((i) => b.twins(i).length)) {
     const card = b.offers.findIndex((o) => b.priceOf(o) <= b.coins && b.stockSpot(o.kind) >= 0 && !own.some((i) => b.bays[i]!.kind === o.kind && b.bays[i]!.tier === o.tier && o.tier < b.maxTier));
-    if (card >= 0) return { id: 'stock', text: '到顶的还能补货，猛卖一阵', at: { card } };
+    if (card >= 0) return { id: 'stock', text: '顶级货架还能补货，猛卖几秒', at: { card } };
   }
   // 两倍速：只在两波之间说；刚求过情、口碑快没了，正手忙脚乱，不提
   const slow = (mode === 'level' && level >= COACH.fastLevel && b.wave >= 2) || b.t >= COACH.fastAfter;

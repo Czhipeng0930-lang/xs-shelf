@@ -264,7 +264,7 @@ function checkout(b: Battle, mode: Mode, level: number): Result {
   const now = decorNow();
   const easy = mode === 'level' && !won && !b.hard;
   return { won, stars: b.stars, wave: b.wave, waves: b.def.waves, tickets, record, best, unlock, unlockPerk, unlockRisk, hard: b.hard, crown, decor: now > decor ? DECOR[now - 1].name : null, left: b.guests.length, help: easy ? helpFor(level) : 0, rescue: easy ? rescueFor(level, b.deck) : null, lend: easy ? lendFor(level, b.deck) : null,
-    boons: mode === 'level' && !won ? createRng((Math.random() * 0xffffffff) >>> 0).shuffle([...BOON_IDS]).slice(0, 3) : [],
+    boons: mode === 'level' && !won ? createRng((Math.random() * 0xffffffff) >>> 0).shuffle(BOON_IDS.filter((x) => x !== 'cash' || b.def.twist !== 'broke')).slice(0, 3) : [],
     streak, short: b.lastLeak && { kind: b.lastLeak.kind, part: b.lastLeak.short } };
 }
 

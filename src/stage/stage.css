@@ -144,6 +144,15 @@
 .tag.lift.no {
   background: #7c5a45;
 }
+/* 补了货的，还能猛卖几秒 */
+.tag.stock {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #a85a00;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
 /* 老板脚边的小字：腻了哪种、攥着多少钱 */
 .tag.boss {
   background: rgba(96, 20, 40, 0.86);

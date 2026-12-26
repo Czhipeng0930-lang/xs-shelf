@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Battle, RULES, type Guest } from './battle';
 import { MAX_TIER, type KindId, type Tier } from './kinds';
-import { levelDef, TWISTS } from './levels';
+import { newcomerOf } from './coach';
+import { levelDef, LEVELS, TWISTS, waveOf } from './levels';
 
 const deck: KindId[] = ['snack', 'drink', 'promo'];
 const put = (b: Battle, bay: number, kind: KindId, tier: Tier = 1) => {
@@ -26,6 +27,8 @@ const full = (level = 3, tier?: Tier) => {
   b.bays.forEach((_, i) => put(b, i, deck[i % 3], tier ?? b.maxTier));
   b.coins = 500;
   b.offers = [{ kind: 'snack', tier: 1 }, { kind: 'drink', tier: 2 }, { kind: 'promo', tier: 1 }];
+  // 店里得有人，补货才收钱
+  b.guests = [person({ x: -50, want: 1e6 })];
   return b;
 };
 
@@ -57,6 +60,15 @@ describe('给到顶的货架补货', () => {
     put(b, 0, 'snack', 3);
     expect(b.buy(0, 0)).toBe('no');
     expect(b.coins).toBe(coins);
+  });
+
+  it('店里没有客人的时候不收：钱不会白花在空店里', () => {
+    const b = full();
+    b.guests = [];
+    expect(b.canStock(0, 'snack')).toBe(false);
+    expect(b.buy(0, 0)).toBe('no');
+    expect(b.buy(0)).toBe('full');
+    expect(b.coins).toBe(500);
   });
 
   it('点一下卡片：先铺空位，再合成，都不行才补货，补给身边人最多的那件', () => {
@@ -92,7 +104,23 @@ describe('给到顶的货架补货', () => {
   });
 });
 
+describe('压轴那一波', () => {
+  it('不会清一色全是挑剔客；第 8 关照旧有推车客压轴', () => {
+    for (const l of LEVELS) for (const seed of [l.id * 1000, 7, 99]) expect(waveOf(l, seed, l.waves).filter((g) => g.kind === 'picky').length).toBeLessThanOrEqual(2);
+    expect(waveOf(levelDef(8), 8000, 9).some((g) => g.kind === 'cart')).toBe(true);
+  });
+});
+
 describe('说的和做的一样', () => {
+  it('放出话去请来的老板，进场时照样有介绍', () => {
+    const b = open(13);
+    b.phase = 'ready';
+    (b as unknown as { boast: boolean }).boast = true;
+    b.call();
+    expect(b.bossComing).toBe(true);
+    expect(newcomerOf(b, 13, 'level')).toBe('boss');
+  });
+
   it('放出话去以后，下一波的预告里有那位老板，来的也只多一位', () => {
     const b = open(13);
     b.phase = 'perk';
